@@ -8,6 +8,7 @@ import { Mutex } from 'async-mutex';
 export class RequestOutdatedError extends Error {}
 
 export enum BlockType {
+    MP4VIDEO = 'mp4video',
     ARCHIVE = 'archive',
 }
 
