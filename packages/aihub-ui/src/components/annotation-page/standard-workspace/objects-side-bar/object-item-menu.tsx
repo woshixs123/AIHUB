@@ -270,7 +270,7 @@ function SwitchColorItem(props: ItemProps): JSX.Element {
         <CVATTooltip title={`${changeColorShortcut}`}>
             <Button onClick={() => setColorPickerVisible(true)} type='link' className='cvat-object-item-menu-change-color'>
                 <Icon component={ColorizeIcon} />
-                {`更改${colorBy === 'LABEL' ? '标签' : colorBy === 'INSTANCE' ? '实例' : '组'}颜色`}
+                {`更改${colorBy === ColorBy.LABEL ? '标签' : colorBy === ColorBy.INSTANCE ? '实例' : '组'}颜色`}
             </Button>
         </CVATTooltip>
     );

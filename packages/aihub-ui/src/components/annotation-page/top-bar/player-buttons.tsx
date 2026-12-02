@@ -59,38 +59,38 @@ interface Props {
 
 const componentShortcuts = {
     NEXT_FRAME: {
-        name: '下一�?,
-        description: '转到下一�?,
+        name: '下一帧',
+        description: '转到下一帧',
         sequences: ['f'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     PREV_FRAME: {
-        name: '上一�?,
-        description: '转到上一�?,
+        name: '上一帧',
+        description: '转到上一帧',
         sequences: ['d'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     FORWARD_FRAME: {
-        name: '快进�?,
-        description: '按步长前�?,
+        name: '快进帧',
+        description: '按步长前进',
         sequences: ['v'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     BACKWARD_FRAME: {
-        name: '快退�?,
+        name: '快退帧',
         description: '按步长后退',
         sequences: ['c'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     SEARCH_FORWARD: {
         name: '向前搜索',
-        description: '搜索满足筛选条件的下一�?,
+        description: '搜索满足筛选条件的下一帧',
         sequences: ['right'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     SEARCH_BACKWARD: {
         name: '向后搜索',
-        description: '搜索满足筛选条件的上一�?,
+        description: '搜索满足筛选条件的上一帧',
         sequences: ['left'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
@@ -108,7 +108,7 @@ const componentShortcuts = {
     },
     PLAY_PAUSE: {
         name: '播放/暂停',
-        description: '开�?停止自动切换�?,
+        description: '开始/停止自动切换帧',
         sequences: ['space'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
@@ -248,7 +248,7 @@ function PlayerButtons(props: Props): JSX.Element {
                 />
 
             )}
-            <CVATTooltip title='转到第一�?>
+            <CVATTooltip title='转到第一帧'>
                 <Icon
                     style={navIconStyle}
                     className='cvat-player-first-button'
@@ -373,7 +373,7 @@ function PlayerButtons(props: Props): JSX.Element {
                     onClick={onForward}
                 />
             </CVATTooltip>
-            <CVATTooltip title='转到最后一�?>
+            <CVATTooltip title='转到最后一帧'>
                 <Icon
                     style={navIconStyle}
                     className='cvat-player-last-button'

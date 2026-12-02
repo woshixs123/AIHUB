@@ -50,7 +50,7 @@ function InvitationItem(props: Props): JSX.Element {
                 style={{ visibility: expired ? 'visible' : 'hidden' }}
                 className='cvat-invitation-item-ribbon'
                 placement='start'
-                text='已过�?
+                text='已过期'
                 color='gray'
             >
                 <Card className={`cvat-invitation-item ${declined ? 'cvat-invitation-item-declined' : ''}`}>
@@ -90,10 +90,10 @@ function InvitationItem(props: Props): JSX.Element {
                                                 title: (
                                                     <>
                                                         <Text>
-                                                            确定要拒绝加�?nbsp;
+                                                            确定要拒绝加入&nbsp;
                                                         </Text>
                                                         <Text strong>{slug}</Text>
-                                                        <Text>&nbsp;组织的邀请吗�?nbsp;</Text>
+                                                        <Text>&nbsp;组织的邀请吗？&nbsp;</Text>
                                                     </>
                                                 ),
                                                 className: 'cvat-invitation-decline-modal',

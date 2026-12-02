@@ -6,7 +6,7 @@
 import _ from 'lodash';
 import {
     useRef, useEffect, useState, useCallback,
-    useLayoutEffect, EffectCallback, DependencyList,
+    useLayoutEffect, EffectCallback, DependencyList, FunctionComponent,
 } from 'react';
 import { useSelector } from 'react-redux';
 import { useHistory, useLocation, useParams } from 'react-router';
@@ -39,7 +39,7 @@ export function useIsMounted(): () => boolean {
 }
 
 export type Plugin = {
-    component: CallableFunction;
+    component: FunctionComponent<any>;
     weight: number;
 };
 
@@ -51,7 +51,7 @@ export function usePlugins(
     const filteredComponents = components.filter((component) => component.data.shouldBeRendered(props, state));
     const mappedComponents = filteredComponents
         .map(({ component, data }): {
-            component: CallableFunction;
+            component: FunctionComponent<any>;
             weight: number;
         } => ({
             component,

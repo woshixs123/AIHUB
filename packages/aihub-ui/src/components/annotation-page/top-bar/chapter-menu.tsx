@@ -49,7 +49,8 @@ function ChapterMenu(props: Readonly<Props>): JSX.Element {
                                     {chapter.metadata.title}
                                 </strong>
                                 <div>
-                                    å¸?                                    {' '}
+                                    å¸§
+                                    {' '}
                                     {chapter.start}
                                     -
                                     {chapter.stop}

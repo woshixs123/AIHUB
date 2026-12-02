@@ -142,14 +142,15 @@ function JobForm(props: Props): JSX.Element {
                         <Form.Item
                             name='type'
                             label='作业类型'
-                            rules={[{ required: true, message: '请指定作业类�? }]}
+                            rules={[{ required: true, message: '请指定作业类型' }]}
                         >
                             <Select
                                 virtual={false}
                                 className='cvat-select-job-type'
                             >
                                 <Select.Option value={JobType.GROUND_TRUTH}>
-                                    真�?                                </Select.Option>
+                                    真值
+                                </Select.Option>
                             </Select>
                         </Form.Item>
                         <Form.Item
@@ -166,7 +167,8 @@ function JobForm(props: Props): JSX.Element {
                                     随机
                                 </Select.Option>
                                 <Select.Option value={FrameSelectionMethod.RANDOM_PER_JOB}>
-                                    每作业随�?                                </Select.Option>
+                                    每作业随机
+                                </Select.Option>
                             </Select>
                         </Form.Item>
                     </Col>
@@ -178,7 +180,7 @@ function JobForm(props: Props): JSX.Element {
                                     label={(
                                         <Space>
                                             {frameSelectionMethod === FrameSelectionMethod.RANDOM ?
-                                                '数量' : '每作业数�?}
+                                                '数量' : '每作业数量'}
                                             <CVATTooltip title={description}>
                                                 <QuestionCircleOutlined
                                                     style={{ opacity: 0.5 }}
@@ -186,7 +188,7 @@ function JobForm(props: Props): JSX.Element {
                                             </CVATTooltip>
                                         </Space>
                                     )}
-                                    rules={[{ required: true, message: '请指定数�? }]}
+                                    rules={[{ required: true, message: '请指定数量' }]}
                                 >
                                     <InputNumber
                                         className='cvat-input-frame-quantity'
@@ -213,7 +215,7 @@ function JobForm(props: Props): JSX.Element {
                                                     </CVATTooltip>
                                                 </Space>
                                             )}
-                                            rules={[{ required: true, message: '请指定帧�? }]}
+                                            rules={[{ required: true, message: '请指定帧数' }]}
                                         >
                                             <InputNumber
                                                 className='cvat-input-frame-count'

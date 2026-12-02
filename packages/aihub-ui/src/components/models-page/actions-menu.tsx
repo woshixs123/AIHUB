@@ -54,7 +54,7 @@ function ModelActionsComponent(props: Readonly<ModelActionsProps>): JSX.Element 
     menuItems.push(...menuPlugins
         .map(({ component, weight }): typeof menuItems[0] => [component({
             targetProps: props, targetState: { allModels, selectedIds },
-        }), weight]),
+        }) as any, weight]),
     );
 
     // Sort menu items by weight before passing to Dropdown

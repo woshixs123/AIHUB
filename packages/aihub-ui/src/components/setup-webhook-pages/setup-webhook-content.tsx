@@ -27,7 +27,7 @@ export enum WebhookContentType {
 }
 
 export enum WebhookSourceType {
-    ORGANIZATION = '组织',
+    ORGANIZATION = 'organization',
     PROJECT = 'project',
 }
 

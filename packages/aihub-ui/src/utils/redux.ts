@@ -26,3 +26,13 @@ export type ActionUnion<A extends ActionCreatorsMapObject> = ReturnType<A[keyof 
 export type ThunkAction<R = Promise<void>, A extends Action = AnyAction> = _ThunkAction<R, CombinedState, {}, A>;
 
 export type ThunkDispatch<E = {}, A extends Action = AnyAction> = _ThunkDispatch<CombinedState, E, A>;
+
+// 增强 redux Dispatch 以接受 thunk action（等价于 import 'redux-thunk/extend-redux'，
+// 但放在被 include 的模块内，避免根 index.d.ts 未被 tsconfig include 导致不生效）
+declare module 'redux' {
+    interface Dispatch<A extends Action = AnyAction> {
+        <ReturnType = any, State = any, ExtraThunkArg = any>(
+            thunkAction: _ThunkAction<ReturnType, State, ExtraThunkArg, A>,
+        ): ReturnType;
+    }
+}

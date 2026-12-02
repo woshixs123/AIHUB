@@ -12,6 +12,9 @@ export default defineConfig({
       'cvat-store': path.resolve(__dirname, 'src/cvat-store.ts'),
       'cvat-core-wrapper': path.resolve(__dirname, 'src/cvat-core-wrapper.ts'),
       'cvat-canvas-wrapper': path.resolve(__dirname, 'src/cvat-canvas-wrapper.ts'),
+      // 3D 画布 stub（AIHUB 仅 2D）
+      'cvat-canvas3d/src/typescript/canvas3d': path.resolve(__dirname, 'src/stubs/canvas3d.ts'),
+      'cvat-canvas3d/src/typescript/canvas3dModel': path.resolve(__dirname, 'src/stubs/canvas3d.ts'),
     },
   },
   server: {

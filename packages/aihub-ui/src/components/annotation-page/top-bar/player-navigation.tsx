@@ -57,14 +57,14 @@ interface Props {
 
 const componentShortcuts = {
     DELETE_FRAME: {
-        name: '删除�?,
-        description: '删除�?,
+        name: '删除帧',
+        description: '删除帧',
         sequences: ['alt+del'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     FOCUS_INPUT_FRAME: {
-        name: '聚焦帧输�?,
-        description: '聚焦该元素以更改当前�?,
+        name: '聚焦帧输入',
+        description: '聚焦该元素以更改当前帧',
         sequences: ['`'],
         displayedSequences: ['~'],
         scope: ShortcutScope.ANNOTATION_PAGE,
@@ -125,7 +125,7 @@ function PlayerNavigation(props: Props): JSX.Element {
             switchNavigationBlocked(true);
             Modal.confirm({
                 title: `确定要删除帧 #${frameNumber} 吗？`,
-                content: '该帧在导航和导出的数据集中将不可见，但仍可连同所有标注一起恢复�?,
+                content: '该帧在导航和导出的数据集中将不可见，但仍可连同所有标注一起恢复。',
                 className: 'cvat-modal-delete-frame',
                 okText: '删除',
                 okType: 'danger',
@@ -181,7 +181,7 @@ function PlayerNavigation(props: Props): JSX.Element {
     }, {});
 
     const deleteFrameIcon = !frameDeleted ? (
-        <CVATTooltip title={`删除�?${deleteFrameShortcut}`}>
+        <CVATTooltip title={`删除帧 ${deleteFrameShortcut}`}>
             <DeleteOutlined
                 style={deleteFrameIconStyle}
                 className='cvat-player-delete-frame'
@@ -189,7 +189,7 @@ function PlayerNavigation(props: Props): JSX.Element {
             />
         </CVATTooltip>
     ) : (
-        <CVATTooltip title='恢复�?>
+        <CVATTooltip title='恢复帧'>
             <Icon
                 style={deleteFrameIconStyle}
                 className='cvat-player-restore-frame'
@@ -247,7 +247,7 @@ function PlayerNavigation(props: Props): JSX.Element {
                         <CVATTooltip title='复制帧文件名'>
                             <CopyOutlined className='cvat-player-copy-frame-name-icon' onClick={onCopyFilenameIconClick} />
                         </CVATTooltip>
-                        <CVATTooltip title='创建�?URL'>
+                        <CVATTooltip title='创建帧 URL'>
                             <LinkOutlined className='cvat-player-frame-url-icon' onClick={onURLIconClick} />
                         </CVATTooltip>
                         { deleteFrameIcon }
@@ -255,7 +255,7 @@ function PlayerNavigation(props: Props): JSX.Element {
                 </Row>
             </Col>
             <Col>
-                <CVATTooltip title={`�?${focusFrameInputShortcut} 聚焦此处`}>
+                <CVATTooltip title={`按 ${focusFrameInputShortcut} 聚焦此处`}>
                     <InputNumber
                         ref={inputFrameRef}
                         className='cvat-player-frame-selector'
