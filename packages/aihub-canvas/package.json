@@ -1,7 +1,7 @@
 {
   "name": "aihub-canvas",
   "version": "0.1.0",
-  "description": "AIHUB SVG 标注画布引擎（P3 从 CVAT cvat-canvas 移植）",
+  "description": "AIHUB SVG 标注画布引擎（移植自 CVAT cvat-canvas，MIT License）",
   "type": "module",
   "main": "src/typescript/canvas.ts",
   "types": "src/typescript/canvas.ts",
@@ -9,7 +9,20 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
+  "dependencies": {
+    "fabric": "^5.2.1",
+    "lodash": "^4.17.21",
+    "martinez-polygon-clipping": "^0.8.1",
+    "polylabel": "^1.1.0",
+    "svg.draggable.js": "2.2.2",
+    "svg.draw.js": "^2.0.4",
+    "svg.js": "2.7.1",
+    "svg.resize.js": "1.4.3",
+    "svg.select.js": "3.0.1"
+  },
   "devDependencies": {
+    "@types/lodash": "^4.17.0",
+    "@types/polylabel": "^1.0.5",
     "typescript": "^5.7.0"
   }
 }
