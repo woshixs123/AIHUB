@@ -206,7 +206,7 @@ function getTopDown(edgeIndex: EdgeIndex): number[] {
     }
 }
 
-(SVG as any).Cube = SVG.invent({
+Object.assign(SVG as any, { Cube: SVG.invent({
     create: 'g',
     inherit: SVG.G,
     extend: {
@@ -1129,4 +1129,4 @@ function getTopDown(edgeIndex: EdgeIndex): number[] {
             return this.put(new (SVG as any).Cube()).constructorMethod(points);
         },
     },
-});
+})});
