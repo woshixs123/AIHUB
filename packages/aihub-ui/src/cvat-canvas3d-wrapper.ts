@@ -2,6 +2,8 @@
 // Copyright (C) CVAT.ai Corporation
 //
 // SPDX-License-Identifier: MIT
+//
+// AIHUB 仅 2D 图片，3D 画布为 stub，本 wrapper 仅透出类型占位。
 
 import {
     Canvas3d,

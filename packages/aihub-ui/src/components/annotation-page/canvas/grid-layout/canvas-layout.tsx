@@ -26,12 +26,6 @@ import { Canvas } from 'cvat-canvas-wrapper';
 import { DimensionType } from 'cvat-core-wrapper';
 import { CombinedState } from 'reducers';
 import CanvasWrapperComponent from 'components/annotation-page/canvas/views/canvas2d/canvas-wrapper';
-import CanvasWrapper3DComponent, {
-    PerspectiveViewComponent,
-    TopViewComponent,
-    SideViewComponent,
-    FrontViewComponent,
-} from 'components/annotation-page/canvas/views/canvas3d/canvas-wrapper3D';
 import ContextImage from 'components/annotation-page/canvas/views/context-image/context-image';
 import CVATTooltip from 'components/common/cvat-tooltip';
 import { useUpdateEffect } from 'utils/hooks';
@@ -48,20 +42,8 @@ const ViewFabric = (itemLayout: ItemLayout): JSX.Element => {
         case ViewType.CANVAS:
             component = <CanvasWrapperComponent />;
             break;
-        case ViewType.CANVAS_3D:
-            component = <PerspectiveViewComponent />;
-            break;
         case ViewType.RELATED_IMAGE:
             component = <ContextImage offset={offset} />;
-            break;
-        case ViewType.CANVAS_3D_FRONT:
-            component = <FrontViewComponent />;
-            break;
-        case ViewType.CANVAS_3D_SIDE:
-            component = <SideViewComponent />;
-            break;
-        case ViewType.CANVAS_3D_TOP:
-            component = <TopViewComponent />;
             break;
         default:
             component = <div> Undefined view </div>;
@@ -307,7 +289,6 @@ function CanvasLayout({ type }: { type?: DimensionType }): JSX.Element {
                     }) }
                 </ReactGridLayout>
             )}
-            { type === DimensionType.DIMENSION_3D && <CanvasWrapper3DComponent /> }
             <div className='cvat-grid-layout-common-setups'>
                 <CVATTooltip title='适应视图'>
                     <PicCenterOutlined

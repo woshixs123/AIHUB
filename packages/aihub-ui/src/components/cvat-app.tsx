@@ -18,8 +18,6 @@ import Text from 'antd/lib/typography/Text';
 import LogoutComponent from 'components/logout-component';
 import LoginPageContainer from 'containers/login-page/login-page';
 import RegisterPageContainer from 'containers/register-page/register-page';
-import ResetPasswordPageConfirmComponent from 'components/reset-password-confirm-page/reset-password-confirm-page';
-import ResetPasswordPageComponent from 'components/reset-password-page/reset-password-page';
 
 import Header from 'components/header/header';
 import GlobalErrorBoundary from 'components/global-error-boundary/global-error-boundary';
@@ -30,7 +28,6 @@ import ExportBackupModal from 'components/export-backup/export-backup-modal';
 import ImportDatasetModal from 'components/import-dataset/import-dataset-modal';
 import ImportBackupModal from 'components/import-backup/import-backup-modal';
 import UploadFileStatusModal from 'components/common/upload-file-status-modal';
-import SelectCSUpdatingSchemeModal from 'components/update-linked-cs-modal/select-cs-updating-scheme-modal';
 
 import JobsPageComponent from 'components/jobs-page/jobs-page';
 import ModelsPageComponent from 'components/models-page/models-page';
@@ -43,21 +40,9 @@ import ProjectsPageComponent from 'components/projects-page/projects-page';
 import CreateProjectPageComponent from 'components/create-project-page/create-project-page';
 import ProjectPageComponent from 'components/project-page/project-page';
 
-import CloudStoragesPageComponent from 'components/cloud-storages-page/cloud-storages-page';
-import CreateCloudStoragePageComponent from 'components/create-cloud-storage-page/create-cloud-storage-page';
-import UpdateCloudStoragePageComponent from 'components/update-cloud-storage-page/update-cloud-storage-page';
-
-import OrganizationPage from 'components/organization-page/organization-page';
-import CreateOrganizationComponent from 'components/create-organization-page/create-organization-page';
 import { ShortcutsContextProvider } from 'components/shortcuts.context';
 
-import WebhooksPage from 'components/webhooks-page/webhooks-page';
-import CreateWebhookPage from 'components/setup-webhook-pages/create-webhook-page';
-import UpdateWebhookPage from 'components/setup-webhook-pages/update-webhook-page';
-
 import AnnotationGuidePage from 'components/md-guide/annotation-guide-page';
-
-import InvitationsPage from 'components/invitations-page/invitations-page';
 
 import RequestsPage from 'components/requests-page/requests-page';
 
@@ -76,15 +61,8 @@ import appConfig from 'config';
 import EventRecorder from 'utils/event-recorder';
 import { authQuery } from 'utils/auth-query';
 import CVATMarkdown from './common/cvat-markdown';
-import EmailConfirmationPage from './email-confirmation-pages/email-confirmed';
-import EmailVerificationSentPage from './email-confirmation-pages/email-verification-sent';
-import IncorrectEmailConfirmationPage from './email-confirmation-pages/incorrect-email-confirmation';
 import CreateJobPage from './create-job-page/create-job-page';
 import QualityControlPage from './quality-control/quality-control-page';
-import AnalyticsReportPage from './analytics-report/analytics-report-page';
-import ConsensusManagementPage from './consensus-management-page/consensus-management-page';
-import InvitationWatcher from './invitation-watcher/invitation-watcher';
-import SelectOrganizationModal from './select-organization-modal/select-organization-modal';
 import BulkProgress from './bulk-progress';
 import ProfilePageComponent from './profile-page/profile-page';
 
@@ -524,42 +502,16 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
                                         <Route exact path='/projects' component={ProjectsPageComponent} />
                                         <Route exact path='/projects/create' component={CreateProjectPageComponent} />
                                         <Route exact path='/projects/:id' component={ProjectPageComponent} />
-                                        <Route exact path='/projects/:id/webhooks' component={WebhooksPage} />
                                         <Route exact path='/projects/:id/guide' component={AnnotationGuidePage} />
                                         <Route exact path='/projects/:pid/quality-control' component={QualityControlPage} />
-                                        <Route exact path='/projects/:pid/analytics' component={AnalyticsReportPage} />
                                         <Route exact path='/tasks' component={TasksPageContainer} />
                                         <Route exact path='/tasks/create' component={CreateTaskPageContainer} />
                                         <Route exact path='/tasks/:id' component={TaskPageComponent} />
                                         <Route exact path='/tasks/:tid/quality-control' component={QualityControlPage} />
-                                        <Route exact path='/tasks/:tid/analytics' component={AnalyticsReportPage} />
-                                        <Route exact path='/tasks/:tid/consensus' component={ConsensusManagementPage} />
                                         <Route exact path='/tasks/:id/jobs/create' component={CreateJobPage} />
                                         <Route exact path='/tasks/:id/guide' component={AnnotationGuidePage} />
                                         <Route exact path='/tasks/:tid/jobs/:jid' component={AnnotationPageContainer} />
-                                        <Route exact path='/tasks/:tid/jobs/:jid/analytics' component={AnalyticsReportPage} />
                                         <Route exact path='/jobs' component={JobsPageComponent} />
-                                        <Route exact path='/cloudstorages' component={CloudStoragesPageComponent} />
-                                        <Route
-                                            exact
-                                            path='/cloudstorages/create'
-                                            component={CreateCloudStoragePageComponent}
-                                        />
-                                        <Route
-                                            exact
-                                            path='/cloudstorages/update/:id'
-                                            component={UpdateCloudStoragePageComponent}
-                                        />
-                                        <Route
-                                            exact
-                                            path='/organizations/create'
-                                            component={CreateOrganizationComponent}
-                                        />
-                                        <Route exact path='/organization/webhooks' component={WebhooksPage} />
-                                        <Route exact path='/webhooks/create' component={CreateWebhookPage} />
-                                        <Route exact path='/webhooks/update/:id' component={UpdateWebhookPage} />
-                                        <Route exact path='/invitations' component={InvitationsPage} />
-                                        <Route exact path='/organization' component={OrganizationPage} />
                                         <Route exact path='/requests' component={RequestsPage} />
                                         <Route exact path='/profile' component={ProfilePageComponent} />
                                         { routesToRender }
@@ -582,10 +534,7 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
                                     <ExportBackupModal />
                                     <ImportDatasetModal />
                                     <ImportBackupModal />
-                                    <InvitationWatcher />
                                     <UploadFileStatusModal />
-                                    <SelectCSUpdatingSchemeModal />
-                                    <SelectOrganizationModal />
                                     <BulkProgress />
                                     {/* eslint-disable-next-line */}
                                     <a id='downloadAnchor' target='_blank' style={{ display: 'none' }} download />
@@ -603,27 +552,12 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
                             {isRegistrationEnabled && (
                                 <Route exact path='/auth/register' component={RegisterPageContainer} />
                             )}
-                            <Route exact path='/auth/email-verification-sent' component={EmailVerificationSentPage} />
-                            <Route exact path='/auth/incorrect-email-confirmation' component={IncorrectEmailConfirmationPage} />
                             <Route exact path='/auth/login' component={LoginPageContainer} />
-                            {isPasswordResetEnabled && (
-                                <Route exact path='/auth/password/reset' component={ResetPasswordPageComponent} />
-                            )}
-                            {isPasswordResetEnabled && (
-                                <Route
-                                    exact
-                                    path='/auth/password/reset/confirm'
-                                    component={ResetPasswordPageConfirmComponent}
-                                />
-                            )}
-
-                            <Route exact path='/auth/email-confirmation' component={EmailConfirmationPage} />
                             { routesToRender }
                             <Redirect
                                 to={location.pathname.length > 1 ? `/auth/login?next=${location.pathname}` : '/auth/login'}
                             />
                         </Switch>
-                        <InvitationWatcher />
                     </>
                 </GlobalErrorBoundary>
             );
