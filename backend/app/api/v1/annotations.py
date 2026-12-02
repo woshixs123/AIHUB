@@ -1,4 +1,4 @@
-"""标注路由（作业快照读写，P1 简化版）。"""
+"""标注路由（对齐 CVAT：/jobs/{job_id}/annotations，快照读写简化版）。"""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from sqlalchemy import select
 from app.api.deps import CurrentUser, DbSession
 from app.models import AnnotationSnapshot, Job
 
-router = APIRouter(prefix="/annotations", tags=["annotations"])
+router = APIRouter(tags=["annotations"])
 
 
 async def _get_visible_job(job_id: int, db: DbSession, user: CurrentUser) -> Job:
@@ -22,7 +22,7 @@ async def _get_visible_job(job_id: int, db: DbSession, user: CurrentUser) -> Job
     return job
 
 
-@router.get("/{job_id}")
+@router.get("/jobs/{job_id}/annotations")
 async def get_annotations(job_id: int, db: DbSession, user: CurrentUser) -> dict[str, Any]:
     await _get_visible_job(job_id, db, user)
     snapshot = await db.scalar(
@@ -33,7 +33,7 @@ async def get_annotations(job_id: int, db: DbSession, user: CurrentUser) -> dict
     return {"version": snapshot.version, "payload": snapshot.payload}
 
 
-@router.put("/{job_id}")
+@router.put("/jobs/{job_id}/annotations")
 async def save_annotations(
     job_id: int, payload: dict[str, Any], db: DbSession, user: CurrentUser
 ) -> dict[str, Any]:
