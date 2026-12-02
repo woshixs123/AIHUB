@@ -11,7 +11,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 
@@ -77,6 +77,10 @@ class Label(Base):
         BigInteger, ForeignKey("labels.id", ondelete="CASCADE")
     )
 
+    attributes: Mapped[list[AttributeSpec]] = relationship(
+        back_populates="label", cascade="all, delete-orphan"
+    )
+
 
 class AttributeSpec(Base):
     __tablename__ = "attribute_specs"
@@ -92,6 +96,7 @@ class AttributeSpec(Base):
     label_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("labels.id", ondelete="CASCADE"), nullable=False
     )
+    label: Mapped[Label] = relationship(back_populates="attributes")
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     mutable: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
     input_type: Mapped[str] = mapped_column(String(16), nullable=False)

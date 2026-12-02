@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import or_, select
+from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
 from app.models import Project, Task
+from app.schemas.common import Page
 from app.schemas.engine import TaskCreate, TaskOut, TaskUpdate
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -14,7 +16,11 @@ router = APIRouter(prefix="/tasks", tags=["tasks"])
 
 def _visible_tasks_stmt(user: CurrentUser):
     """task 可见 = owner/assignee=me 或 其 project 对 me 可见。"""
-    stmt = select(Task).outerjoin(Project, Task.project_id == Project.id)
+    stmt = (
+        select(Task)
+        .options(selectinload(Task.owner), selectinload(Task.assignee))
+        .outerjoin(Project, Task.project_id == Project.id)
+    )
     if user.role != "superuser":
         stmt = stmt.where(
             or_(
@@ -27,14 +33,15 @@ def _visible_tasks_stmt(user: CurrentUser):
     return stmt.order_by(Task.id)
 
 
-@router.get("", response_model=list[TaskOut])
+@router.get("", response_model=Page[TaskOut])
 async def list_tasks(
     db: DbSession, user: CurrentUser, project_id: int | None = None
-) -> list[Task]:
+) -> Page[TaskOut]:
     stmt = _visible_tasks_stmt(user)
     if project_id is not None:
         stmt = stmt.where(Task.project_id == project_id)
-    return list(await db.scalars(stmt))
+    tasks = list(await db.scalars(stmt))
+    return Page(count=len(tasks), results=tasks)
 
 
 @router.post("", response_model=TaskOut, status_code=status.HTTP_201_CREATED)
@@ -54,12 +61,15 @@ async def create_task(payload: TaskCreate, db: DbSession, user: CurrentUser) -> 
     )
     db.add(task)
     await db.commit()
-    await db.refresh(task)
-    return task
+    return await _get_visible_task(task.id, db, user)
 
 
 async def _get_visible_task(task_id: int, db: DbSession, user: CurrentUser) -> Task:
-    task = await db.get(Task, task_id)
+    task = await db.scalar(
+        select(Task)
+        .options(selectinload(Task.owner), selectinload(Task.assignee))
+        .where(Task.id == task_id)
+    )
     if task is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "任务不存在")
     if user.role != "superuser":
@@ -87,8 +97,7 @@ async def update_task(
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(task, field, value)
     await db.commit()
-    await db.refresh(task)
-    return task
+    return await _get_visible_task(task_id, db, user)
 
 
 @router.delete("/{task_id}", status_code=status.HTTP_204_NO_CONTENT)

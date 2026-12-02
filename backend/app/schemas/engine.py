@@ -1,10 +1,12 @@
-"""engine（项目/任务/作业/标签）schema。"""
+"""engine（项目/任务/作业/标签）schema，输出对齐 CVAT SerializedX（snake_case + 嵌套 user）。"""
 
 from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+
+from app.schemas.user import UserOut
 
 
 # ---------- 项目 ----------
@@ -26,12 +28,12 @@ class ProjectOut(BaseModel):
 
     id: int
     name: str
-    owner_id: int | None
-    assignee_id: int | None
+    owner: UserOut | None = None
+    assignee: UserOut | None = None
     bug_tracker: str
     status: str
-    created_at: datetime
-    updated_at: datetime
+    created_date: datetime = Field(validation_alias="created_at")
+    updated_date: datetime = Field(validation_alias="updated_at")
 
 
 # ---------- 任务 ----------
@@ -56,10 +58,10 @@ class TaskOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    project_id: int | None
+    project_id: int | None = None
     name: str
-    owner_id: int | None
-    assignee_id: int | None
+    owner: UserOut | None = None
+    assignee: UserOut | None = None
     status: str
     subset: str
     segment_size: int
@@ -67,9 +69,8 @@ class TaskOut(BaseModel):
     size: int
     start_frame: int
     stop_frame: int
-    sorting_method: str
-    created_at: datetime
-    updated_at: datetime
+    created_date: datetime = Field(validation_alias="created_at")
+    updated_date: datetime = Field(validation_alias="updated_at")
 
 
 # ---------- 作业 ----------
@@ -85,15 +86,20 @@ class JobOut(BaseModel):
 
     id: int
     task_id: int
-    assignee_id: int | None
-    reviewer_id: int | None
+    assignee: UserOut | None = None
+    reviewer: UserOut | None = None
     stage: str
     state: str
     type: str
     start_frame: int
     stop_frame: int
-    created_at: datetime
-    updated_at: datetime
+    created_date: datetime = Field(validation_alias="created_at")
+    updated_date: datetime = Field(validation_alias="updated_at")
+
+    @computed_field
+    @property
+    def frame_count(self) -> int:
+        return self.stop_frame - self.start_frame + 1
 
 
 # ---------- 标签 ----------
@@ -115,13 +121,32 @@ class LabelCreate(BaseModel):
     attributes: list[AttributeSpecIn] = []
 
 
+class AttributeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    mutable: bool
+    input_type: str
+    default_value: str
+    values: list[str]
+
+    @field_validator("values", mode="before")
+    @classmethod
+    def split_values(cls, v: object) -> list[str]:
+        if isinstance(v, str):
+            return [x for x in v.split(",") if x]
+        return list(v) if v else []
+
+
 class LabelOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    project_id: int | None
-    task_id: int | None
+    project_id: int | None = None
+    task_id: int | None = None
     name: str
     color: str
     type: str
-    parent_id: int | None
+    parent_id: int | None = None
+    attributes: list[AttributeOut] = []

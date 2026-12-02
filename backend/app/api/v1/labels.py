@@ -4,27 +4,34 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
 from app.models import AttributeSpec, Label
+from app.schemas.common import Page
 from app.schemas.engine import LabelCreate, LabelOut
 
 router = APIRouter(prefix="/labels", tags=["labels"])
 
 
-@router.get("", response_model=list[LabelOut])
+def _label_stmt():
+    return select(Label).options(selectinload(Label.attributes))
+
+
+@router.get("", response_model=Page[LabelOut])
 async def list_labels(
     db: DbSession,
     _: CurrentUser,
     project_id: int | None = None,
     task_id: int | None = None,
-) -> list[Label]:
-    stmt = select(Label)
+) -> Page[LabelOut]:
+    stmt = _label_stmt()
     if project_id is not None:
         stmt = stmt.where(Label.project_id == project_id)
     elif task_id is not None:
         stmt = stmt.where(Label.task_id == task_id)
-    return list(await db.scalars(stmt.order_by(Label.id)))
+    labels = list(await db.scalars(stmt.order_by(Label.id)))
+    return Page(count=len(labels), results=labels)
 
 
 @router.post("", response_model=LabelOut, status_code=status.HTTP_201_CREATED)
@@ -56,8 +63,8 @@ async def create_label(payload: LabelCreate, db: DbSession, _: CurrentUser) -> L
         )
 
     await db.commit()
-    await db.refresh(label)
-    return label
+    result = await db.scalar(_label_stmt().where(Label.id == label.id))
+    return result
 
 
 @router.delete("/{label_id}", status_code=status.HTTP_204_NO_CONTENT)

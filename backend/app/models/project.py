@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     BigInteger,
@@ -14,9 +15,12 @@ from sqlalchemy import (
     SmallInteger,
     String,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin
+
+if TYPE_CHECKING:
+    from app.models.user import User
 
 
 class Project(Base, TimestampMixin):
@@ -42,6 +46,9 @@ class Project(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(
         String(16), nullable=False, default="annotation", server_default="annotation"
     )
+
+    owner: Mapped[User | None] = relationship(foreign_keys=[owner_id])
+    assignee: Mapped[User | None] = relationship(foreign_keys=[assignee_id])
 
 
 class Task(Base, TimestampMixin):
@@ -86,6 +93,9 @@ class Task(Base, TimestampMixin):
     )
     bug_tracker: Mapped[str] = mapped_column(String(2000), nullable=False, default="", server_default="")
 
+    owner: Mapped[User | None] = relationship(foreign_keys=[owner_id])
+    assignee: Mapped[User | None] = relationship(foreign_keys=[assignee_id])
+
 
 class Job(Base, TimestampMixin):
     __tablename__ = "jobs"
@@ -124,3 +134,6 @@ class Job(Base, TimestampMixin):
     parent_job_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("jobs.id", ondelete="SET NULL")
     )
+
+    assignee: Mapped[User | None] = relationship(foreign_keys=[assignee_id])
+    reviewer: Mapped[User | None] = relationship(foreign_keys=[reviewer_id])
