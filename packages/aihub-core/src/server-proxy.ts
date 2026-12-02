@@ -9,6 +9,7 @@ import * as tus from 'tus-js-client';
 import { ChunkQuality } from 'aihub-data';
 
 import './axios-config';
+import { removeToken, setToken } from './axios-config';
 import { axiosTusHttpStack } from './axios-tus';
 import {
     SerializedLabel, SerializedAnnotationFormats, ProjectsFilter,
@@ -347,15 +348,6 @@ Axios.interceptors.response.use((response) => {
     return response;
 });
 
-function setAuthData(response: AxiosResponse): void {
-    if (response.headers['set-cookie']) {
-        // Browser itself setup cookie and header is none
-        // In NodeJS we need do it manually
-        const cookies = response.headers['set-cookie'].join(';');
-        Axios.defaults.headers.common.Cookie = cookies;
-    }
-}
-
 async function about(): Promise<SerializedAbout> {
     const { backendAPI } = config;
 
@@ -428,16 +420,13 @@ async function register(
 ): Promise<SerializedRegister> {
     let response = null;
     try {
+        // AIHUB 后端 register 仅需 username/password/email
         response = await Axios.post(`${config.backendAPI}/auth/register`, {
             username,
-            first_name: firstName,
-            last_name: lastName,
             email,
-            password1: password,
-            password2: password,
-            confirmations,
+            password,
         });
-        setAuthData(response);
+        setToken(response.data.access_token);
     } catch (errorData) {
         throw generateError(errorData);
     }
@@ -446,25 +435,19 @@ async function register(
 }
 
 async function login(credential: string, password: string): Promise<void> {
-    let authenticationResponse = null;
     try {
-        authenticationResponse = await Axios.post(`${config.backendAPI}/auth/login`, {
+        const authenticationResponse = await Axios.post(`${config.backendAPI}/auth/login`, {
             [isEmail(credential) ? 'email' : 'username']: credential,
             password,
         });
+        setToken(authenticationResponse.data.access_token);
     } catch (errorData) {
         throw generateError(errorData);
     }
-
-    setAuthData(authenticationResponse);
 }
 
 async function logout(): Promise<void> {
-    try {
-        await Axios.post(`${config.backendAPI}/auth/logout`);
-    } catch (errorData) {
-        throw generateError(errorData);
-    }
+    removeToken();
 }
 
 async function changePassword(oldPassword: string, newPassword1: string, newPassword2: string): Promise<void> {
@@ -530,7 +513,7 @@ async function getSelf(): Promise<SerializedUser> {
 
     let response = null;
     try {
-        response = await Axios.get(`${backendAPI}/users/self`);
+        response = await Axios.get(`${backendAPI}/auth/me`);
     } catch (errorData) {
         throw generateError(errorData);
     }
