@@ -1,0 +1,15 @@
+{
+  "name": "aihub-core",
+  "version": "0.1.0",
+  "description": "AIHUB 前端核心数据层（仿 cvat-core）",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0"
+  }
+}

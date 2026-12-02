@@ -1,0 +1,15 @@
+{
+  "name": "aihub-data",
+  "version": "0.1.0",
+  "description": "AIHUB 数据加载与清单（仿 cvat-data）",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0"
+  }
+}

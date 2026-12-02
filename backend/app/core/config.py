@@ -1,0 +1,56 @@
+"""AIHUB 后端配置（pydantic-settings）。
+
+所有配置项均可通过环境变量或 backend/.env 覆盖。
+局域网部署：图片本地保存，DATA_ROOT 指向共享盘 / NAS 挂载点。
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # ---- 应用 ----
+    app_name: str = "AIHUB"
+    api_prefix: str = "/api"
+    debug: bool = False
+
+    # ---- 数据库（PostgreSQL）----
+    database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/aihub_dev"
+
+    # ---- 本地图片存储（局域网：图片单份、内容寻址去重）----
+    # 物理布局：{data_root}/images/{sha256[:2]}/{sha256}.{ext}
+    data_root: str = str(Path.cwd() / "data")
+
+    # ---- 数据集 / 训练产物 ----
+    datasets_root: str = str(Path.cwd() / "data" / "datasets")  # YOLO 导出（仅 txt）
+    training_root: str = str(Path.cwd() / "data" / "runs")  # 训练产物（weights/日志）
+
+    # ---- 认证 ----
+    jwt_secret: str = "change-me-in-production"
+    jwt_algorithm: str = "HS256"
+    jwt_expires_minutes: int = 60 * 24 * 7  # 7 天
+
+    # ---- 任务队列（Redis，P1 训练/导入导出用）----
+    redis_url: str = "redis://localhost:6379/0"
+
+    @property
+    def images_root(self) -> Path:
+        return Path(self.data_root) / "images"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()

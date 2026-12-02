@@ -1,0 +1,50 @@
+"""作业路由（图片子集）。"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException, status
+from sqlalchemy import or_, select
+
+from app.api.deps import CurrentUser, DbSession
+from app.models import Job
+from app.schemas.engine import JobOut, JobUpdate
+
+router = APIRouter(prefix="/jobs", tags=["jobs"])
+
+
+@router.get("", response_model=list[JobOut])
+async def list_jobs(
+    db: DbSession, user: CurrentUser, task_id: int | None = None
+) -> list[Job]:
+    stmt = select(Job)
+    if task_id is not None:
+        stmt = stmt.where(Job.task_id == task_id)
+    if user.role != "superuser":
+        stmt = stmt.where(
+            or_(Job.assignee_id == user.id, Job.reviewer_id == user.id)
+        )
+    return list(await db.scalars(stmt.order_by(Job.id)))
+
+
+async def _get_visible_job(job_id: int, db: DbSession, user: CurrentUser) -> Job:
+    job = await db.get(Job, job_id)
+    if job is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "作业不存在")
+    if user.role != "superuser" and user.id not in (job.assignee_id, job.reviewer_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "作业不存在")
+    return job
+
+
+@router.get("/{job_id}", response_model=JobOut)
+async def get_job(job_id: int, db: DbSession, user: CurrentUser) -> Job:
+    return await _get_visible_job(job_id, db, user)
+
+
+@router.patch("/{job_id}", response_model=JobOut)
+async def update_job(job_id: int, payload: JobUpdate, db: DbSession, user: CurrentUser) -> Job:
+    job = await _get_visible_job(job_id, db, user)
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(job, field, value)
+    await db.commit()
+    await db.refresh(job)
+    return job

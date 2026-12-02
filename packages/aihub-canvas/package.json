@@ -1,0 +1,15 @@
+{
+  "name": "aihub-canvas",
+  "version": "0.1.0",
+  "description": "AIHUB SVG 标注画布引擎（P3 从 CVAT cvat-canvas 移植）",
+  "type": "module",
+  "main": "src/typescript/canvas.ts",
+  "types": "src/typescript/canvas.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0"
+  }
+}

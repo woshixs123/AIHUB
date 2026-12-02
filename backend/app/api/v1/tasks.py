@@ -1,0 +1,100 @@
+"""任务路由（图片集）。"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException, status
+from sqlalchemy import or_, select
+
+from app.api.deps import CurrentUser, DbSession
+from app.models import Project, Task
+from app.schemas.engine import TaskCreate, TaskOut, TaskUpdate
+
+router = APIRouter(prefix="/tasks", tags=["tasks"])
+
+
+def _visible_tasks_stmt(user: CurrentUser):
+    """task 可见 = owner/assignee=me 或 其 project 对 me 可见。"""
+    stmt = select(Task).outerjoin(Project, Task.project_id == Project.id)
+    if user.role != "superuser":
+        stmt = stmt.where(
+            or_(
+                Task.owner_id == user.id,
+                Task.assignee_id == user.id,
+                Project.owner_id == user.id,
+                Project.assignee_id == user.id,
+            )
+        )
+    return stmt.order_by(Task.id)
+
+
+@router.get("", response_model=list[TaskOut])
+async def list_tasks(
+    db: DbSession, user: CurrentUser, project_id: int | None = None
+) -> list[Task]:
+    stmt = _visible_tasks_stmt(user)
+    if project_id is not None:
+        stmt = stmt.where(Task.project_id == project_id)
+    return list(await db.scalars(stmt))
+
+
+@router.post("", response_model=TaskOut, status_code=status.HTTP_201_CREATED)
+async def create_task(payload: TaskCreate, db: DbSession, user: CurrentUser) -> Task:
+    if payload.project_id is not None and await db.get(Project, payload.project_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "项目不存在")
+
+    task = Task(
+        project_id=payload.project_id,
+        name=payload.name,
+        owner_id=user.id,
+        subset=payload.subset,
+        segment_size=payload.segment_size,
+        overlap=payload.overlap,
+        image_quality=payload.image_quality,
+        sorting_method=payload.sorting_method,
+    )
+    db.add(task)
+    await db.commit()
+    await db.refresh(task)
+    return task
+
+
+async def _get_visible_task(task_id: int, db: DbSession, user: CurrentUser) -> Task:
+    task = await db.get(Task, task_id)
+    if task is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "任务不存在")
+    if user.role != "superuser":
+        project = await db.get(Project, task.project_id) if task.project_id else None
+        visible = (
+            task.owner_id == user.id
+            or task.assignee_id == user.id
+            or (project is not None and user.id in (project.owner_id, project.assignee_id))
+        )
+        if not visible:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "任务不存在")
+    return task
+
+
+@router.get("/{task_id}", response_model=TaskOut)
+async def get_task(task_id: int, db: DbSession, user: CurrentUser) -> Task:
+    return await _get_visible_task(task_id, db, user)
+
+
+@router.patch("/{task_id}", response_model=TaskOut)
+async def update_task(
+    task_id: int, payload: TaskUpdate, db: DbSession, user: CurrentUser
+) -> Task:
+    task = await _get_visible_task(task_id, db, user)
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(task, field, value)
+    await db.commit()
+    await db.refresh(task)
+    return task
+
+
+@router.delete("/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_task(task_id: int, db: DbSession, user: CurrentUser) -> None:
+    task = await _get_visible_task(task_id, db, user)
+    if user.role != "superuser" and task.owner_id != user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "仅创建人或管理员可删除")
+    await db.delete(task)
+    await db.commit()

@@ -1,0 +1,37 @@
+"""ORM 模型聚合导出（供 Alembic autogenerate 与业务模块 import）。"""
+
+from app.db.base import Base
+from app.models.annotation import (
+    AnnotationSnapshot,
+    Comment,
+    Issue,
+    LabeledShape,
+    LabeledTag,
+)
+from app.models.asset import Asset
+from app.models.dataset import Dataset, Model, TrainingRun
+from app.models.label import AttributeSpec, Label
+from app.models.project import Job, Project, Task
+from app.models.user import User
+from app.models.webhook import Request, Webhook
+
+__all__ = [
+    "Base",
+    "User",
+    "Project",
+    "Task",
+    "Job",
+    "Label",
+    "AttributeSpec",
+    "Asset",
+    "LabeledShape",
+    "LabeledTag",
+    "AnnotationSnapshot",
+    "Issue",
+    "Comment",
+    "Webhook",
+    "Request",
+    "Dataset",
+    "TrainingRun",
+    "Model",
+]
