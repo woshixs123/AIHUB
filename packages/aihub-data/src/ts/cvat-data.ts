@@ -27,6 +27,7 @@ export function decodeContextImages(
 ): Promise<Record<string, ImageBitmap>> {
     const decodeZipWorker = (decodeContextImages as any).zipWorker || new Worker(
         new URL('./unzip_imgs.worker', import.meta.url),
+        { type: 'module' },
     );
     (decodeContextImages as any).zipWorker = decodeZipWorker;
     return new Promise((resolve, reject) => {
@@ -296,6 +297,7 @@ export class FrameDecoder {
             {
                 this.zipWorker = this.zipWorker || new Worker(
                     new URL('./unzip_imgs.worker', import.meta.url),
+                    { type: 'module' },
                 );
                 let decodedCount = 0;
 

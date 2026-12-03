@@ -3,10 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='7'%20fill='%231E63D8'/%3E%3Cpath%20d='M9%2025L16%207L23%2025H19.6L16%2014.4L12.4%2025H9Z'%20fill='%23fff'/%3E%3C/svg%3E"
+    />
     <title>AIHUB</title>
   </head>
   <body>
     <div id="root"></div>
+    <!-- LayoutGrid 组件用 createPortal 挂载到这里，缺失会抛 Target container is not a DOM element 导致白屏 -->
+    <div id="layout-grid"></div>
     <script type="module" src="/src/index.tsx"></script>
   </body>
 </html>

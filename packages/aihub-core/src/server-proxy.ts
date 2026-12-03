@@ -250,7 +250,8 @@ function prepareData(details) {
 
 class WorkerWrappedAxios {
     constructor() {
-        const worker = new Worker(new URL('./download.worker', import.meta.url));
+        // Vite/原生 ESM 环境下载 worker 需要 module 类型，classic worker 无法执行 import 语句
+        const worker = new Worker(new URL('./download.worker', import.meta.url), { type: 'module' });
         const requests = {};
         let requestId = 0;
 

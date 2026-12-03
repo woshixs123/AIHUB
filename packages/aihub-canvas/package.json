@@ -12,6 +12,7 @@
   "dependencies": {
     "fabric": "^5.2.1",
     "lodash": "^4.17.21",
+    "lru-cache": "^11.5.4",
     "martinez-polygon-clipping": "^0.8.1",
     "polylabel": "^1.1.0",
     "svg.draggable.js": "2.2.2",

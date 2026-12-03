@@ -499,7 +499,10 @@ function build(): CVATCore {
     cvat.lambda = Object.freeze(cvat.lambda);
     // logger: todo: logger storage implemented other way
     cvat.config = Object.freeze(cvat.config);
-    cvat.enums = Object.freeze(cvat.enums);
+    // 注意：cvat.enums 是 ESM 模块命名空间对象（import * as enums），
+    // 原生 ESM 下对其 Object.freeze 会抛 TypeError: Cannot redefine property，
+    // 因此先浅拷贝成普通对象再冻结（Webpack 下命名空间是普通对象，所以原版没暴露该问题）
+    cvat.enums = Object.freeze({ ...enums });
     cvat.exceptions = Object.freeze(cvat.exceptions);
     cvat.cloudStorages = Object.freeze(cvat.cloudStorages);
     cvat.organizations = Object.freeze(cvat.organizations);

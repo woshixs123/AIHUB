@@ -8,6 +8,7 @@ import {
     createStore, applyMiddleware, Store, Reducer,
 } from 'redux';
 import { createLogger } from 'redux-logger';
+import { composeWithDevTools } from 'redux-devtools-extension';
 import { isDev } from 'utils/environment';
 import createRootReducer from 'reducers/root-reducer';
 import { CombinedState } from 'reducers';
@@ -26,9 +27,7 @@ export default function createCVATStore(rootReducerCreator: () => Reducer): void
 
     if (!store) {
         if (isDev()) {
-            // eslint-disable-next-line @typescript-eslint/no-var-requires, global-require
-            const { composeWithDevTools } = require('redux-devtools-extension');
-
+            // 原生 ESM 下没有 require，改为静态导入（redux-devtools-extension 由 Vite 预构建）
             appliedMiddlewares = composeWithDevTools(appliedMiddlewares);
         }
 
