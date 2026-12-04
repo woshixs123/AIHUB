@@ -17,22 +17,20 @@ from app.core.constants import CHUNK_SIZE
 from app.models import Asset, Job, Task
 from app.models import Request as LongTask
 from app.services import storage
+from app.services.access import get_visible_task, require_job
 
 router = APIRouter(tags=["data"])
 
 
 async def _get_visible_task(task_id: int, db: DbSession, user: CurrentUser) -> Task:
-    task = await db.get(Task, task_id)
-    if task is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "任务不存在")
-    return task
+    # 与标注/作业接口共用同一套判定，避免"任务能看、图片不能拉"这类不一致
+    return await get_visible_task(task_id, db, user)
 
 
-async def _get_job(job_id: int, db: DbSession) -> Job:
-    job = await db.get(Job, job_id)
-    if job is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "作业不存在")
-    return job
+async def _get_job(job_id: int, db: DbSession, user: CurrentUser) -> Job:
+    # 图片是原始数据，必须和标注接口用同一套可见性判定，
+    # 否则任何登录用户只要猜到 id 就能把别人的数据集整块拉走。
+    return await require_job(await db.get(Job, job_id), user, db)
 
 
 async def _job_assets(job: Job, db: DbSession) -> list[Asset]:
@@ -127,7 +125,12 @@ async def upload_images(
         # 收尾：补建 job（覆盖全部帧），并登记一条 finished 的 request 供前端轮询
         existing_job = await db.scalar(select(Job).where(Job.task_id == task.id))
         if existing_job is None and (task.size or 0) > 0:
-            db.add(Job(task_id=task.id, start_frame=0, stop_frame=task.size - 1))
+            db.add(Job(
+                task_id=task.id,
+                start_frame=0,
+                stop_frame=task.size - 1,
+                assignee_id=task.owner_id,
+            ))
 
         now = datetime.now(UTC)
         rq = LongTask(
@@ -172,7 +175,7 @@ async def get_chunk(
     quality: str = Query("compressed"),
 ) -> Response:
     """返回第 index 个 chunk（zip 打包的图片），供前端 FrameDecoder 解压。"""
-    job = await _get_job(job_id, db)
+    job = await _get_job(job_id, db, _)
     assets = await _job_assets(job, db)
 
     if type != "chunk":
@@ -234,7 +237,7 @@ def _frames_meta(
 @router.get("/jobs/{job_id}/data/meta")
 async def get_meta(job_id: int, db: DbSession, _: CurrentUser) -> dict:
     """返回作业帧元数据（对齐 SerializedFramesMetaData）。"""
-    job = await _get_job(job_id, db)
+    job = await _get_job(job_id, db, _)
     task = await db.get(Task, job.task_id)
     assets = await _job_assets(job, db)
     return _frames_meta(

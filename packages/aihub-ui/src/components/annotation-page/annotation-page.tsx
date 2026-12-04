@@ -86,7 +86,7 @@ export default function AnnotationPageComponent(props: Props): JSX.Element {
                     message: `您已完成帧 ${latestFrame} 的工作`,
                     description: (
                         <span>
-                            Press
+                            如需继续，请
                             <Button
                                 className='cvat-notification-continue-job-button'
                                 type='link'
@@ -95,9 +95,9 @@ export default function AnnotationPageComponent(props: Props): JSX.Element {
                                     notification.destroy(notificationKey);
                                 }}
                             >
-                                here
+                                点此
                             </Button>
-                            if you would like to continue
+                            继续标注
                         </span>
                     ),
                     placement: 'topRight',

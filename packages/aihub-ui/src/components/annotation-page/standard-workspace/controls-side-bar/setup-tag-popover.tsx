@@ -29,7 +29,7 @@ function SetupTagPopover(props: Props): JSX.Element {
             <Row justify='start'>
                 <Col>
                     <Text className='cvat-text-color' strong>
-                        Setup tag
+                        设置标签
                     </Text>
                 </Col>
             </Row>

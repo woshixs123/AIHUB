@@ -33,7 +33,7 @@ function SnapToolsControlComponent(): JSX.Element {
             <Row justify='start'>
                 <Col>
                     <Text className='cvat-text-color' strong>
-                        Snap Tools
+                        吸附工具
                     </Text>
                 </Col>
             </Row>

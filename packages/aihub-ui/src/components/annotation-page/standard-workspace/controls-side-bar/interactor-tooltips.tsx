@@ -36,7 +36,7 @@ function InteractorTooltips(props: Props): JSX.Element {
                             <Text>右键点击图像可以添加负样本点。</Text>
                         ) : null}
                     </Paragraph>
-                    {gif ? <Image className='cvat-interactor-tip-image' alt='Example gif' src={gif} /> : null}
+                    {gif ? <Image className='cvat-interactor-tip-image' alt='示例动图' src={gif} /> : null}
                 </>
             ) : (
                 <Text>选择一个交互器查看帮助信息</Text>

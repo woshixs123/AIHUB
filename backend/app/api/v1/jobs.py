@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Query
 from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
-from app.models import Job
+from app.models import Job, Project, Task
 from app.schemas.common import Page
 from app.schemas.engine import JobOut, JobUpdate
+from app.services.access import require_job
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -29,8 +30,19 @@ async def list_jobs(
     if job_type is not None:
         stmt = stmt.where(Job.type == job_type)
     if user.role != "superuser":
-        stmt = stmt.where(
-            or_(Job.assignee_id == user.id, Job.reviewer_id == user.id)
+        # 作业没有负责人时（历史数据 / 上传时未回填），退到任务与项目层级判定，
+        # 否则普通用户连自己任务的作业都看不到。
+        stmt = stmt.join(Task, Task.id == Job.task_id).outerjoin(
+            Project, Project.id == Task.project_id
+        ).where(
+            or_(
+                Job.assignee_id == user.id,
+                Job.reviewer_id == user.id,
+                Task.owner_id == user.id,
+                Task.assignee_id == user.id,
+                Project.owner_id == user.id,
+                Project.assignee_id == user.id,
+            )
         )
     jobs = list(await db.scalars(stmt.order_by(Job.id)))
     return Page(count=len(jobs), results=jobs)
@@ -42,11 +54,7 @@ async def _get_visible_job(job_id: int, db: DbSession, user: CurrentUser) -> Job
         .options(selectinload(Job.assignee), selectinload(Job.reviewer))
         .where(Job.id == job_id)
     )
-    if job is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "作业不存在")
-    if user.role != "superuser" and user.id not in (job.assignee_id, job.reviewer_id):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "作业不存在")
-    return job
+    return await require_job(job, user, db)
 
 
 @router.get("/{job_id}", response_model=JobOut)

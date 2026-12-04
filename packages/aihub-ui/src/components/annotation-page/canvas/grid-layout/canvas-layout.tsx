@@ -46,7 +46,7 @@ const ViewFabric = (itemLayout: ItemLayout): JSX.Element => {
             component = <ContextImage offset={offset} />;
             break;
         default:
-            component = <div> Undefined view </div>;
+            component = <div> 未定义的视图 </div>;
     }
 
     return component;

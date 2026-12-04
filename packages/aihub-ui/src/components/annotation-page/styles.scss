@@ -78,17 +78,24 @@
 
         > .cvat-annotation-header-button.cvat-annotation-header-menu-button {
             width: $grid-unit-size * 9;
-            background: black;
-            color: white;
+            // CVAT 原版这里是一块纯黑底 + 白字，且 main-menu-icon.svg 里 path 硬编码
+            // fill="#000"，白底规则继承不进去 → 黑底黑图标，整块看起来是纯黑方块。
+            // 本站顶栏是浅色（#f1f1f1），改成与其他顶栏按钮一致的幽灵按钮。
+            background: transparent;
+            color: $text-color;
             border-radius: $border-radius-base;
 
             &:hover {
-                background: black;
-                color: white;
+                background: $hover-menu-color;
+                color: $text-color;
+            }
+
+            &:active {
+                background: rgba(0, 0, 0, 8%);
             }
 
             svg {
-                fill: white;
+                fill: currentColor;
             }
         }
     }

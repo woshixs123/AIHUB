@@ -4,22 +4,18 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter
 from sqlalchemy import delete, select
 
 from app.api.deps import CurrentUser, DbSession
 from app.models import AnnotationSnapshot, Job, LabeledShape, LabeledTag
+from app.services.access import require_job
 
 router = APIRouter(tags=["annotations"])
 
 
 async def _get_visible_job(job_id: int, db: DbSession, user: CurrentUser) -> Job:
-    job = await db.get(Job, job_id)
-    if job is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "作业不存在")
-    if user.role != "superuser" and user.id not in (job.assignee_id, job.reviewer_id):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "作业不存在")
-    return job
+    return await require_job(await db.get(Job, job_id), user, db)
 
 
 def _shape_to_json(shape: LabeledShape) -> dict[str, Any]:
