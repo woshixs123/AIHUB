@@ -38,7 +38,7 @@ uv sync                         # 安装依赖 + 生成 .venv
 cd .. && node scripts/db-create.mjs
 cd backend && uv run alembic upgrade head
 
-# 创建超级管理员（默认 admin / admin123456）
+# 创建超级管理员（默认 admin / admin123456，详见下方「管理员账号」）
 uv run python scripts/create_admin.py
 
 # 启动（http://127.0.0.1:8091/api，OpenAPI 文档 /api/docs）
@@ -59,6 +59,73 @@ AIHUB_MOCK=1 npm run dev:ui      # 后端没起时的演示数据模式（内存
 前端启动链路严格按 CVAT 契约请求后端（`server/health`、`server/about`、`schema`、
 `user-agreements`、`organizations`、`requests`、`lambda/functions` 等），
 这些端点由 `backend/app/api/v1/server.py` 实现，因此**默认不再走 mock**。
+
+## 管理员账号（首个账号）与权限
+
+**AIHUB 不提供"注册即管理员"的入口**：`POST /api/auth/register` 注册出来的账号一律是普通用户
+`role=user`，无法自助提权；首个超级管理员只能在部署阶段用脚本创建。
+
+### 创建管理员
+
+```bash
+cd backend
+uv run python scripts/create_admin.py                    # 默认 admin / admin123456
+uv run python scripts/create_admin.py alice 'S3cure!pwd'  # 自定义用户名与口令
+```
+
+- 参数：`[用户名] [密码]`，省略则用 `admin` / `admin123456`。
+- 脚本幂等：用户名已存在时打印「已存在，跳过」并退出，不会覆盖口令。
+- 写入 `role=superuser`、`is_active=true`。
+- **生产部署务必修改默认口令**。在容器环境里等价于
+  `docker compose exec api python scripts/create_admin.py admin '<强口令>'`。
+
+### 再建一个管理员
+
+同一个脚本换个用户名即可（每个用户名独立执行一次）：
+
+```bash
+uv run python scripts/create_admin.py ops '另外一个强口令'
+```
+
+### 忘记口令 / 重置口令
+
+目前没有改密接口，直接把口令哈希写回数据库（在 `backend` 目录执行）：
+
+```bash
+uv run python - <<'PY'
+import asyncio
+from sqlalchemy import update
+from app.core.security import hash_password
+from app.db.base import async_session_factory, engine
+from app.models import User
+
+async def reset(username: str, password: str) -> None:
+    async with async_session_factory() as s:
+        await s.execute(update(User).where(User.username == username)
+                        .values(password_hash=hash_password(password)))
+        await s.commit()
+        print("已重置", username)
+    await engine.dispose()
+
+asyncio.run(reset("admin", "新的强口令"))
+PY
+```
+
+### 默认权限
+
+| 能力 | `user`（自助注册） | `superuser`（脚本创建） |
+|---|---|---|
+| 建项目/任务/标签，上传图片，标注 | ✅ | ✅ |
+| 可见范围 | 仅本人负责的项目/任务/作业（owner/assignee） | 全部 |
+| `GET /users` 用户列表 | ❌ | ✅ |
+| 删除他人资源 | ❌ | ✅ |
+
+可见性由 `backend/app/services/access.py` 统一判定，作业一级按
+「负责人/复核人 → 任务负责人 → 项目负责人」三层兜底，数据端点（`data/meta`、`data/chunk`）
+同样受该规则保护。
+
+已知限制：暂无用户管理页面、无注册开关（任何能访问前端的用户都可注册为 `user`），
+这两项在后续版本补齐。
 
 ## 数据库与迁移
 
