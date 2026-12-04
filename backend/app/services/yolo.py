@@ -1,0 +1,880 @@
+"""YOLO 数据集导出 / 导入（第 3 步）。
+
+导出（task / project / job）
+---------------------------
+    <datasets_root>/yolo_<source>_<id>_<ts>/
+        data.yaml                 # 可直接喂给 ultralytics（path/train/val/names）
+        classes.txt               # 类别名，一行一个
+        manifest.json             # 帧 ↔ 图片 ↔ 标签 ↔ 划分 的完整对照
+        images/<split>/xxx.jpg    # 硬链接（字节不复制），跨盘时退化为复制
+        labels/<split>/xxx.txt    # YOLO 检测格式：cls cx cy w h（归一化）
+    <datasets_root>/<name>.zip    # 供前端下载；save_images 决定是否把图片打进包
+
+图片走硬链接而不是复制：既满足「本地图片只存一份」，又让 data.yaml 里的
+images/labels 目录能被训练进程直接读。
+
+导入（project）
+--------------
+YOLO txt 压缩包（images/ + labels/ + classes.txt 或 data.yaml）→ 新建任务，
+图片入内容寻址存储、类别补进项目标签树、框写进 labeled_shapes。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import tempfile
+import zipfile
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+
+from PIL import Image
+from sqlalchemy import delete, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
+from app.models import (
+    AnnotationSnapshot,
+    Asset,
+    Job,
+    Label,
+    LabeledShape,
+    Project,
+    Task,
+    User,
+)
+from app.services import storage
+
+FORMAT_NAME = "YOLO 1.1"
+FORMAT_EXT = "zip"
+
+IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
+# 每 5 帧抽 1 帧做验证集（≈20%），少于 5 帧时 val 复用 train
+VAL_EVERY = 5
+
+# 类别配色（CVAT 默认色板，按类别序号循环）
+_PALETTE = [
+    "#fa3253", "#34d1bf", "#ffa500", "#6a5acd", "#2ecc71",
+    "#e74c3c", "#3498db", "#9b59b6", "#f1c40f", "#1abc9c",
+]
+
+_UNSAFE = re.compile(r"[^\w.\-]+", re.UNICODE)
+
+
+class DatasetError(Exception):
+    """数据集导出/导入的可预期失败（映射成 400）。"""
+
+
+@dataclass
+class ExportResult:
+    name: str
+    export_dir: Path
+    zip_path: Path
+    classes: list[str]
+    image_count: int
+    shape_count: int
+    skipped_shapes: int
+    split: dict[str, int] = field(default_factory=dict)
+
+
+@dataclass
+class ImportResult:
+    task_id: int
+    task_name: str
+    size: int
+    labels: list[str]
+    shapes: int
+    skipped: list[str] = field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# 公共小工具
+# ---------------------------------------------------------------------------
+
+
+def _safe_name(name: str, fallback: str = "dataset") -> str:
+    stem = Path(name or "").name  # 去掉任何路径成分，防目录穿越
+    stem = _UNSAFE.sub("_", stem).strip("._")
+    return stem or fallback
+
+
+def _link_or_copy(src: Path, dst: Path) -> bool:
+    """优先硬链接（同一份字节、两个名字），失败则复制。"""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.exists():
+        return True
+    try:
+        os.link(src, dst)
+        return True
+    except OSError:
+        try:
+            shutil.copy2(src, dst)
+            return True
+        except OSError:
+            return False
+
+
+def _write_yaml(path: Path, lines: list[str]) -> None:
+    # newline="\n"：避免 Windows 下写成 CRLF，YOLO/ultralytics 与 diff 都更省事
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+
+
+def _write_lines(path: Path, lines: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8", newline="\n")
+
+
+def _yaml_str(value: str) -> str:
+    # JSON 字符串是合法的 YAML 双引号标量，避免中文/冒号导致的语法问题
+    return json.dumps(value, ensure_ascii=False)
+
+
+# ---------------------------------------------------------------------------
+# 导出
+# ---------------------------------------------------------------------------
+
+
+async def _resolve_scope(
+    db: AsyncSession, source_type: str, source_id: int
+) -> tuple[list[Task], list[Job], str]:
+    """把 project/task/job 归一成「任务列表 + 参与导出的作业列表 + 数据集名」。"""
+    if source_type == "job":
+        job = await db.get(Job, source_id)
+        if job is None:
+            raise DatasetError("作业不存在")
+        task = await db.get(Task, job.task_id)
+        if task is None:
+            raise DatasetError("任务不存在")
+        return [task], [job], task.name
+    if source_type == "task":
+        task = await db.get(Task, source_id)
+        if task is None:
+            raise DatasetError("任务不存在")
+        jobs = list(
+            await db.scalars(select(Job).where(Job.task_id == task.id).order_by(Job.start_frame))
+        )
+        return [task], jobs, task.name
+    if source_type == "project":
+        project = await db.get(Project, source_id)
+        if project is None:
+            raise DatasetError("项目不存在")
+        tasks = list(
+            await db.scalars(select(Task).where(Task.project_id == project.id).order_by(Task.id))
+        )
+        if not tasks:
+            raise DatasetError("项目下没有任务，先创建任务并上传图片")
+        jobs = list(
+            await db.scalars(
+                select(Job)
+                .where(Job.task_id.in_([t.id for t in tasks]))
+                .order_by(Job.task_id, Job.start_frame)
+            )
+        )
+        return tasks, jobs, project.name
+    raise DatasetError(f"不支持的数据源类型: {source_type}")
+
+
+async def _frame_rows(
+    db: AsyncSession, tasks: list[Task], jobs: list[Job]
+) -> list[dict]:
+    """逐帧整理成 {task_id, frame, asset, job_id, shapes} 的中间结构。"""
+    task_ids = [t.id for t in tasks]
+    job_ids = [j.id for j in jobs]
+
+    assets = list(
+        await db.scalars(
+            select(Asset).where(Asset.task_id.in_(task_ids)).order_by(Asset.task_id, Asset.frame)
+        )
+    )
+    shapes = list(
+        await db.scalars(select(LabeledShape).where(LabeledShape.job_id.in_(job_ids)))
+        if job_ids
+        else []
+    )
+
+    shapes_by_job_frame: dict[tuple[int, int], list[LabeledShape]] = {}
+    for s in shapes:
+        shapes_by_job_frame.setdefault((s.job_id, s.frame), []).append(s)
+
+    jobs_by_task: dict[int, list[Job]] = {}
+    for j in jobs:
+        jobs_by_task.setdefault(j.task_id, []).append(j)
+
+    rows: list[dict] = []
+    for asset in assets:
+        owner_job = next(
+            (
+                j
+                for j in jobs_by_task.get(asset.task_id, [])
+                if j.start_frame <= asset.frame <= j.stop_frame
+            ),
+            None,
+        )
+        if owner_job is None:
+            continue  # 不在任何作业区间内（例如作业是按段切分的）
+        rows.append(
+            {
+                "task_id": asset.task_id,
+                "frame": asset.frame,
+                "asset": asset,
+                "job_id": owner_job.id,
+                "shapes": shapes_by_job_frame.get((owner_job.id, asset.frame), []),
+            }
+        )
+    return rows
+
+
+async def _labels_for(db: AsyncSession, tasks: list[Task]) -> list[Label]:
+    task_ids = [t.id for t in tasks]
+    project_ids = {t.project_id for t in tasks if t.project_id}
+    condition = Label.task_id.in_(task_ids)
+    if project_ids:
+        condition = or_(condition, Label.project_id.in_(project_ids))
+    return list(await db.scalars(select(Label).where(condition).order_by(Label.id)))
+
+
+def _box_from_shape(shape: LabeledShape) -> tuple[float, float, float, float] | None:
+    pts = shape.points or []
+    if len(pts) < 4:
+        return None
+    if shape.type in ("rectangle", "ellipse") or len(pts) == 4:
+        x1, y1, x2, y2 = (float(pts[0]), float(pts[1]), float(pts[2]), float(pts[3]))
+    else:
+        xs = [float(v) for v in pts[0::2]]
+        ys = [float(v) for v in pts[1::2]]
+        if not xs or not ys:
+            return None
+        x1, x2 = min(xs), max(xs)
+        y1, y2 = min(ys), max(ys)
+    if x2 < x1:
+        x1, x2 = x2, x1
+    if y2 < y1:
+        y1, y2 = y2, y1
+    return x1, y1, x2, y2
+
+
+def _yolo_line(box: tuple[float, float, float, float], cls: int, w: int, h: int) -> str | None:
+    x1, y1, x2, y2 = box
+    x1, y1 = max(0.0, x1), max(0.0, y1)
+    x2, y2 = min(float(w), x2), min(float(h), y2)
+    bw, bh = x2 - x1, y2 - y1
+    if bw <= 0 or bh <= 0 or w <= 0 or h <= 0:
+        return None
+    cx, cy = (x1 + x2) / 2 / w, (y1 + y2) / 2 / h
+    return f"{cls} {cx:.6f} {cy:.6f} {bw / w:.6f} {bh / h:.6f}"
+
+
+async def export_dataset(
+    db: AsyncSession,
+    *,
+    source_type: str,
+    source_id: int,
+    save_images: bool,
+    filename: str | None = None,
+) -> ExportResult:
+    tasks, jobs, source_name = await _resolve_scope(db, source_type, source_id)
+    rows = await _frame_rows(db, tasks, jobs)
+    if not rows:
+        raise DatasetError("没有可导出的帧，请先上传图片")
+
+    labels = await _labels_for(db, tasks)
+    classes = [lb.name for lb in labels]
+    label_index = {lb.id: idx for idx, lb in enumerate(labels)}
+
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    slug = f"yolo_{source_type}_{source_id}_{stamp}"
+    export_dir = Path(settings.datasets_root) / slug
+    (export_dir / "images").mkdir(parents=True, exist_ok=True)
+    (export_dir / "labels").mkdir(parents=True, exist_ok=True)
+
+    multi_task = source_type == "project" and len({r["task_id"] for r in rows}) > 1
+    used_paths: set[str] = set()
+    manifest_frames: list[dict] = []
+    shape_count = 0
+    skipped_shapes = 0
+    split_count = {"train": 0, "val": 0}
+    written: list[Path] = []
+
+    for idx, row in enumerate(rows):
+        asset: Asset = row["asset"]
+        src = storage.resolve_path(asset.rel_path)
+        if not src.exists():
+            continue  # 源图片缺失（人工清理过存储），跳过该帧
+
+        split = "val" if len(rows) >= VAL_EVERY and idx % VAL_EVERY == VAL_EVERY - 1 else "train"
+        base = _safe_name(asset.name, f"frame_{asset.frame:06d}")
+        stem = Path(base).stem
+        ext = Path(base).suffix or ".jpg"
+        rel_dir = f"task{row['task_id']}" if multi_task else ""
+        rel_name = f"{stem}{ext}"
+        key = f"{rel_dir}/{rel_name}"
+        if key in used_paths:
+            rel_name = f"{row['frame']:06d}_{stem}{ext}"
+            key = f"{rel_dir}/{rel_name}"
+        used_paths.add(key)
+
+        img_rel = Path(*[p for p in (rel_dir, split, rel_name) if p])
+        lbl_rel = Path(*[p for p in (rel_dir, split, f"{Path(rel_name).stem}.txt") if p])
+        img_dst = export_dir / "images" / img_rel
+        lbl_dst = export_dir / "labels" / lbl_rel
+        if not _link_or_copy(src, img_dst):
+            continue
+        written.append(img_dst)
+
+        w = asset.width or 0
+        h = asset.height or 0
+        if not (w and h):
+            try:
+                with Image.open(src) as im:
+                    w, h = im.size
+            except Exception:
+                continue
+
+        lines: list[str] = []
+        for shape in row["shapes"]:
+            if shape.label_id not in label_index or shape.outside or shape.occluded:
+                skipped_shapes += 1
+                continue
+            box = _box_from_shape(shape)
+            if box is None:
+                skipped_shapes += 1
+                continue
+            line = _yolo_line(box, label_index[shape.label_id], w, h)
+            if line is None:
+                skipped_shapes += 1
+                continue
+            lines.append(line)
+        shape_count += len(lines)
+
+        lbl_dst.parent.mkdir(parents=True, exist_ok=True)
+        _write_lines(lbl_dst, lines)
+        split_count[split] += 1
+
+        manifest_frames.append(
+            {
+                "task_id": row["task_id"],
+                "job_id": row["job_id"],
+                "frame": row["frame"],
+                "image": str(img_rel).replace("\\", "/"),
+                "label": str(lbl_rel).replace("\\", "/"),
+                "split": split,
+                "width": w,
+                "height": h,
+                "boxes": len(lines),
+            }
+        )
+
+    if not manifest_frames:
+        raise DatasetError("没有成功导出任何图片（源文件缺失或无法读取）")
+
+    image_count = len(manifest_frames)
+    # 少于 5 帧时没有验证集，val 指向 train，避免 ultralytics 校验报 empty
+    val_split = "images/val" if split_count["val"] else "images/train"
+
+    _write_yaml(
+        export_dir / "data.yaml",
+        [
+            # 不写 path：ultralytics 会以 data.yaml 所在目录为根，
+            # 这样压缩包换台机器解压也能直接训练（绝对路径只会指向本机）。
+            f"train: {_yaml_str('images/train')}",
+            f"val: {_yaml_str(val_split)}",
+            f"nc: {len(classes)}",
+            "names:",
+            *[f"  {i}: {_yaml_str(name)}" for i, name in enumerate(classes)],
+        ],
+    )
+    (export_dir / "classes.txt").write_text(
+        "\n".join(classes) + ("\n" if classes else ""), encoding="utf-8", newline="\n"
+    )
+
+    manifest = {
+        "format": FORMAT_NAME,
+        "source": {"type": source_type, "id": source_id, "name": source_name},
+        "exported_at": datetime.now(UTC).isoformat(),
+        "save_images": save_images,
+        "classes": classes,
+        "stats": {
+            "images": image_count,
+            "boxes": shape_count,
+            "skipped_shapes": skipped_shapes,
+            "split": split_count,
+        },
+        "warnings": (
+            ["存在遮挡(occluded)/移出画面(outside)对象，已跳过；多边形按外接矩形导出"]
+            if skipped_shapes
+            else []
+        ),
+        "frames": manifest_frames,
+    }
+    (export_dir / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+    zip_name = _safe_name(filename or f"{slug}.zip", f"{slug}.zip")
+    if not zip_name.lower().endswith(".zip"):
+        zip_name += ".zip"
+    zip_path = Path(settings.datasets_root) / zip_name
+    with zipfile.ZipFile(zip_path, "w", allowZip64=True) as zf:
+        for file in sorted(export_dir.rglob("*")):
+            if not file.is_file():
+                continue
+            rel = file.relative_to(export_dir)
+            if not save_images and rel.parts[0] == "images":
+                continue
+            compress = zipfile.ZIP_STORED if file.suffix.lower() in IMAGE_EXTS else zipfile.ZIP_DEFLATED
+            zf.write(file, rel.as_posix(), compress_type=compress)
+
+    return ExportResult(
+        name=zip_name,
+        export_dir=export_dir,
+        zip_path=zip_path,
+        classes=classes,
+        image_count=image_count,
+        shape_count=shape_count,
+        skipped_shapes=skipped_shapes,
+        split=split_count,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 导入
+# ---------------------------------------------------------------------------
+
+
+def _safe_extract(zf: zipfile.ZipFile, target: Path) -> None:
+    """防 zip slip：拒绝绝对路径与 .. 片段。"""
+    root = target.resolve()
+    for info in zf.infolist():
+        name = info.filename
+        if name.startswith("/") or ".." in Path(name).parts:
+            raise DatasetError(f"压缩包包含非法路径: {name}")
+        if not (root / name).resolve().is_relative_to(root):
+            raise DatasetError(f"压缩包包含非法路径: {name}")
+    zf.extractall(root)
+
+
+def _parse_names_from_yaml(text: str) -> list[str]:
+    """从 data.yaml 里取 names，兼容块列表 / flow 列表 / 字典三种写法。"""
+    names: dict[int, str] = {}
+    lines = text.splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        stripped = line.strip()
+        if stripped.startswith("names:"):
+            rest = stripped[len("names:"):].strip()
+            if rest.startswith("[") and rest.endswith("]"):
+                items = [p.strip().strip("'\"") for p in rest[1:-1].split(",") if p.strip()]
+                return items
+            if rest.startswith("{") and rest.endswith("}"):
+                for pair in rest[1:-1].split(","):
+                    if ":" in pair:
+                        k, v = pair.split(":", 1)
+                        names[int(k.strip().strip("'\""))] = v.strip().strip("'\"")
+                return [names[k] for k in sorted(names)]
+            # 块列表 / 缩进字典
+            j = i + 1
+            while j < len(lines):
+                nxt = lines[j]
+                if not nxt.strip() or nxt.lstrip() == nxt:
+                    break
+                item = nxt.strip()
+                if item.startswith("- "):
+                    names[len(names)] = item[2:].strip().strip("'\"")
+                elif ":" in item:
+                    k, v = item.split(":", 1)
+                    try:
+                        names[int(k.strip().strip("'\""))] = v.strip().strip("'\"")
+                    except ValueError:
+                        pass
+                j += 1
+            return [names[k] for k in sorted(names)]
+        i += 1
+    return []
+
+
+def _collect_classes(root: Path, label_files: list[Path]) -> list[str]:
+    for yaml_file in sorted(root.rglob("data.yaml")) + sorted(root.rglob("*.yml")):
+        try:
+            names = _parse_names_from_yaml(yaml_file.read_text(encoding="utf-8", errors="ignore"))
+        except Exception:
+            names = []
+        if names:
+            return names
+
+    for txt in sorted(root.rglob("classes.txt")) + sorted(root.rglob("obj.names")):
+        items = [
+            line.strip()
+            for line in txt.read_text(encoding="utf-8", errors="ignore").splitlines()
+            if line.strip()
+        ]
+        if items:
+            return items
+
+    # 兜底：按标签文件里的最大 class id 生成占位类名
+    max_cls = -1
+    for lbl in label_files:
+        for line in lbl.read_text(encoding="utf-8", errors="ignore").splitlines():
+            parts = line.split()
+            if parts and parts[0].isdigit():
+                max_cls = max(max_cls, int(parts[0]))
+    return [f"class{i}" for i in range(max_cls + 1)]
+
+
+_SPLIT_TOKENS = {"images", "labels", "train", "val", "valid", "test", "data"}
+
+
+def _frame_order_key(path: Path, root: Path) -> tuple:
+    """帧序还原：忽略 images/labels/train/val 这类目录，按文件名自然排序。
+
+    否则导入时 `images/train/*` 会排在 `images/val/*` 前面，验证集帧被挪到末尾，
+    帧号与原始任务对不上（标注看起来"错位"）。
+    """
+    parts = [p for p in path.relative_to(root).parts if p.lower() not in _SPLIT_TOKENS]
+    joined = "/".join(parts).lower()
+    chunks = re.split(r"(\d+)", joined)
+    return tuple((0, int(c)) if c.isdigit() else (1, c) for c in chunks if c)
+
+
+def _label_for_image(
+    image: Path, root: Path, txt_index: dict[str, list[Path]]
+) -> Path | None:
+    candidates = [
+        image.with_suffix(".txt"),
+        root / "labels" / image.relative_to(root).with_suffix(".txt"),
+    ]
+    parts = list(image.relative_to(root).parts)
+    if "images" in parts:
+        idx = parts.index("images")
+        candidates.append(root.joinpath(*parts[:idx], "labels", *parts[idx + 1:]).with_suffix(".txt"))
+    for cand in candidates:
+        if cand.exists():
+            return cand
+    matches = txt_index.get(image.stem)
+    return matches[0] if matches else None
+
+
+async def import_dataset_zip(
+    db: AsyncSession,
+    *,
+    project: Project,
+    filename: str,
+    data: bytes,
+    owner: User | None,
+) -> ImportResult:
+    if not data:
+        raise DatasetError("上传内容为空")
+
+    tmp_root = Path(tempfile.mkdtemp(prefix="aihub-yolo-"))
+    try:
+        zip_path = tmp_root / "dataset.zip"
+        zip_path.write_bytes(data)
+        work = tmp_root / "unpacked"
+        work.mkdir()
+        try:
+            with zipfile.ZipFile(zip_path) as zf:
+                _safe_extract(zf, work)
+        except zipfile.BadZipFile as exc:
+            raise DatasetError("不是有效的 zip 压缩包") from exc
+
+        images = sorted(
+            (p for p in work.rglob("*") if p.is_file() and p.suffix.lower() in IMAGE_EXTS),
+            key=lambda p: _frame_order_key(p, work),
+        )
+        label_files = sorted(p for p in work.rglob("*.txt") if p.is_file())
+        if not images:
+            raise DatasetError("压缩包里没有图片（支持 jpg/png/bmp/webp/tif）")
+
+        txt_index: dict[str, list[Path]] = {}
+        for txt in label_files:
+            txt_index.setdefault(txt.stem, []).append(txt)
+
+        classes = _collect_classes(work, label_files)
+
+        existing = list(
+            await db.scalars(select(Label).where(Label.project_id == project.id, Label.parent_id.is_(None)))
+        )
+        by_name = {lb.name: lb for lb in existing}
+        label_ids: dict[int, int] = {}
+        created_labels: list[str] = []
+        for idx, name in enumerate(classes):
+            hit = by_name.get(name)
+            if hit is not None:
+                label_ids[idx] = hit.id
+                continue
+            label = Label(
+                project_id=project.id,
+                name=name[:64],
+                color=_PALETTE[idx % len(_PALETTE)],
+                type="any",
+            )
+            db.add(label)
+            await db.flush()
+            label_ids[idx] = label.id
+            by_name[name] = label
+            created_labels.append(name)
+
+        task_name = _safe_name(Path(filename).stem, "imported-dataset")[:256]
+        task = Task(
+            project_id=project.id,
+            name=task_name,
+            owner_id=owner.id if owner else None,
+            assignee_id=owner.id if owner else None,
+            size=0,
+            start_frame=0,
+            stop_frame=0,
+            image_quality=70,
+            status="annotation",
+        )
+        db.add(task)
+        await db.flush()
+
+        job = Job(
+            task_id=task.id,
+            start_frame=0,
+            stop_frame=0,
+            assignee_id=owner.id if owner else None,
+            stage="annotation",
+            state="new",
+            type="annotation",
+        )
+        db.add(job)
+        await db.flush()
+
+        skipped: list[str] = []
+        frame = 0
+        shape_total = 0
+        for image_path in images:
+            try:
+                raw = image_path.read_bytes()
+                with Image.open(image_path) as im:
+                    width, height = im.size
+                    fmt = (im.format or image_path.suffix.lstrip(".")).lower()
+            except Exception:
+                skipped.append(f"{image_path.name}: 无法识别的图片")
+                continue
+
+            rel_path, sha256 = storage.save_image(raw, fmt)
+            db.add(
+                Asset(
+                    task_id=task.id,
+                    frame=frame,
+                    name=image_path.name,
+                    rel_path=rel_path,
+                    sha256=sha256,
+                    size=len(raw),
+                    width=width,
+                    height=height,
+                    mime=f"image/{fmt}",
+                )
+            )
+
+            lbl_file = _label_for_image(image_path, work, txt_index)
+            if lbl_file is not None:
+                for line in lbl_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    parts = line.split()
+                    if len(parts) < 5:
+                        continue
+                    try:
+                        cls = int(float(parts[0]))
+                        cx, cy, bw, bh = (float(v) for v in parts[1:5])
+                    except ValueError:
+                        continue
+                    label_id = label_ids.get(cls)
+                    if label_id is None:
+                        continue
+                    x1 = max(0.0, (cx - bw / 2) * width)
+                    y1 = max(0.0, (cy - bh / 2) * height)
+                    x2 = min(float(width), (cx + bw / 2) * width)
+                    y2 = min(float(height), (cy + bh / 2) * height)
+                    if x2 <= x1 or y2 <= y1:
+                        continue
+                    db.add(
+                        LabeledShape(
+                            job_id=job.id,
+                            label_id=label_id,
+                            type="rectangle",
+                            frame=frame,
+                            source="file",
+                            points=[round(x1, 2), round(y1, 2), round(x2, 2), round(y2, 2)],
+                        )
+                    )
+                    shape_total += 1
+            frame += 1
+
+        if frame == 0:
+            raise DatasetError("压缩包里的图片都无法解析")
+
+        task.size = frame
+        task.stop_frame = frame - 1
+        job.stop_frame = frame - 1
+
+        await db.commit()
+        return ImportResult(
+            task_id=task.id,
+            task_name=task.name,
+            size=frame,
+            labels=classes,
+            shapes=shape_total,
+            skipped=skipped,
+        )
+    finally:
+        shutil.rmtree(tmp_root, ignore_errors=True)
+
+
+async def count_project_tasks(db: AsyncSession, project_id: int) -> int:
+    return await db.scalar(select(func.count()).select_from(Task).where(Task.project_id == project_id)) or 0
+
+
+# ---------------------------------------------------------------------------
+# 导入标注（把 YOLO txt 覆盖到已存在的任务/作业，不新建任务）
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class ImportAnnotationsResult:
+    shapes: int
+    matched_frames: int
+    unmatched_files: int
+
+
+async def import_annotations_zip(
+    db: AsyncSession,
+    *,
+    task: Task,
+    job_id: int | None,
+    filename: str,
+    data: bytes,
+) -> ImportAnnotationsResult:
+    """解析 YOLO 压缩包，按文件名匹配已有帧，替换这些帧上的框。
+
+    与数据集导入的区别：帧和标签已经存在，这里只写标注，不碰图片存储。
+    """
+    if not data:
+        raise DatasetError("上传内容为空")
+
+    tmp_root = Path(tempfile.mkdtemp(prefix="aihub-yolo-ann-"))
+    try:
+        zip_path = tmp_root / "annotations.zip"
+        zip_path.write_bytes(data)
+        work = tmp_root / "unpacked"
+        work.mkdir()
+        try:
+            with zipfile.ZipFile(zip_path) as zf:
+                _safe_extract(zf, work)
+        except zipfile.BadZipFile as exc:
+            raise DatasetError("不是有效的 zip 压缩包") from exc
+
+        label_files = [p for p in work.rglob("*.txt") if p.is_file() and p.name != "classes.txt"]
+        if not label_files:
+            raise DatasetError("压缩包里没有 YOLO 标签文件（*.txt）")
+
+        classes = _collect_classes(work, label_files)
+
+        condition = Label.task_id == task.id
+        if task.project_id is not None:
+            condition = or_(condition, Label.project_id == task.project_id)
+        labels = list(await db.scalars(select(Label).where(condition).order_by(Label.id)))
+        by_name = {lb.name: lb.id for lb in labels}
+        label_ids: dict[int, int] = {}
+        for idx, name in enumerate(classes):
+            if name in by_name:
+                label_ids[idx] = by_name[name]
+        if not label_ids:
+            # 类别名对不上任务标签时，退化为"按类别顺序对应已有标签"
+            ordered = [lb.id for lb in labels]
+            label_ids = {i: lid for i, lid in enumerate(ordered)}
+
+        # 帧号 ← 文件名（不含扩展名）
+        assets = list(await db.scalars(select(Asset).where(Asset.task_id == task.id)))
+        frame_by_stem: dict[str, int] = {}
+        for asset in assets:
+            frame_by_stem.setdefault(Path(asset.name).stem.lower(), asset.frame)
+
+        jobs = list(await db.scalars(select(Job).where(Job.task_id == task.id)))
+        if job_id is not None:
+            jobs = [j for j in jobs if j.id == job_id]
+
+        by_stem = {p.stem.lower(): p for p in label_files}
+        matched: dict[int, list[LabeledShape]] = {}
+        unmatched = 0
+        for stem, txt in by_stem.items():
+            frame = frame_by_stem.get(stem)
+            if frame is None:
+                unmatched += 1
+                continue
+            job = next((j for j in jobs if j.start_frame <= frame <= j.stop_frame), None)
+            if job is None:
+                unmatched += 1
+                continue
+            for line in txt.read_text(encoding="utf-8", errors="ignore").splitlines():
+                parts = line.split()
+                if len(parts) < 5:
+                    continue
+                try:
+                    cls = int(float(parts[0]))
+                    cx, cy, bw, bh = (float(v) for v in parts[1:5])
+                except ValueError:
+                    continue
+                label_id = label_ids.get(cls)
+                if label_id is None:
+                    continue
+                # 归一化坐标 → 绝对像素
+                asset = next((a for a in assets if a.frame == frame), None)
+                w = (asset.width if asset else None) or 0
+                h = (asset.height if asset else None) or 0
+                if not (w and h):
+                    continue
+                x1 = max(0.0, (cx - bw / 2) * w)
+                y1 = max(0.0, (cy - bh / 2) * h)
+                x2 = min(float(w), (cx + bw / 2) * w)
+                y2 = min(float(h), (cy + bh / 2) * h)
+                if x2 <= x1 or y2 <= y1:
+                    continue
+                matched.setdefault(job.id, []).append(
+                    LabeledShape(
+                        job_id=job.id,
+                        label_id=label_id,
+                        type="rectangle",
+                        frame=frame,
+                        source="file",
+                        points=[round(x1, 2), round(y1, 2), round(x2, 2), round(y2, 2)],
+                    )
+                )
+
+        if not matched:
+            raise DatasetError("没有匹配上任何帧：标签文件名需与图片名一致（不含扩展名）")
+
+        total = 0
+        touched_frames: set[int] = set()
+        for target_job_id, shapes in matched.items():
+            frames = sorted({s.frame for s in shapes})
+            touched_frames.update(frames)
+            await db.execute(
+                delete(LabeledShape).where(
+                    LabeledShape.job_id == target_job_id, LabeledShape.frame.in_(frames)
+                )
+            )
+            for shape in shapes:
+                db.add(shape)
+            total += len(shapes)
+
+            snapshot = await db.scalar(
+                select(AnnotationSnapshot).where(AnnotationSnapshot.job_id == target_job_id)
+            )
+            if snapshot is None:
+                db.add(AnnotationSnapshot(job_id=target_job_id, version=1, payload={}))
+            else:
+                snapshot.version += 1
+
+        await db.commit()
+        return ImportAnnotationsResult(
+            shapes=total,
+            matched_frames=len(touched_frames),
+            unmatched_files=unmatched,
+        )
+    finally:
+        shutil.rmtree(tmp_root, ignore_errors=True)

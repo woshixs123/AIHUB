@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,16 +15,34 @@ from app.models import User
 bearer_scheme = HTTPBearer(auto_error=False)
 
 DbSession = Annotated[AsyncSession, Depends(get_db)]
+COOKIE_NAME = "aihub_token"
+
+
+def _extract_token(request: Request, credentials: HTTPAuthorizationCredentials | None) -> str:
+    """三种取凭据的方式，按优先级：
+
+    1. Authorization: Bearer —— 前端 axios 正常请求
+    2. Cookie —— 登录时下发，供浏览器原生导航/下载（`<a href>` 带不了请求头）
+    3. ?token= —— 极少数需要把链接直接贴到 <img>/<video> 的地方
+    """
+    if credentials is not None and credentials.credentials:
+        return credentials.credentials
+    cookie = request.cookies.get(COOKIE_NAME)
+    if cookie:
+        return cookie
+    return request.query_params.get("token") or ""
 
 
 async def get_current_user(
+    request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
     db: DbSession,
 ) -> User:
-    if credentials is None:
+    token = _extract_token(request, credentials)
+    if not token:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "未提供认证令牌")
     try:
-        payload = decode_token(credentials.credentials)
+        payload = decode_token(token)
         user_id = int(payload["sub"])
     except Exception as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "无效或过期的令牌") from exc

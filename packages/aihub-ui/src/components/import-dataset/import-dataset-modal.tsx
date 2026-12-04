@@ -329,6 +329,16 @@ function ImportDatasetModal(props: StateToProps): JSX.Element {
         }
     }, [instanceT]);
 
+    // AIHUB 只有 YOLO 一种导入格式：直接选中，省掉为唯一选项点两次的开销。
+    // 注意必须同时 setSelectedLoader —— 文件扩展名校验依赖它。
+    useEffect(() => {
+        if (!instance || importers.length !== 1) return;
+        const [loader] = importers;
+        form.setFieldsValue({ selectedFormat: loader.name });
+        dispatch(reducerActions.setSelectedLoader(loader));
+        dispatch(reducerActions.setSelectedFormat(loader.name));
+    }, [instance, importers]);
+
     const isDataset = useCallback((): boolean => resource === 'dataset', [resource]);
     const isAnnotation = useCallback((): boolean => resource === 'annotation', [resource]);
 

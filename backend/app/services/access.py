@@ -53,3 +53,16 @@ async def get_visible_task(task_id: int, db: AsyncSession, user: User) -> Task:
     if task is None or not await is_task_visible(task, user, db):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "任务不存在")
     return task
+
+
+async def is_project_visible(project: Project, user: User) -> bool:
+    if user.role == "superuser":
+        return True
+    return user.id in (project.owner_id, project.assignee_id)
+
+
+async def get_visible_project(project_id: int, db: AsyncSession, user: User) -> Project:
+    project = await db.get(Project, project_id)
+    if project is None or not await is_project_visible(project, user):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "项目不存在")
+    return project

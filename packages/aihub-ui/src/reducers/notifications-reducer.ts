@@ -576,12 +576,13 @@ export default function (state = defaultState, action: AnyAction): Notifications
             const {
                 instance, instanceType, resource, target,
             } = action.payload;
-            let description = `Export ${resource} for ${instanceType} ${instance.id} is finished. `;
+            const typeLabel = instanceType === 'project' ? '项目' : instanceType === 'task' ? '任务' : '作业';
+            const resourceLabel = resource === 'dataset' ? '数据集' : '标注';
+            let description = `${typeLabel} #${instance.id} 的${resourceLabel}导出完成。`;
             if (target === StorageLocation.LOCAL) {
-                description += 'You can [download it here](/requests).';
+                description += '可在[请求页](/requests)下载。';
             } else if (target === StorageLocation.CLOUD_STORAGE) {
-                description =
-                    `Export ${resource} for ${instanceType} ${instance.id} has been uploaded to cloud storage.`;
+                description = `${typeLabel} #${instance.id} 的${resourceLabel}已上传到云存储。`;
             }
             return {
                 ...state,
@@ -675,9 +676,8 @@ export default function (state = defaultState, action: AnyAction): Notifications
         case ImportActionTypes.IMPORT_DATASET_FAILED: {
             const { instance, resource } = action.payload;
             const message = resource === 'annotation' ?
-                'Could not upload annotation for the ' +
-                `[task #${instance?.taskId || instance.id}](/tasks/${instance?.taskId || instance.id})` :
-                `Could not import dataset to the [project #${instance.id}](/projects/${instance.id})`;
+                `无法向[任务 #${instance?.taskId || instance.id}](/tasks/${instance?.taskId || instance.id})导入标注` :
+                `无法向[项目 #${instance.id}](/projects/${instance.id})导入数据集`;
             return {
                 ...state,
                 errors: {

@@ -41,7 +41,9 @@ type FormValues = {
 
 const initialValues: FormValues = {
     selectedFormat: undefined,
-    saveImages: false,
+    // AIHUB 导出数据集是为了拿去训练，默认必须带图片；
+    // 只导标注的场景用户可以手动关掉。
+    saveImages: true,
     customName: undefined,
     targetStorage: {
         location: StorageLocation.LOCAL,
@@ -128,9 +130,9 @@ function ExportDatasetModal(props: Readonly<StateToProps>): JSX.Element {
                 newInstanceType = 'job';
             }
             if (instance.mode === 'interpolation' && instance.dimension === '2d') {
-                form.setFieldsValue({ selectedFormat: 'CVAT for video 1.1' });
+                form.setFieldsValue({ selectedFormat: 'YOLO 1.1' });
             } else if (instance.mode === 'annotation' && instance.dimension === '2d') {
-                form.setFieldsValue({ selectedFormat: 'CVAT for images 1.1' });
+                form.setFieldsValue({ selectedFormat: 'YOLO 1.1' });
             }
         }
         setNameTemplate(`dataset_${newInstanceType}_{{id}}`);
@@ -186,14 +188,14 @@ function ExportDatasetModal(props: Readonly<StateToProps>): JSX.Element {
                         );
                     },
                     (inst: ProjectOrTaskOrJob, idx: number, total: number) => (
-                        `Exporting dataset for ${instanceType}#${inst.id} [${idx + 1}/${total}]`
+                        `正在导出${instanceType === 'project' ? '项目' : instanceType === 'task' ? '任务' : '作业'}#${inst.id} [${idx + 1}/${total}]`
                     ),
                 ));
                 closeModal();
                 const resource = values.saveImages ? 'Dataset' : 'Annotations';
                 const description =
-                    `Bulk ${resource.toLowerCase()} export was started. ` +
-                    'You can check progress and download the file [here](/requests).';
+                    `批量${resource === 'Dataset' ? '数据集' : '标注'}导出已开始，` +
+                    '可在[请求页](/requests)查看进度并下载。';
                 Notification.info({
                     message: `批量${resource.toLowerCase()}导出已开始`,
                     description: (
@@ -219,8 +221,8 @@ function ExportDatasetModal(props: Readonly<StateToProps>): JSX.Element {
             );
             closeModal();
             const resource = values.saveImages ? 'Dataset' : 'Annotations';
-            const description = `${resource} export was started for ${instanceType}. ` +
-            'You can check progress and download the file [here](/requests).';
+            const description = `${instanceType === 'project' ? '项目' : instanceType === 'task' ? '任务' : '作业'}${resource === 'Dataset' ? '数据集' : '标注'}导出已开始，` +
+            '可在[请求页](/requests)查看进度并下载。';
             Notification.info({
                 message: `${resource} 导出已开始`,
                 description: (

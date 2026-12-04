@@ -31,6 +31,8 @@ import { isEmail, isResourceURL } from './common';
 import config from './config';
 import { ServerError } from './exceptions';
 
+tus.defaultOptions.storeFingerprintForResuming = false;
+
 type Params = {
     org: number | string,
     location?: StorageLocation,
@@ -40,8 +42,6 @@ type Params = {
     action?: string,
     save_images?: boolean,
 };
-
-tus.defaultOptions.storeFingerprintForResuming = false;
 
 function enableOrganization(): { org: string } {
     return { org: config.organization.organizationSlug || '' };
@@ -98,6 +98,45 @@ function fetchAll<T extends { id: number | string }>(url, filter = {}): Promise<
 
         fetchPage(1);
     });
+}
+
+/**
+ * 三段式上传（Upload-Start / Upload-Multiple / Upload-Finish）。
+ *
+ * AIHUB 后端没实现 tus 分片协议（CVAT 用 tus 支持断点续传），这里用一次性
+ * multipart 上传替代：局域网环境数据集通常几十 MB，一次发完更简单可靠。
+ * 返回后端登记的长任务 id（rq_id），后续用 requests 接口轮询。
+ */
+async function phasedUpload(
+    url: string,
+    params: Params,
+    file: File,
+    onProgress?: (percentage: number) => void,
+): Promise<string> {
+    const fileName = (file as File).name;
+
+    await Axios.post(url, new FormData(), {
+        params,
+        headers: { 'Upload-Start': true },
+    });
+
+    const form = new FormData();
+    form.append('client_files', file, fileName);
+    const uploaded = await Axios.post(url, form, {
+        params: { ...params, filename: fileName },
+        headers: { 'Upload-Multiple': true },
+        onUploadProgress: (event) => {
+            if (!onProgress) return;
+            const total = event.total || file.size || 1;
+            onProgress(Math.min(1, event.loaded / total));
+        },
+    });
+
+    const finished = await Axios.post(url, new FormData(), {
+        params: { ...params, filename: uploaded.data?.filename || fileName },
+        headers: { 'Upload-Finish': true },
+    });
+    return finished.data.rq_id;
 }
 
 async function chunkUpload(file: File, uploadConfig): Promise<{ uploadSentSize: number; filename: string }> {
@@ -994,29 +1033,12 @@ async function importDataset(
                 });
             return response.data.rq_id;
         }
-        const uploadConfig = {
-            chunkSize: config.uploadChunkSize * 1024 * 1024,
-            endpoint: `${origin}${backendAPI}/projects/${id}/dataset/`,
-            totalSentSize: 0,
-            totalSize: (file as File).size,
-            onUpdate: (percentage) => {
-                options.updateStatusCallback('The dataset is being uploaded to the server', percentage);
-            },
-        };
-        await Axios.post(url,
-            new FormData(),
-            {
-                params,
-                headers: { 'Upload-Start': true },
-            });
-        const { filename } = await chunkUpload(file as File, uploadConfig);
-        const response = await Axios.post(url,
-            new FormData(),
-            {
-                params: { ...params, filename },
-                headers: { 'Upload-Finish': true },
-            });
-        return response.data.rq_id;
+        // AIHUB 后端不实现 tus 分片协议，改走与图片上传一致的三段式：
+        // Upload-Start（占位）→ Upload-Multiple（一次性携带文件）→ Upload-Finish（解析）
+        const rqId = await phasedUpload(url, params, file as File, (percentage) => {
+            options.updateStatusCallback('数据集上传中', percentage);
+        });
+        return rqId;
     } catch (errorData) {
         throw generateError(errorData);
     }
@@ -1717,7 +1739,7 @@ async function uploadAnnotations(
     file: File | string,
     options: { convMaskToPoly: boolean },
 ): Promise<string> {
-    const { backendAPI, origin } = config;
+    const { backendAPI } = config;
     const params: Params & { conv_mask_to_poly: boolean } = {
         ...enableOrganization(),
         ...configureStorage(sourceStorage, useDefaultLocation),
@@ -1738,25 +1760,8 @@ async function uploadAnnotations(
                 });
             return response.data.rq_id;
         }
-        const chunkSize = config.uploadChunkSize * 1024 * 1024;
-        const uploadConfig = {
-            chunkSize,
-            endpoint: `${origin}${backendAPI}/${session}s/${id}/annotations/`,
-        };
-        await Axios.post(url,
-            new FormData(),
-            {
-                params,
-                headers: { 'Upload-Start': true },
-            });
-        const { filename } = await chunkUpload(file as File, uploadConfig);
-        const response = await Axios.post(url,
-            new FormData(),
-            {
-                params: { ...params, filename },
-                headers: { 'Upload-Finish': true },
-            });
-        return response.data.rq_id;
+        const rqId = await phasedUpload(url, params, file as File);
+        return rqId;
     } catch (errorData) {
         throw generateError(errorData);
     }

@@ -15,15 +15,19 @@ cvat/apps/organizations/urls.py、cvat/apps/lambda_manager/urls.py。
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi.responses import FileResponse
 from sqlalchemy import func, select
 
 from app.api.deps import CurrentUser, DbSession
+from app.core.config import settings
 from app.models import Request as LongTask
 from app.models import User
 from app.schemas.server import AboutOut, PluginsOut
+from app.services.yolo import FORMAT_EXT, FORMAT_NAME
 
 router = APIRouter(tags=["cvat-compat"])
 
@@ -76,9 +80,21 @@ async def about() -> AboutOut:
 
 @router.get("/server/annotation/formats")
 async def annotation_formats() -> dict[str, list]:
-    """数据集导入导出格式。YOLO 导出在 P4 落地，这里先返回空列表，
-    避免前端下拉出现「可点但 404」的假入口。"""
-    return {"importers": [], "exporters": []}
+    """数据集导入导出格式：只保留 YOLO（AIHUB 专注 YOLO 检测/分割）。
+
+    字段对齐 SerializedAnnotationImporter：name 是给用户看的格式名（也是接口
+    format 参数的值），ext 是文件扩展名（导入时按它校验上传文件）。
+    """
+    yolo = {
+        "name": FORMAT_NAME,
+        "ext": FORMAT_EXT,
+        "version": "1.1",
+        "enabled": True,
+        "dimension": "2d",
+        "display_name": "YOLO",
+        "description": "YOLO 检测数据集（labels/*.txt + data.yaml）",
+    }
+    return {"importers": [yolo], "exporters": [yolo]}
 
 
 @router.get("/server/plugins", response_model=PluginsOut)
@@ -174,9 +190,16 @@ def _request_to_json(item: LongTask, owner: User | None) -> dict[str, Any]:
             "email": owner.email if owner else "",
         },
         "progress": item.progress,
+        # cvat-core 的 Request 读的是 result_url（见 aihub-core/src/request.ts），
+        # 不是 url。这里必须用 result_url，否则请求页的「下载」按钮不会出现。
+        "result_url": (
+            f"{settings.api_prefix}/requests/{item.id}/download" if item.output_path else None
+        ),
+        "result_id": None,
         "created_date": item.created_at.isoformat(),
         "started_date": item.started_at.isoformat() if item.started_at else None,
         "finished_date": item.ended_at.isoformat() if item.ended_at else None,
+        "expiry_date": None,
     }
 
 
@@ -207,6 +230,27 @@ async def get_request(request_id: int, db: DbSession, user: CurrentUser) -> dict
         raise HTTPException(status.HTTP_404_NOT_FOUND, "请求不存在")
     owner = await db.get(User, item.owner_id) if item.owner_id else None
     return _request_to_json(item, owner)
+
+
+@router.get("/requests/{request_id}/download", include_in_schema=False)
+async def download_request_result(
+    request_id: int, db: DbSession, user: CurrentUser
+) -> FileResponse:
+    """下载导出产物（数据集 zip）。
+
+    requests 页的下载按钮是原生 `<a href>`，不带 Authorization 头，
+    所以这里同时接受 cookie / ?token= 两种凭据（见 deps.get_current_user）。
+    """
+    item = await db.get(LongTask, request_id)
+    if item is None or (user.role != "superuser" and item.owner_id != user.id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "请求不存在")
+    if not item.output_path:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "该请求没有可下载的产物")
+
+    path = Path(item.output_path)
+    if not path.is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "产物文件已不存在，请重新导出")
+    return FileResponse(path, filename=path.name, media_type="application/zip")
 
 
 @router.post("/requests/{request_id}/cancel", status_code=status.HTTP_204_NO_CONTENT)

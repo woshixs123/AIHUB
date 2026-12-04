@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Response, status
 from sqlalchemy import select
 
-from app.api.deps import CurrentUser, DbSession
+from app.api.deps import COOKIE_NAME, CurrentUser, DbSession
+from app.core.config import settings
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models import User
 from app.schemas.auth import LoginRequest, RegisterRequest, Token
@@ -14,8 +15,22 @@ from app.schemas.user import UserOut
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
+def _issue_token(response: Response, user: User) -> Token:
+    """签发 JWT：body 里给前端 axios 用，同时写 cookie 供原生下载使用。"""
+    token = create_access_token(user.id, user.role)
+    response.set_cookie(
+        COOKIE_NAME,
+        token,
+        max_age=settings.jwt_expires_minutes * 60,
+        httponly=True,
+        samesite="lax",
+        path="/",
+    )
+    return Token(access_token=token)
+
+
 @router.post("/register", response_model=Token, status_code=status.HTTP_201_CREATED)
-async def register(payload: RegisterRequest, db: DbSession) -> Token:
+async def register(payload: RegisterRequest, response: Response, db: DbSession) -> Token:
     exists = await db.scalar(select(User).where(User.username == payload.username))
     if exists is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "用户名已存在")
@@ -29,17 +44,17 @@ async def register(payload: RegisterRequest, db: DbSession) -> Token:
     db.add(user)
     await db.commit()
     await db.refresh(user)
-    return Token(access_token=create_access_token(user.id, user.role))
+    return _issue_token(response, user)
 
 
 @router.post("/login", response_model=Token)
-async def login(payload: LoginRequest, db: DbSession) -> Token:
+async def login(payload: LoginRequest, response: Response, db: DbSession) -> Token:
     user = await db.scalar(select(User).where(User.username == payload.username))
     if user is None or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "用户名或密码错误")
     if not user.is_active:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "账号已禁用")
-    return Token(access_token=create_access_token(user.id, user.role))
+    return _issue_token(response, user)
 
 
 @router.get("/me", response_model=UserOut)
