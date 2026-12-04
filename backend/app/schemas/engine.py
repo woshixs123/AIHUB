@@ -6,6 +6,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
+from app.core.constants import CHUNK_SIZE, CHUNK_TYPE
 from app.schemas.user import UserOut
 
 
@@ -69,6 +70,17 @@ class TaskOut(BaseModel):
     size: int
     start_frame: int
     stop_frame: int
+    dimension: str = "2d"
+    mode: str = "annotation"
+    # 前端等地使用：缺失会让 FrameDecoder 拿到 undefined 的 chunk 大小，
+    # 进而在切片 chunkFrameNumbers 时算出空数组，图片永远解不出来
+    data_chunk_size: int = CHUNK_SIZE
+    data_compressed_chunk_type: str = CHUNK_TYPE
+    data_original_chunk_type: str = CHUNK_TYPE
+    # 任务卡片的进度条 / “N 共计”文案来自这里（对齐 SerializedTask.jobs 聚合摘要）。
+    # cvat-core 在 api-implementation 里用 `progress: taskItem.jobs` 取用；
+    # 缺失时 numOfJobs=0，进度条百分比会算出 NaN。
+    jobs: dict[str, int | str] | None = None
     created_date: datetime = Field(validation_alias="created_at")
     updated_date: datetime = Field(validation_alias="updated_at")
 
@@ -86,6 +98,7 @@ class JobOut(BaseModel):
 
     id: int
     task_id: int
+    project_id: int | None = None
     assignee: UserOut | None = None
     reviewer: UserOut | None = None
     stage: str
@@ -93,6 +106,12 @@ class JobOut(BaseModel):
     type: str
     start_frame: int
     stop_frame: int
+    # 前端据此选择工作区：dimension 缺失会被当成 3D，渲染出空白标注页
+    dimension: str = "2d"
+    mode: str = "annotation"
+    data_chunk_size: int = CHUNK_SIZE
+    data_compressed_chunk_type: str = CHUNK_TYPE
+    data_original_chunk_type: str = CHUNK_TYPE
     created_date: datetime = Field(validation_alias="created_at")
     updated_date: datetime = Field(validation_alias="updated_at")
 

@@ -17,11 +17,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from sqlalchemy import func, select
 
 from app.api.deps import CurrentUser, DbSession
 from app.models import Request as LongTask
+from app.models import User
 from app.schemas.server import AboutOut, PluginsOut
 
 router = APIRouter(tags=["cvat-compat"])
@@ -143,8 +144,12 @@ async def consensus_merges() -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def _request_to_json(item: LongTask) -> dict[str, Any]:
-    """把扁平的 requests 行映射成前端 SerializedRequest（含嵌套 operation）。"""
+def _request_to_json(item: LongTask, owner: User | None) -> dict[str, Any]:
+    """把扁平的 requests 行映射成前端 SerializedRequest（含嵌套 operation）。
+
+    注意 `owner` 不能省：cvat-core 的 Request 构造里会 `new User(initialData.owner)`，
+    owner 为 undefined 时 `'id' in undefined` 会直接抛 TypeError。
+    """
     target_key = f"{item.target_type}_id"
     return {
         "id": str(item.id),
@@ -160,6 +165,13 @@ def _request_to_json(item: LongTask) -> dict[str, Any]:
             "project_id": item.target_id if item.target_type == "project" else None,
             "function_id": None,
             "lightweight": None,
+        },
+        "owner": {
+            "id": owner.id if owner else None,
+            "username": owner.username if owner else "",
+            "first_name": "",
+            "last_name": "",
+            "email": owner.email if owner else "",
         },
         "progress": item.progress,
         "created_date": item.created_at.isoformat(),
@@ -178,7 +190,14 @@ async def list_requests(db: DbSession, user: CurrentUser) -> dict[str, Any]:
 
     total = await db.scalar(count_stmt) or 0
     rows = list(await db.scalars(stmt.order_by(LongTask.id.desc())))
-    return _page([_request_to_json(r) for r in rows], total)
+
+    owner_ids = {r.owner_id for r in rows if r.owner_id}
+    owners: dict[int, User] = {}
+    if owner_ids:
+        found = await db.scalars(select(User).where(User.id.in_(owner_ids)))
+        owners = {u.id: u for u in found}
+
+    return _page([_request_to_json(r, owners.get(r.owner_id)) for r in rows], total)
 
 
 @router.get("/requests/{request_id}")
@@ -186,7 +205,8 @@ async def get_request(request_id: int, db: DbSession, user: CurrentUser) -> dict
     item = await db.get(LongTask, request_id)
     if item is None or (user.role != "superuser" and item.owner_id != user.id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "请求不存在")
-    return _request_to_json(item)
+    owner = await db.get(User, item.owner_id) if item.owner_id else None
+    return _request_to_json(item, owner)
 
 
 @router.post("/requests/{request_id}/cancel", status_code=status.HTTP_204_NO_CONTENT)
@@ -202,6 +222,12 @@ async def cancel_request(request_id: int, db: DbSession, user: CurrentUser) -> N
 
 # ---------------------------------------------------------------------------
 # lambda（CVAT 的 Nuclio 函数接口）：AIHUB 用内置推理服务替代，先返回空
+#
+# 两个必须精确匹配的细节（都与 cvat-core 的实现耦合）：
+#   1. cvat-core 的 getLambdaFunctions() 先发 HEAD 做可用性探测，只接受 200/404；
+#      HEAD 未注册时 FastAPI 返回 405，探测失败会抛 "Method Not Allowed"
+#      并打断模型页初始化，所以这里显式补一个 HEAD。
+#   2. lambda.requests() 返回值会直接 .filter()，因此必须是数组，不能是分页对象。
 # ---------------------------------------------------------------------------
 
 
@@ -210,9 +236,53 @@ async def lambda_functions() -> list:
     return []
 
 
+@router.head("/lambda/functions", include_in_schema=False)
+async def lambda_functions_probe() -> Response:
+    return Response(status_code=status.HTTP_200_OK)
+
+
 @router.get("/lambda/requests")
-async def lambda_requests() -> dict[str, Any]:
+async def lambda_requests() -> list:
+    return []
+
+
+# ---------------------------------------------------------------------------
+# issues（标注问题单）：标注页初始化会拉 /issues?job_id=...，
+# 缺失时整个标注工作台会卡在 loading 并提示「获取作业时出错 / Not Found」。
+# 先返回空分页；新建/评论在接入质量流程时再补。
+# ---------------------------------------------------------------------------
+
+
+@router.get("/issues")
+async def list_issues() -> dict[str, Any]:
     return _page([])
+
+
+@router.get("/issues/{issue_id}/comments")
+async def list_issue_comments(issue_id: int) -> dict[str, Any]:
+    return _page([])
+
+
+@router.get("/comments")
+async def list_comments() -> dict[str, Any]:
+    # job.issues() 会一并拉取评论（/comments?job_id=...），缺它标注页会初始化失败
+    return _page([])
+
+
+# ---------------------------------------------------------------------------
+# validation layout（GT 池）：AIHUB 暂不做质量校验工作流。
+# 返回 {} 时 cvat-core 会得到 null（见 Job.validationLayout 实现），行为与「未配置」一致。
+# ---------------------------------------------------------------------------
+
+
+@router.get("/jobs/{job_id}/validation_layout")
+async def job_validation_layout(job_id: int) -> dict[str, Any]:
+    return {}
+
+
+@router.get("/tasks/{task_id}/validation_layout")
+async def task_validation_layout(task_id: int) -> dict[str, Any]:
+    return {}
 
 
 # ---------------------------------------------------------------------------

@@ -311,56 +311,8 @@ function HeaderComponent(props: Props): JSX.Element {
         label: '个人资料',
     }, 10]);
 
-    const viewType: 'menu' | 'list' = (organizationsList?.length || 0) > 5 ? 'list' : 'menu';
-
-    menuItems.push([{
-        key: '组织',
-        icon: organizationFetching || organizationsListFetching ? <LoadingOutlined /> : <TeamOutlined />,
-        label: '组织',
-        disabled: organizationFetching || organizationsListFetching,
-        children: [
-            ...(currentOrganization ? [{
-                key: 'open_organization',
-                icon: <SettingOutlined />,
-                label: '设置',
-                className: 'cvat-header-menu-open-organization',
-                onClick: () => history.push('/organization'),
-            }] : []), {
-                key: 'invitations',
-                icon: <MailOutlined />,
-                label: '邀请',
-                className: 'cvat-header-menu-organization-invitations-item',
-                onClick: () => history.push('/invitations'),
-            }, {
-                key: 'create_organization',
-                icon: <PlusOutlined />,
-                label: '创建',
-                className: 'cvat-header-menu-create-organization',
-                onClick: () => history.push('/organizations/create'),
-            },
-            ...(!!organizationsList && viewType === 'list' ? [{
-                key: 'switch_organization',
-                label: '切换组织',
-                onClick: () => {
-                    openSelectOrganizationModal(setNewOrganization);
-                },
-            }] : []),
-            ...(!!organizationsList && viewType === 'menu' ? [{
-                type: 'divider' as const,
-            }, {
-                key: '$personal',
-                label: '个人工作区',
-                className: !currentOrganization ? 'cvat-header-menu-active-organization-item' : 'cvat-header-menu-organization-item',
-                onClick: resetOrganization,
-            }, ...organizationsList.map((organization: Organization) => ({
-                key: organization.slug,
-                onClick: () => setNewOrganization(organization),
-                className: currentOrganization?.slug === organization.slug ? 'cvat-header-menu-active-organization-item' : 'cvat-header-menu-organization-item',
-                label: organization.slug,
-            }))] : []),
-        ],
-    }, 20]);
-
+    // AIHUB 不做多租户：组织/邀请/切换工作区相关入口与页面均已移除，
+    // 这里不再注册「组织」子菜单，避免点击后落到不存在的路由。
     menuItems.push([{
         key: 'settings',
         icon: <SettingOutlined />,
@@ -436,18 +388,6 @@ function HeaderComponent(props: Props): JSX.Element {
                     }}
                 >
                     作业
-                </Button>
-                <Button
-                    className={getButtonClassName('cloudstorages')}
-                    type='link'
-                    value='cloudstorages'
-                    href='/cloudstorages?page=1'
-                    onClick={(event: React.MouseEvent): void => {
-                        event.preventDefault();
-                        history.push('/cloudstorages');
-                    }}
-                >
-                    云存储
                 </Button>
                 <Button
                     className={getButtonClassName('requests')}

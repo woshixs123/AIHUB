@@ -882,7 +882,7 @@ export function decodePreview(preview: Blob): Promise<string> {
 
 export async function getFrame(
     jobID: number,
-    chunkSize: number,
+    chunkSizeInput: number,
     chunkType: 'video' | 'imageset',
     mode: 'interpolation' | 'annotation', // todo: obsolete, need to remove
     frame: number,
@@ -892,6 +892,10 @@ export async function getFrame(
     dimension: DimensionType,
     getChunk: (chunkIndex: number, quality: ChunkQuality) => Promise<ArrayBuffer>,
 ): Promise<FrameData> {
+    // job.data_chunk_size 缺失时（契约字段漏发）回退到 frames meta 的 chunk_size，
+    // 否则后续 slice(chunkIndex * chunkSize, ...) 会得到空数组，解码直接抛错、
+    // 画面永远停在 loading。
+    const chunkSize = chunkSizeInput || (await getFramesMeta('job', jobID)).chunkSize;
     const dataCacheExists = jobID in frameDataCache;
 
     if (!dataCacheExists) {

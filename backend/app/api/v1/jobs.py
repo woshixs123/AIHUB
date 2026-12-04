@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
@@ -16,11 +16,18 @@ router = APIRouter(prefix="/jobs", tags=["jobs"])
 
 @router.get("", response_model=Page[JobOut])
 async def list_jobs(
-    db: DbSession, user: CurrentUser, task_id: int | None = None
+    db: DbSession,
+    user: CurrentUser,
+    task_id: int | None = None,
+    job_type: str | None = Query(None, alias="type"),
 ) -> Page[JobOut]:
     stmt = select(Job).options(selectinload(Job.assignee), selectinload(Job.reviewer))
     if task_id is not None:
         stmt = stmt.where(Job.task_id == task_id)
+    # cvat-core 会用 type=ground_truth 探测 GT 作业；不支持该过滤会把它当成普通作业返回，
+    # 进而触发质量报告等 AIHUB 尚未实现的链路。
+    if job_type is not None:
+        stmt = stmt.where(Job.type == job_type)
     if user.role != "superuser":
         stmt = stmt.where(
             or_(Job.assignee_id == user.id, Job.reviewer_id == user.id)

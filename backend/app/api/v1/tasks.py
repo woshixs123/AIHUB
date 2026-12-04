@@ -2,16 +2,50 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
+
 from fastapi import APIRouter, HTTPException, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
-from app.models import Project, Task
+from app.models import Job, Project, Task
 from app.schemas.common import Page
 from app.schemas.engine import TaskCreate, TaskOut, TaskUpdate
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
+
+
+async def _attach_progress(tasks: list[Task], db: DbSession) -> None:
+    """把作业统计挂到任务上（对齐 SerializedTask.jobs 聚合摘要）。
+
+    cvat-core 用 `taskItem.jobs` 作为 `progress` 来源，按 count/completed/validation
+    计算任务卡片进度；缺失时「N 共计」恒为 0、进度条百分比为 NaN。
+    """
+    if not tasks:
+        return
+
+    rows = await db.execute(
+        select(Job.task_id, Job.stage, Job.state, func.count())
+        .where(Job.task_id.in_([t.id for t in tasks]))
+        .group_by(Job.task_id, Job.stage, Job.state)
+    )
+    agg: dict[int, dict[str, int]] = defaultdict(
+        lambda: {"count": 0, "completed": 0, "validation": 0}
+    )
+    for task_id, stage, state, count in rows:
+        item = agg[task_id]
+        item["count"] += count
+        if state == "completed":
+            item["completed"] += count
+        if stage == "validation":
+            item["validation"] += count
+
+    for task in tasks:
+        stats = agg.get(task.id, {"count": 0, "completed": 0, "validation": 0})
+        # 非 ORM 列，仅作为序列化输出附加在实例上
+        task.jobs = {**stats, "url": f"/api/jobs?task_id={task.id}"}
+
 
 
 def _visible_tasks_stmt(user: CurrentUser):
@@ -41,6 +75,7 @@ async def list_tasks(
     if project_id is not None:
         stmt = stmt.where(Task.project_id == project_id)
     tasks = list(await db.scalars(stmt))
+    await _attach_progress(tasks, db)
     return Page(count=len(tasks), results=tasks)
 
 
@@ -81,6 +116,7 @@ async def _get_visible_task(task_id: int, db: DbSession, user: CurrentUser) -> T
         )
         if not visible:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "任务不存在")
+    await _attach_progress([task], db)
     return task
 
 

@@ -9,7 +9,7 @@ import * as tus from 'tus-js-client';
 import { ChunkQuality } from 'aihub-data';
 
 import './axios-config';
-import { removeToken, setToken } from './axios-config';
+import { getToken, removeToken, setToken } from './axios-config';
 import { axiosTusHttpStack } from './axios-tus';
 import {
     SerializedLabel, SerializedAnnotationFormats, ProjectsFilter,
@@ -281,9 +281,21 @@ class WorkerWrappedAxios {
             return new Promise((resolve, reject) => {
                 const newRequestId = getRequestId();
                 requests[newRequestId] = { resolve, reject };
+
+                // Worker 里没有 localStorage，axios-config 的拦截器拿不到 JWT，
+                // 因此在这里由主线程把令牌塞进请求头，否则分块下载会 401。
+                const token = getToken();
+                const config = token ? {
+                    ...requestConfig,
+                    headers: {
+                        ...((requestConfig && requestConfig.headers) || {}),
+                        Authorization: `Bearer ${token}`,
+                    },
+                } : requestConfig;
+
                 worker.postMessage({
                     url,
-                    config: requestConfig,
+                    config,
                     id: newRequestId,
                 });
             });
