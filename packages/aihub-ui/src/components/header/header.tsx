@@ -413,6 +413,20 @@ function HeaderComponent(props: Props): JSX.Element {
                 >
                     模型
                 </Button>
+                {user?.isSuperuser && (
+                    <Button
+                        className={getButtonClassName('users')}
+                        type='link'
+                        value='users'
+                        href='/users'
+                        onClick={(event: React.MouseEvent): void => {
+                            event.preventDefault();
+                            history.push('/users');
+                        }}
+                    >
+                        用户
+                    </Button>
+                )}
                 {isAnalyticsPluginActive && user.hasAnalyticsAccess ? (
                     <Button
                         className={getButtonClassName('analytics', false)}

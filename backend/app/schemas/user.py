@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
@@ -68,3 +69,12 @@ class UserOut(BaseModel):
     @property
     def has_analytics_access(self) -> bool:
         return False
+
+
+class UserUpdate(BaseModel):
+    """管理员改用户：只允许动这几个字段，用户名/密码哈希不可直接写。"""
+
+    email: str | None = Field(default=None, max_length=255)
+    is_active: bool | None = None
+    role: Literal["user", "superuser"] | None = None
+    password: str | None = Field(default=None, min_length=6, max_length=128)

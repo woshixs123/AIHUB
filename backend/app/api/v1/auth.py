@@ -29,8 +29,20 @@ def _issue_token(response: Response, user: User) -> Token:
     return Token(access_token=token)
 
 
-@router.post("/register", response_model=Token, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register",
+    response_model=Token,
+    status_code=status.HTTP_201_CREATED,
+    # 关闭注册时同时从 OpenAPI 里摘掉该路由：cvat-ui 靠 schema 判断是否显示
+    # 「注册账号」入口（reducers/server-api-reducer.ts）。
+    include_in_schema=settings.allow_registration,
+)
 async def register(payload: RegisterRequest, response: Response, db: DbSession) -> Token:
+    if not settings.allow_registration:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "管理员已关闭自助注册，请联系管理员开通账号",
+        )
     exists = await db.scalar(select(User).where(User.username == payload.username))
     if exists is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "用户名已存在")

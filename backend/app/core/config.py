@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     jwt_secret: str = "change-me-in-production"
     jwt_algorithm: str = "HS256"
     jwt_expires_minutes: int = 60 * 24 * 7  # 7 天
+    # 是否允许自助注册。关闭后 /api/auth/register 返回 403，前端登录页也不再
+    # 显示「注册账号」入口（cvat-ui 按 OpenAPI schema 里有没有该路由来判断）。
+    allow_registration: bool = True
 
     # ---- 任务队列（Redis，P1 训练/导入导出用）----
     redis_url: str = "redis://localhost:6379/0"

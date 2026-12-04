@@ -45,6 +45,7 @@ import { ShortcutsContextProvider } from 'components/shortcuts.context';
 import AnnotationGuidePage from 'components/md-guide/annotation-guide-page';
 
 import RequestsPage from 'components/requests-page/requests-page';
+import UsersPage from 'components/users-page/users-page';
 
 import AnnotationPageContainer from 'containers/annotation-page/annotation-page';
 import { Organization, getCore } from 'cvat-core-wrapper';
@@ -513,6 +514,7 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
                                         <Route exact path='/tasks/:tid/jobs/:jid' component={AnnotationPageContainer} />
                                         <Route exact path='/jobs' component={JobsPageComponent} />
                                         <Route exact path='/requests' component={RequestsPage} />
+                                        <Route exact path='/users' component={UsersPage} />
                                         <Route exact path='/profile' component={ProfilePageComponent} />
                                         { routesToRender }
                                         <Route
