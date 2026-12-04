@@ -4,7 +4,17 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.api.v1 import annotations, auth, data, jobs, labels, projects, tasks, users
+from app.api.v1 import (
+    annotations,
+    auth,
+    data,
+    jobs,
+    labels,
+    projects,
+    server,
+    tasks,
+    users,
+)
 
 api_router = APIRouter()
 api_router.include_router(auth.router)
@@ -15,3 +25,5 @@ api_router.include_router(jobs.router)
 api_router.include_router(labels.router)
 api_router.include_router(annotations.router)
 api_router.include_router(data.router)
+# CVAT 契约兼容端点（前端启动链路 + 长任务 + lambda 桩）
+api_router.include_router(server.router)

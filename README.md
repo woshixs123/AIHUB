@@ -52,8 +52,13 @@ uv run python scripts/smoke_test.py
 
 ```bash
 npm install
-npm run dev:ui                   # http://localhost:5173，/api 已代理到后端
+npm run dev:ui                   # http://localhost:5173，/api 已代理到后端（真实数据）
+AIHUB_MOCK=1 npm run dev:ui      # 后端没起时的演示数据模式（内存态，刷新即丢）
 ```
+
+前端启动链路严格按 CVAT 契约请求后端（`server/health`、`server/about`、`schema`、
+`user-agreements`、`organizations`、`requests`、`lambda/functions` 等），
+这些端点由 `backend/app/api/v1/server.py` 实现，因此**默认不再走 mock**。
 
 ## 数据库与迁移
 
@@ -72,5 +77,8 @@ npm run dev:ui                   # http://localhost:5173，/api 已代理到后�
 | jobs | `GET /jobs` `GET/PATCH /jobs/{id}` | 作业查询/分配/状态 |
 | labels | `GET/POST /labels` `DELETE /labels/{id}` | 标签树 + 属性 |
 | annotations | `GET/PUT /annotations/{job_id}` | 作业标注快照读写 |
+| server(契约) | `GET /server/health/` `/server/about` `/server/annotation/formats` `/server/plugins` `/server/share` `/schema/` | 前端启动链路 + 能力探测 |
+| 兼容桩 | `GET /user-agreements` `/organizations` `/invitations` `/consensus/merges` `/lambda/functions` `/lambda/requests` | 按 CVAT 契约返回空结果，AIHUB 不做多租户 |
+| requests | `GET /requests` `/requests/{id}` `POST /requests/{id}/cancel` | 长任务查询（导入/导出/训练/自动标注轮询） |
 
 ACL：superuser 全可见；普通用户仅见 owner/assignee 相关资源（已实测）。

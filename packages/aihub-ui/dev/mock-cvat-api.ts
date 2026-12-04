@@ -2,12 +2,11 @@
  * 开发期 CVAT 兼容 Mock API。
  *
  * 背景：aihub-ui 是从 CVAT 移植的，启动链路会请求 `/api/server/health`、`/api/server/about`、
- * `/api/auth/me` 等一整套 CVAT 契约接口；而当前 FastAPI 后端还没有实现这层兼容，
- * 页面只能停在「无法连接到服务器」。为了能直接查看标注工作台，这里在 Vite 开发服务器里
- * 内置了一层最小可用的 CVAT 接口实现（含 12 帧演示图片 + 几条演示标注）。
+ * `/api/auth/me` 等一整套 CVAT 契约接口。这些端点已由 FastAPI 的
+ * `backend/app/api/v1/server.py` 真实实现，所以默认**关闭** mock，直接走真实后端。
  *
- * 只影响 `npm run dev`（import.meta.env 无关，是 Vite 插件），生产构建完全不包含。
- * 想接真实后端时：启动时设置环境变量 `AIHUB_MOCK=0`。
+ * 只有在后端没起来、又想单看标注工作台时，才用 `AIHUB_MOCK=1 npm run dev:ui` 打开。
+ * 只影响 dev server（Vite 插件），生产构建完全不包含。
  */
 
 import type { Plugin } from 'vite';
@@ -16,7 +15,7 @@ import {
     demoChunk, demoFrames, FRAME_HEIGHT, FRAME_WIDTH,
 } from './mock-frames';
 
-const ENABLED = process.env.AIHUB_MOCK !== '0';
+const ENABLED = process.env.AIHUB_MOCK === '1';
 
 const USER_ID = 1;
 const TASK_ID = 1;
@@ -574,6 +573,11 @@ export function mockCvatApi(): Plugin {
         name: 'aihub-mock-cvat-api',
         apply: 'serve',
         configureServer(server) {
+            // 默认不拦截：只有显式 AIHUB_MOCK=1 才启用演示数据
+            if (!ENABLED) {
+                return;
+            }
+
             server.middlewares.use(async (req, res, next) => {
                 const url = req.url || '/';
                 if (!url.startsWith('/api')) {
@@ -603,7 +607,7 @@ export function mockCvatApi(): Plugin {
                 }
             });
 
-            server.config.logger.info('[mock-cvat] 已启用演示数据接口（AIHUB_MOCK=0 可关闭）');
+            server.config.logger.warn('[mock-cvat] 演示数据模式已开启，请求不会到达后端（去掉 AIHUB_MOCK=1 即关闭）');
         },
     };
 }
