@@ -241,16 +241,17 @@ curl -X POST http://127.0.0.1:8091/api/models \
 ONNX 推理走 onnxruntime（`uv pip install onnxruntime`），有 CUDA 时自动用
 `CUDAExecutionProvider`；实测 640×640 单帧约 10ms。
 
-交互式分割（SAM2）与跟踪也走同一个端点 `POST /api/lambda/functions/{id}`：
+交互式分割（SAM2）走 `POST /api/lambda/functions/{id}`：
 
 - **交互式分割**（`kind=interactor`）：`{task, job, frame, obj_bbox, pos_points, neg_points}`
   → `{shapes:[{type:mask, points:RLE}]}`。图像编码按 (模型, 任务, 帧) 缓存，第二次点击起
   只跑解码器（实测往返 43~72ms，缓存命中解码 9ms）。
-- **跟踪**（`kind=tracker`，内置 `builtin-tracker`）：初始化
-  `{type:init_tracking, frame, shapes}` → `{shapes, states}`，续跟
-  `{type:track, frame, states}` → `{shapes, states}`。`states` 是服务端签名的跟踪器
-  内部状态（HMAC + 300s 过期），前端只原样回传，伪造或过期会被拒。
-  实现见 `backend/app/services/tracker.py`（OpenCV MIL，CPU，无需额外权重）。
+
+跟踪和 CVAT 一样**跑在浏览器端**，不是模型、也不注册 lambda 函数：
+
+- 用 opencv.js 的 TrackerMIL（CPU），在「OpenCV」工具的 Tracking 页签里对选中框逐帧跟踪，
+  实现见 `packages/aihub-ui/src/utils/opencv-wrapper/annotations-actions/tracker-mil.ts`；
+- 因此模型页只列真正的模型（当前就一个 SAM2），和 CVAT Online 的 `/models` 一致。
 
 ### 局域网共享目录上传（server_files）
 
@@ -297,7 +298,7 @@ SHARE_ROOT=\\192.168.1.10\datasets      # 或 /mnt/nas/datasets
 | requests | `GET /requests` `/requests/{id}` `POST /requests/{id}/cancel` `GET /requests/{id}/download` | 长任务查询与产物下载（导入/导出/训练轮询） |
 | trainings | `GET /trainings` `POST /trainings` `GET /trainings/{id}` `POST /trainings/{id}/cancel` `GET /trainings/{id}/log` `GET /trainings/{id}/weights` `DELETE /trainings/{id}` `GET /trainings/presets` | YOLO 训练闭环：发起/进度/指标/日志/权重下载 |
 | models | `GET /models` `POST /models`（multipart）`DELETE /models/{id}` | 模型列表 / 导入 .onnx 或 .pt / 删除 |
-| lambda | `GET /lambda/functions` `POST /lambda/requests` `GET /lambda/requests` `GET /lambda/requests/{id}` `DELETE /lambda/requests/{id}` `POST/GET /lambda/functions/{id}` | CVAT serverless 契约的本地实现：自动标注（Ultralytics）+ 交互式分割（SAM）+ 跟踪（内置 MIL），不用 Nuclio |
+| lambda | `GET /lambda/functions` `POST /lambda/requests` `GET /lambda/requests` `GET /lambda/requests/{id}` `DELETE /lambda/requests/{id}` `POST/GET /lambda/functions/{id}` | CVAT serverless 契约的本地实现：自动标注（Ultralytics）+ 交互式分割（SAM），不用 Nuclio |
 
 ACL：superuser 全可见；普通用户仅见 owner/assignee 相关资源（已实测）。
 

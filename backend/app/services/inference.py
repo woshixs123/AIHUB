@@ -50,37 +50,10 @@ def function_id(model: Model) -> str:
     return f"{_slug(model.name)}-{model.id}"
 
 
-# 内置跟踪器：跟踪器不是权重文件而是算法本身，所以不落 models 表，
-# 用一个保留 id 直接出现在 /lambda/functions 列表里（前端按 kind=tracker 归类）
-TRACKER_FUNCTION_ID = "builtin-tracker"
-
-
 def parse_function_id(value: str) -> int | None:
     """function id 形如 yolo11n-person-7，末尾那段就是 models 表主键。"""
     tail = value.rsplit("-", 1)[-1]
     return int(tail) if tail.isdigit() else None
-
-
-def tracker_function() -> dict:
-    return {
-        "id": TRACKER_FUNCTION_ID,
-        "name": "内置跟踪器",
-        "kind": "tracker",
-        "description": "OpenCV MIL 跟踪器（CPU，无需额外权重）",
-        "version": 1,
-        "labels_v2": [],
-        "supported_shape_types": ["rectangle"],
-        "help_message": "在首帧框住目标，翻页时自动跟出后续帧的框",
-        "animated_gif": "",
-        "min_pos_points": 0,
-        "min_neg_points": 0,
-        "startswith_box": False,
-        "startswith_box_optional": False,
-        "provider": "AIHUB",
-        "owner": {"username": "system"},
-        "created_date": None,
-        "updated_date": None,
-    }
 
 
 def _labels_v2(model: Model) -> list[dict]:
@@ -130,10 +103,10 @@ def model_to_function(model: Model) -> dict:
 
 
 async def list_functions(db: AsyncSession, user: User) -> list[dict]:
-    """可用的推理函数 = 已就绪且权重文件还在的模型 + 内置跟踪器。
+    """可用的推理函数 = 已就绪且权重文件还在的模型。
 
-    跟踪器不是权重文件（它是算法本身），所以不落 models 表，用一个保留 id
-    直接出现在列表里，前端按 kind=tracker 放进「轨迹」下拉。
+    AIHUB 不注册 tracker 函数：跟踪在浏览器里用 opencv.js 的 TrackerMIL 跑
+    （CVAT 的做法，CPU、逐帧、无需服务端权重），所以模型页只列真正的模型。
     """
     stmt = select(Model).where(Model.status == "ready")
     if user.role != "superuser":
@@ -153,7 +126,7 @@ async def list_functions(db: AsyncSession, user: User) -> list[dict]:
             asyncio.to_thread(_warm_sam, model.weights_ref)
         )
 
-    return [model_to_function(m) for m in ready] + [tracker_function()]
+    return [model_to_function(m) for m in ready]
 
 
 _SAM_WARMED: set[str] = set()

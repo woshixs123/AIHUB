@@ -85,6 +85,11 @@ export default class MLModel {
         return this.serialized?.provider || ModelProviders.CVAT;
     }
 
+    public get isSelectable(): boolean {
+        // 与上游默认一致：模型卡片可点击查看详情，但不参与批量选择
+        return false;
+    }
+
     public get isDeletable(): boolean {
         return this.provider !== ModelProviders.CVAT;
     }
