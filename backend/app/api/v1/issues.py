@@ -166,9 +166,24 @@ async def create_issue(payload: dict, db: DbSession, user: CurrentUser) -> dict[
         resolved=False,
     )
     db.add(issue)
+    await db.flush()
+
+    # 对齐 CVAT IssueWriteSerializer.create：message 与问题单同一请求提交，
+    # 后端在同一事务里建成第一条评论。前端 Issue 对象只暴露 comments 数组，
+    # 首次提交的正文就靠这条评论承载（缺了它 review-reducer 读 comments[0] 会炸）。
+    message = payload.get("message")
+    if isinstance(message, str) and message.strip():
+        db.add(Comment(issue_id=issue.id, owner_id=user.id, message=message.strip()))
+
     await db.commit()
     await db.refresh(issue)
-    return _issue_json(issue, user)
+
+    comments = list(await db.scalars(
+        select(Comment).where(Comment.issue_id == issue.id).order_by(Comment.id)
+    ))
+    result = _issue_json(issue, user)
+    result["comments"] = [_comment_json(comment, user) for comment in comments]
+    return result
 
 
 @router.patch("/issues/{issue_id}")
