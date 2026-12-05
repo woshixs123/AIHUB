@@ -9,6 +9,7 @@ from app.api.v1 import (
     auth,
     data,
     datasets,
+    issues,
     jobs,
     labels,
     lambda_api,
@@ -29,6 +30,7 @@ api_router.include_router(tasks.router)
 api_router.include_router(jobs.router)
 api_router.include_router(labels.router)
 api_router.include_router(annotations.router)
+api_router.include_router(issues.router)
 api_router.include_router(data.router)
 api_router.include_router(datasets.router)
 api_router.include_router(trainings.router)
