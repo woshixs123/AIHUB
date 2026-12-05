@@ -232,8 +232,10 @@ export class FileManager extends React.PureComponent<Props, State> {
                 items={[
                     this.renderLocalSelector(),
                     this.renderShareSelector(),
-                    this.renderRemoteSelector(),
-                    this.renderCloudStorageSelector(),
+                    // AIHUB 只支持「本地上传」与「局域网共享目录」两种数据来源：
+                    // 远程 URL 需要服务端反抓、云存储需要 cvat/apps/engine 的 cloud_provider
+                    // 与 /api/cloudstorages 一整套，目前都没做。与其留个点了必然失败的页签，
+                    // 不如先不显示（renderRemoteSelector / renderCloudStorageSelector 保留备用）。
                 ]}
             />
         );

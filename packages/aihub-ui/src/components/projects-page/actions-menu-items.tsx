@@ -77,12 +77,6 @@ export default function ProjectActionsItems(
     }, 40]);
 
     menuItems.push([{
-        key: 'quality-control',
-        label: <Link to={`/projects/${projectId}/quality-control`}>质量控制</Link>,
-        disabled: isDisabled('quality-control'),
-    }, 50]);
-
-    menuItems.push([{
         key: 'set-webhooks',
         label: <Link to={`/projects/${projectId}/webhooks`}>配置 Webhook</Link>,
         disabled: isDisabled('set-webhooks'),

@@ -26,6 +26,18 @@ async def _get_visible_job(job_id: int, db: DbSession, user: CurrentUser) -> Job
     return await require_job(await db.get(Job, job_id), user, db)
 
 
+async def _lock_job(db: DbSession, job_id: int) -> None:
+    """写入前锁住作业行（`SELECT ... FOR UPDATE`），对齐 CVAT 的做法。
+
+    cvat/apps/dataset_manager/task.py 的 `patch_job_data` 是 `@transaction.atomic`
+    包着 `init_from_db()`，而 `init_from_db` 用 `db_jobs.select_for_update()`
+    把并发保存串行化；没有锁的时候两个请求能各自读到旧快照再分别写回，
+    最后一个覆盖前一个（部分更新还会互相交错）。这里用同样的行级锁：
+    先锁作业行，再动 shapes/tags，同一作业的写入天然排队。
+    """
+    await db.execute(select(Job.id).where(Job.id == job_id).with_for_update())
+
+
 def _shape_to_json(shape: LabeledShape) -> dict[str, Any]:
     return {
         "id": shape.id,
@@ -144,6 +156,7 @@ async def save_annotations(
     job_id: int, payload: dict[str, Any], db: DbSession, user: CurrentUser
 ) -> dict[str, Any]:
     await _get_visible_job(job_id, db, user)
+    await _lock_job(db, job_id)
 
     shapes = payload.get("shapes") or []
     tags = payload.get("tags") or []
@@ -177,6 +190,7 @@ async def patch_annotations(
     回填到本地对象上（数量对不上会直接抛 DataError）。
     """
     await _get_visible_job(job_id, db, user)
+    await _lock_job(db, job_id)
 
     action = (action or "create").lower()
     shapes = payload.get("shapes") or []

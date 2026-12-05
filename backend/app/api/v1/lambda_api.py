@@ -19,7 +19,7 @@ from app.api.deps import CurrentUser, DbSession
 from app.models import Request as RequestRow
 from app.models import Task
 from app.models.asset import Asset
-from app.services import inference, sam, storage
+from app.services import inference, sam, storage, tracker
 from app.services.access import get_visible_task
 
 router = APIRouter(prefix="/lambda", tags=["lambda"])
@@ -91,15 +91,70 @@ async def cancel_request(request_id: int, db: DbSession, user: CurrentUser) -> N
         await db.commit()
 
 
+async def _image_for_frame(task_id: int, frame: int, db: DbSession) -> str:
+    """取任务里某一帧的图片绝对路径（调用方已做过可见性校验）。"""
+    asset = await db.scalar(
+        select(Asset).where(Asset.task_id == task_id, Asset.frame == frame)
+    )
+    if asset is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"这个任务里没有第 {frame} 帧")
+    image_path = storage.resolve_path(asset.rel_path)
+    if not image_path.is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "这一帧的图片文件已丢失")
+    return str(image_path)
+
+
+async def _call_tracker(payload: dict, db: DbSession, user: CurrentUser) -> dict:
+    """CVAT tracker 契约的本地实现。
+
+    初始化：`{type: init_tracking, frame, shapes: [{type, points}]}` → `{shapes, states}`
+    继续跟：`{type: track, frame, states: [...]}` → `{shapes, states}`
+
+    `states` 是服务端签名的跟踪器状态，前端只负责原样带回来（见 services/tracker.py）。
+    """
+    task_id = payload.get("task")
+    frame = payload.get("frame")
+    if not isinstance(task_id, int) or not isinstance(frame, int):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "缺少 task 或 frame")
+
+    await get_visible_task(task_id, db, user)
+    image_path = await _image_for_frame(task_id, frame, db)
+
+    body_type = payload.get("type") or ("init_tracking" if "shapes" in payload else "track")
+    try:
+        if body_type == "init_tracking":
+            shapes, states = await asyncio.to_thread(
+                tracker.init_tracking, image_path, payload.get("shapes") or []
+            )
+        elif body_type == "track":
+            shapes, states = await asyncio.to_thread(
+                tracker.track, image_path, payload.get("states") or []
+            )
+        else:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST, f"暂不支持的跟踪请求类型：{body_type}"
+            )
+    except tracker.TrackerError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+    return {"shapes": shapes, "states": states}
+
+
 @router.post("/functions/{fun_id}")
 async def call_function(fun_id: str, payload: dict, db: DbSession, user: CurrentUser) -> dict:
-    """交互式分割（SAM）：前端每次点击都会打到这里。
+    """函数调用入口：交互式分割（SAM）与跟踪（tracker）共用这一个端点。
 
-    请求体是 CVAT 的 interactor 契约：
+    SAM 的请求体是 CVAT 的 interactor 契约：
     `{task, job, frame, obj_bbox, pos_points, neg_points}`。
     前端只给帧号和提示坐标 —— 图片在后端自己的存储里，不用像 CVAT 那样上传；
     图像编码按 (模型, 任务, 帧) 缓存，所以从第二次点击起只跑解码器（约 10ms）。
+
+    tracker 的请求体是 CVAT 的 tracker 契约：`{type, task, job, frame, shapes|states}`，
+    详见 services/tracker.py。
     """
+    if fun_id == inference.TRACKER_FUNCTION_ID:
+        return await _call_tracker(payload, db, user)
+
     try:
         model = await inference.resolve_function(db, fun_id)
     except inference.InferenceError as exc:
