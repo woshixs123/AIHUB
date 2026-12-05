@@ -3,7 +3,6 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tsconfigPaths from 'vite-tsconfig-paths';
 import { mockCvatApi } from './dev/mock-cvat-api';
-import { staticAssets } from './dev/static-assets';
 import { svgComponent } from './dev/svg-component';
 
 // https://vite.dev/config/
@@ -13,9 +12,10 @@ export default defineConfig({
     react(),
     tsconfigPaths({ root: '.' }),
     mockCvatApi(),
-    // OpenCV.js 这类「按固定 URL 取」的资源：src/assets → /assets/<文件名>
-    staticAssets({ dir: path.resolve(__dirname, 'src/assets'), urlPrefix: '/assets' }),
   ],
+  // 静态资源（opencv_4.8.0.js、paid-feature.png）放 public/assets：
+  // Vite 的 publicDir 对应 webpack 里 CopyPlugin 的 `src/assets/* → assets/*`，
+  // 开发时按 /assets/<文件名> 直出，构建时原样拷进 dist/assets。
   // 依赖预构建缓存放在仓库根 .cache 下（不放 node_modules/.vite，避免与常规安装产物互相干扰）
   cacheDir: path.resolve(__dirname, '../../.cache/vite-ui'),
   resolve: {

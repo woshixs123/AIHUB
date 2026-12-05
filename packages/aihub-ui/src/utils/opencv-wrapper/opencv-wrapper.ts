@@ -51,11 +51,9 @@ export class OpenCVWrapper {
             // cache not available, do nothing
         }
 
-        // 缓存 key 带版本号。踩过的坑：静态资源没配好时 fetch 拿到的是 SPA 的
-        // index.html（HTTP 200），这份 HTML 被原样写进了 Cache Storage；之后即使
-        // 资源修好了，浏览器也一直命中它，`new Function('<html>')` 报
-        // "Unexpected token '<'"。换 key 让坏条目失效，再校验内容兜底。
-        const OPENCV_URL = `${config.OPENCV_PATH}?v=2`;
+        // 上游直接用 config.OPENCV_PATH 当 Cache Storage 的 key，这里保持同样写法，
+        // 只补一层内容校验：资源没配好时 fetch 拿到的是 SPA 回退的 index.html（HTTP 200），
+        // 它会被当成脚本写进缓存，之后一直报 "Unexpected token '<'"。
 
         // 不到 1KB 或去掉空白后以 '<' 开头，基本可以断定是 HTML 回退页
         const isHtml = (data: Uint8Array): boolean => {
@@ -65,12 +63,12 @@ export class OpenCVWrapper {
 
         let bytes: Uint8Array | null = null;
 
-        const cachedResponse = await cacheStore?.match(OPENCV_URL);
+        const cachedResponse = await cacheStore?.match(config.OPENCV_PATH);
         if (cachedResponse) {
             bytes = new Uint8Array(await cachedResponse.arrayBuffer());
             if (isHtml(bytes)) {
                 // 缓存里是坏的（历史上把 HTML 当过脚本），删掉重新拉
-                await cacheStore?.delete(OPENCV_URL);
+                await cacheStore?.delete(config.OPENCV_PATH);
                 bytes = null;
             } else {
                 this.onProgress?.(100);
@@ -79,7 +77,7 @@ export class OpenCVWrapper {
 
         if (!bytes) {
             // no-store：绕过浏览器 HTTP 缓存，避免又拿到那份 index.html
-            const response = await fetch(OPENCV_URL, { cache: 'no-store' });
+            const response = await fetch(config.OPENCV_PATH, { cache: 'no-store' });
 
             if (!response.ok) {
                 throw new Error(`Could not fetch data from the server: ${response.status} ${response.statusText}`);
@@ -121,7 +119,7 @@ export class OpenCVWrapper {
             if (isHtml(bytes)) {
                 const contentType = response.headers.get('Content-Type') ?? 'unknown';
                 throw new Error(
-                    `OpenCV 资源返回的不是脚本（Content-Type: ${contentType}，URL: ${OPENCV_URL}），`
+                    `OpenCV 资源返回的不是脚本（Content-Type: ${contentType}，URL: ${config.OPENCV_PATH}），`
                     + `请检查 ${config.OPENCV_PATH} 的静态资源映射`,
                 );
             }
@@ -135,7 +133,7 @@ export class OpenCVWrapper {
                     headers.delete('Content-Length');
                     headers.set('Content-Length', bytes.length.toString());
                     const cachedResult = new Response(bytes.slice(), { headers });
-                    await cacheStore.put(OPENCV_URL, cachedResult);
+                    await cacheStore.put(config.OPENCV_PATH, cachedResult);
                 } catch (_) {
                     // could not write to cache, but ok, do nothing
                 }
