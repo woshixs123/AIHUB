@@ -150,8 +150,7 @@ ALLOW_REGISTRATION=false
 「负责人/复核人 → 任务负责人 → 项目负责人」三层兜底，数据端点（`data/meta`、`data/chunk`）
 同样受该规则保护。
 
-已知限制：暂无用户管理页面、无注册开关（任何能访问前端的用户都可注册为 `user`），
-这两项在后续版本补齐。
+已知限制见文末「尚未实现」一节。
 
 ## 训练（YOLO）
 
@@ -242,8 +241,34 @@ curl -X POST http://127.0.0.1:8091/api/models \
 ONNX 推理走 onnxruntime（`uv pip install onnxruntime`），有 CUDA 时自动用
 `CUDAExecutionProvider`；实测 640×640 单帧约 10ms。
 
-未实现：交互式分割（SAM2）与跟踪走 `POST /api/lambda/functions/{id}`，目前返回 501，
-是下一步的活。
+交互式分割（SAM2）与跟踪也走同一个端点 `POST /api/lambda/functions/{id}`：
+
+- **交互式分割**（`kind=interactor`）：`{task, job, frame, obj_bbox, pos_points, neg_points}`
+  → `{shapes:[{type:mask, points:RLE}]}`。图像编码按 (模型, 任务, 帧) 缓存，第二次点击起
+  只跑解码器（实测往返 43~72ms，缓存命中解码 9ms）。
+- **跟踪**（`kind=tracker`，内置 `builtin-tracker`）：初始化
+  `{type:init_tracking, frame, shapes}` → `{shapes, states}`，续跟
+  `{type:track, frame, states}` → `{shapes, states}`。`states` 是服务端签名的跟踪器
+  内部状态（HMAC + 300s 过期），前端只原样回传，伪造或过期会被拒。
+  实现见 `backend/app/services/tracker.py`（OpenCV MIL，CPU，无需额外权重）。
+
+### 局域网共享目录上传（server_files）
+
+数据已经在共享盘 / NAS 上时，不必再经浏览器上传一遍（对齐 CVAT 的 `SHARE_ROOT`）：
+
+```bash
+# backend/.env
+SHARE_ROOT=\\192.168.1.10\datasets      # 或 /mnt/nas/datasets
+```
+
+建任务页 → 数据来源选「已连接的文件共享」→ 浏览目录 → 选目录（递归）或 zip → 提交。
+服务端会把这些文件**复制**进本地内容寻址存储（等价 CVAT 的 `copy_data=true`），
+所以 chunk 打包、SAM 取帧、数据集导出都不依赖共享盘在线。
+
+- `GET /api/server/share?directory=/&search=` 只列一层，结构与 CVAT 一致（`type` = DIR/REG）；
+- 所有路径先 `resolve` 再校验落在 `SHARE_ROOT` 内，`../` 与符号链接穿越都会被拒；
+- 指向非图片（且不是 zip）时直接 400，不会静默创建一个 0 帧任务；
+- 远程 URL / 云存储页签暂时隐藏，后端对应字段会返回明确的 400。
 
 
 ## 数据库与迁移
@@ -263,13 +288,28 @@ ONNX 推理走 onnxruntime（`uv pip install onnxruntime`），有 CUDA 时自�
 | tasks | `GET/POST /tasks` `GET/PATCH/DELETE /tasks/{id}` | 任务 CRUD |
 | jobs | `GET /jobs` `GET/PATCH /jobs/{id}` | 作业查询/分配/状态 |
 | labels | `GET/POST /labels` `DELETE /labels/{id}` | 标签树 + 属性 |
-| annotations | `GET/PUT /annotations/{job_id}` | 作业标注快照读写 |
-| server(契约) | `GET /server/health/` `/server/about` `/server/annotation/formats` `/server/plugins` `/server/share` `/schema/` | 前端启动链路 + 能力探测 |
-| 兼容桩 | `GET /user-agreements` `/organizations` `/invitations` `/consensus/merges` `/lambda/functions` `/lambda/requests` | 按 CVAT 契约返回空结果，AIHUB 不做多租户 |
+| annotations | `GET/PUT /jobs/{id}/annotations` `PATCH /jobs/{id}/annotations?action=create\|update\|delete` | 标注快照读写 + 增量提交（写入前对作业行加 `FOR UPDATE`，与 CVAT 的 `select_for_update()` 等同） |
+| issues | `GET/POST /issues` `PATCH/DELETE /issues/{id}` `GET /issues/{id}/comments` | 标注问题单（帧上的多边形 + resolved） |
+| comments | `GET/POST /comments` `PATCH/DELETE /comments/{id}` | 问题单评论，支持 `job_id` / `issue_id` 过滤 |
+| server(契约) | `GET /server/health/` `/server/about` `/server/annotation/formats` `/server/plugins` `/server/share` `/schema/` | 前端启动链路 + 能力探测；`/server/share` 列共享目录（见上节） |
+| 兼容桩 | `GET /user-agreements` `/organizations` `/invitations` `/consensus/merges` `/lambda/requests` `/validation_layout` `/events` `/auth/access_tokens` | 按 CVAT 契约返回空结果（AIHUB 不做多租户 / 质量校验 / 分析 / Webhook） |
 | datasets | `POST /{tasks|projects|jobs}/{id}/dataset/export` `POST /projects/{id}/dataset` `POST /{tasks|jobs}/{id}/annotations` | YOLO 1.1 数据集导出 / 导入 / 标注覆盖导入 |
 | requests | `GET /requests` `/requests/{id}` `POST /requests/{id}/cancel` `GET /requests/{id}/download` | 长任务查询与产物下载（导入/导出/训练轮询） |
 | trainings | `GET /trainings` `POST /trainings` `GET /trainings/{id}` `POST /trainings/{id}/cancel` `GET /trainings/{id}/log` `GET /trainings/{id}/weights` `DELETE /trainings/{id}` `GET /trainings/presets` | YOLO 训练闭环：发起/进度/指标/日志/权重下载 |
 | models | `GET /models` `POST /models`（multipart）`DELETE /models/{id}` | 模型列表 / 导入 .onnx 或 .pt / 删除 |
-| lambda | `GET /lambda/functions` `POST /lambda/requests` `GET /lambda/requests` `GET /lambda/requests/{id}` `DELETE /lambda/requests/{id}` | CVAT serverless 契约的本地实现：自动标注（推理走本机 Ultralytics，不用 Nuclio） |
+| lambda | `GET /lambda/functions` `POST /lambda/requests` `GET /lambda/requests` `GET /lambda/requests/{id}` `DELETE /lambda/requests/{id}` `POST/GET /lambda/functions/{id}` | CVAT serverless 契约的本地实现：自动标注（Ultralytics）+ 交互式分割（SAM）+ 跟踪（内置 MIL），不用 Nuclio |
 
 ACL：superuser 全可见；普通用户仅见 owner/assignee 相关资源（已实测）。
+
+## 尚未实现
+
+| 项 | 现状 |
+|---|---|
+| 视频任务 | 只支持图片帧（`data.py` 用 PIL 校验，`CHUNK_TYPE` 固定 `imageset`）。视频需要「数据模型 + 抽帧切片 + `type=frame` 端点 + 前端 Broadway 解码器」四层改动 |
+| TUS 断点续传 / 远程 URL / 云存储 | 上传只走 `client_files` 与 `server_files`；前端对应页签已隐藏，后端对 `remote_files` 返回 400 |
+| 质量校验与复核 | 按产品决策不做：`/quality/*` 未实现，前端质量页路由与「质量控制」菜单已移除，`validation_layout` 仍返回 `{}` |
+| Webhook / 事件 / API Token | 保持空桩：`models/webhook.py` 有表无端点，`POST /events` 收下即丢，`/auth/access_tokens` 返回空分页 |
+| 组织 / 邀请 / 分析 | 按设计不做（单租户），相关入口已从 header 移除 |
+| 自动化测试 | `backend/tests/` 为空，只有 `scripts/smoke_test.py` 冒烟 |
+| 部署镜像 | 只有 `deployment/docker-compose.dev.yml`（redis），**没有 Dockerfile / 生产 compose / nginx** |
+| chunk 预取 | 翻页按 chunk 现拉 zip，未做预取或前端缓存 |
