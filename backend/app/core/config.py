@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     # ---- 数据集 / 训练产物 ----
     datasets_root: str = str(Path.cwd() / "data" / "datasets")  # YOLO 导出（仅 txt）
     training_root: str = str(Path.cwd() / "data" / "runs")  # 训练产物（weights/日志）
+    models_root: str = str(Path.cwd() / "data" / "models")  # 导入的 ONNX / 预置权重
 
     # ---- 认证 ----
     jwt_secret: str = "change-me-in-production"

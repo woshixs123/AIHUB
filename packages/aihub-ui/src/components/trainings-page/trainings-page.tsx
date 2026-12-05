@@ -78,6 +78,10 @@ function TrainingsPage(): JSX.Element {
     const [presets, setPresets] = useState<Preset[]>([]);
     const [gpu, setGpu] = useState<{ cuda: boolean; device_name: string }>({ cuda: false, device_name: '' });
     const [createOpen, setCreateOpen] = useState(false);
+    const [importOpen, setImportOpen] = useState(false);
+    const [importName, setImportName] = useState('');
+    const [importFile, setImportFile] = useState<File | null>(null);
+    const [importing, setImporting] = useState(false);
     const [logRun, setLogRun] = useState<Run | null>(null);
     const [logText, setLogText] = useState('');
     const [form, setForm] = useState({
@@ -166,6 +170,35 @@ function TrainingsPage(): JSX.Element {
             message.error((error as Error).message);
         }
     }, [fetchRuns]);
+
+    const importModel = useCallback(async () => {
+        if (!importFile) {
+            message.warning('请选择 .onnx 或 .pt 权重文件');
+            return;
+        }
+        setImporting(true);
+        try {
+            const form = new FormData();
+            form.append('file', importFile);
+            form.append('name', importName.trim());
+            const created = await core.server.request('/api/models', {
+                method: 'POST',
+                data: form,
+            }) as { data?: { name?: string; labels?: string[] } };
+            const labels = created.data?.labels ?? [];
+            message.success(
+                `已导入「${created.data?.name ?? ''}」，共 ${labels.length} 个类别，` +
+                '可在任务页「操作 → 自动标注」里选用',
+            );
+            setImportOpen(false);
+            setImportFile(null);
+            setImportName('');
+        } catch (error) {
+            message.error(`导入失败：${(error as Error).message}`);
+        } finally {
+            setImporting(false);
+        }
+    }, [importFile, importName]);
 
     const openLog = useCallback(async (run: Run) => {
         setLogRun(run);
@@ -335,6 +368,7 @@ function TrainingsPage(): JSX.Element {
                 </Space>
                 <Space>
                     <Button onClick={() => fetchRuns()} loading={loading}>刷新</Button>
+                    <Button onClick={() => setImportOpen(true)}>导入模型</Button>
                     <Button type='primary' onClick={() => setCreateOpen(true)}>新建训练</Button>
                 </Space>
             </div>
@@ -421,6 +455,47 @@ function TrainingsPage(): JSX.Element {
                             />
                         </div>
                     </Space>
+                </Space>
+            </Modal>
+
+            <Modal
+                title='导入模型'
+                open={importOpen}
+                okText={importing ? '导入中…' : '导入'}
+                cancelText='取消'
+                confirmLoading={importing}
+                onOk={importModel}
+                onCancel={() => setImportOpen(false)}
+                destroyOnClose
+            >
+                <Space direction='vertical' size={12} style={{ width: '100%' }}>
+                    <div>
+                        <Text strong>权重文件</Text>
+                        <div style={{ marginTop: 4 }}>
+                            <input
+                                type='file'
+                                accept='.onnx,.pt'
+                                onChange={(event) => {
+                                    setImportFile(event.target.files?.[0] ?? null);
+                                    if (!importName && event.target.files?.[0]) {
+                                        setImportName(event.target.files[0].name.replace(/\.[^.]+$/, ''));
+                                    }
+                                }}
+                            />
+                        </div>
+                        <Text type='secondary'>
+                            支持 Ultralytics 导出的 .onnx 与 .pt；类别名会从权重元数据里读出来。
+                        </Text>
+                    </div>
+                    <div>
+                        <Text strong>名称</Text>
+                        <Input
+                            style={{ marginTop: 4 }}
+                            placeholder='留空则用文件名'
+                            value={importName}
+                            onChange={(event) => setImportName(event.target.value)}
+                        />
+                    </div>
                 </Space>
             </Modal>
 

@@ -224,6 +224,24 @@ CPU 环境把第一条换成 `uv pip install torch torchvision`（体积小很�
   `cleanup=true` 会先删掉目标帧上的旧框再写新框；
 - 映射表里没给到的类会退化成「同名匹配」，仍然对不上的类直接跳过（不瞎猜）。
 
+### 导入自己的模型
+
+「训练」页右上角 **导入模型**，选 `.onnx` 或 `.pt` 即可（训练产物和外部导出的权重都行）。
+后端会把文件存到 `MODELS_ROOT`（默认 `backend/data/models/`），并从权重元数据里读出
+类别名——Ultralytics 导出 ONNX 时会把 `names` 写进 metadata，所以映射表能直接用。
+导入后立刻出现在自动标注的模型下拉里，无需重启。
+
+命令行等价写法：
+
+```bash
+curl -X POST http://127.0.0.1:8091/api/models \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "file=@yolo11n.onnx" -F "name=我的模型"
+```
+
+ONNX 推理走 onnxruntime（`uv pip install onnxruntime`），有 CUDA 时自动用
+`CUDAExecutionProvider`；实测 640×640 单帧约 10ms。
+
 未实现：交互式分割（SAM2）与跟踪走 `POST /api/lambda/functions/{id}`，目前返回 501，
 是下一步的活。
 
@@ -251,6 +269,7 @@ CPU 环境把第一条换成 `uv pip install torch torchvision`（体积小很�
 | datasets | `POST /{tasks|projects|jobs}/{id}/dataset/export` `POST /projects/{id}/dataset` `POST /{tasks|jobs}/{id}/annotations` | YOLO 1.1 数据集导出 / 导入 / 标注覆盖导入 |
 | requests | `GET /requests` `/requests/{id}` `POST /requests/{id}/cancel` `GET /requests/{id}/download` | 长任务查询与产物下载（导入/导出/训练轮询） |
 | trainings | `GET /trainings` `POST /trainings` `GET /trainings/{id}` `POST /trainings/{id}/cancel` `GET /trainings/{id}/log` `GET /trainings/{id}/weights` `DELETE /trainings/{id}` `GET /trainings/presets` | YOLO 训练闭环：发起/进度/指标/日志/权重下载 |
+| models | `GET /models` `POST /models`（multipart）`DELETE /models/{id}` | 模型列表 / 导入 .onnx 或 .pt / 删除 |
 | lambda | `GET /lambda/functions` `POST /lambda/requests` `GET /lambda/requests` `GET /lambda/requests/{id}` `DELETE /lambda/requests/{id}` | CVAT serverless 契约的本地实现：自动标注（推理走本机 Ultralytics，不用 Nuclio） |
 
 ACL：superuser 全可见；普通用户仅见 owner/assignee 相关资源（已实测）。
