@@ -66,6 +66,13 @@ $annotation-view-control-transition: 0.1s transform;
     }
 }
 
+// 资源卡片没有封面时（例如本地 SAM 模型）用这块灰底 + 大图标占位，
+// 与 CVAT 官方模型页的空预览观感一致，缺了它占位图标会缩成 14px
+.cvat-empty-preview {
+    color: $text-color-secondary;
+    background: $background-color-2;
+}
+
 .cvat-scrollbar {
     overflow-y: auto;
 

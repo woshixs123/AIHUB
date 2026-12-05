@@ -27,6 +27,12 @@ from app.services.yolo import _frame_rows, _resolve_scope
 # 同一时刻只让一个自动标注跑（GPU 只有一块，并发只会互相拖慢）
 _SEMAPHORE = asyncio.Semaphore(1)
 
+# 交互器（SAM）在模型页 / 自动标注弹窗里显示的说明，与 CVAT 托管版
+# app.cvat.ai/models 上那张 Segment Anything 2.0 卡片逐字一致。
+# CVAT 官方这套分割模型底层用 Meta 的 SAM 2.1（默认 sam2.1-hiera-tiny），
+# 卡片名沿用产品线叫法 "Segment Anything 2.0"。
+SAM_INTERACTOR_DESCRIPTION = "Interactive object segmentation with Segment-Anything 2.0"
+
 
 class InferenceError(Exception):
     """自动标注的业务错误，接口层转 400。"""
@@ -74,8 +80,8 @@ def model_to_function(model: Model) -> dict:
         "name": model.name,
         "kind": kind,
         "description": (
-            f"本地 SAM 分割模型（{Path(model.weights_ref).name}）"
-            if is_interactor and model.weights_ref
+            SAM_INTERACTOR_DESCRIPTION
+            if is_interactor
             else (
                 f"本地 YOLO 模型（{Path(model.weights_ref).name}）"
                 if model.weights_ref

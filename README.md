@@ -252,6 +252,10 @@ ONNX 推理走 onnxruntime（`uv pip install onnxruntime`），有 CUDA 时自�
 - 用 opencv.js 的 TrackerMIL（CPU），在「OpenCV」工具的 Tracking 页签里对选中框逐帧跟踪，
   实现见 `packages/aihub-ui/src/utils/opencv-wrapper/annotations-actions/tracker-mil.ts`；
 - 因此模型页只列真正的模型（当前就一个 SAM2），和 CVAT Online 的 `/models` 一致。
+  卡片名沿用官方的 **Segment Anything 2.0**（provider 仍标 AIHUB，不冒充 cvat），
+  底层权重是 Ultralytics 的 `sam2.1_t.pt`，与 CVAT 官方 SAM2 interactor 默认的
+  `facebook/sam2.1-hiera-tiny` 同代（SAM 2.1）；没有封面图时按 CVAT 的空预览样式
+  显示灰底大图标占位。
 
 ### 局域网共享目录上传（server_files）
 
