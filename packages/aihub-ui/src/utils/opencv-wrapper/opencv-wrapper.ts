@@ -51,26 +51,30 @@ export class OpenCVWrapper {
             // cache not available, do nothing
         }
 
-        let response = await cacheStore?.match(config.OPENCV_PATH);
-        const fromCache = !!response;
+        // 缓存 key 带版本号。踩过的坑：某次静态资源没配好时 fetch 拿到的是 SPA 的
+        // index.html（HTTP 200），这份 HTML 被原样写进了 Cache Storage；之后即使
+        // 资源修好了，浏览器也一直命中那份 HTML，`new Function('<html>')` 报
+        // "Unexpected token '<'"。换 key 让坏条目自然失效，下面再校验内容做双保险。
+        const OPENCV_CACHE_KEY = `${config.OPENCV_PATH}?v=2`;
 
-        if (!response) {
-            response = await fetch(config.OPENCV_PATH);
-
-            if (!response.ok) {
-                throw new Error(`Could not fetch data from the server: ${response.status} ${response.statusText}`);
+        // 脚本至少几十 KB；开头是 '<' 基本可以断定是 HTML（回退页）而不是 js
+        const isScript = (data: Uint8Array): boolean => {
+            let i = 0;
+            if (data.length >= 3 && data[0] === 0xef && data[1] === 0xbb && data[2] === 0xbf) {
+                i = 3; // 跳过 BOM
             }
-        }
+            while (
+                i < data.length
+                && (data[i] === 0x20 || data[i] === 0x0a || data[i] === 0x0d || data[i] === 0x09)
+            ) {
+                i += 1;
+            }
+            return data.length > 1024 && data[i] !== 0x3c;
+        };
 
-        let bytes: Uint8Array;
-        if (fromCache) {
-            bytes = new Uint8Array(await response.arrayBuffer());
-            this.onProgress?.(100);
-        } else {
+        const readStream = async (response: Response): Promise<Uint8Array> => {
             const contentLengthHeader = response.headers.get('Content-Length');
             const contentLength = contentLengthHeader ? Number(contentLengthHeader) : 0;
-            let received = false;
-            let receivedLength = 0;
 
             if (response.body === null) {
                 throw new Error('Unexpected response body');
@@ -78,13 +82,15 @@ export class OpenCVWrapper {
 
             const reader = response.body.getReader();
             const chunks: Uint8Array[] = [];
-            while (!received) {
-                const { done, value } = await reader.read();
-                received = done;
+            let receivedLength = 0;
+            let done = false;
+            while (!done) {
+                const chunk = await reader.read();
+                done = chunk.done;
 
-                if (value instanceof Uint8Array) {
-                    chunks.push(value);
-                    receivedLength += value.length;
+                if (chunk.value instanceof Uint8Array) {
+                    chunks.push(chunk.value);
+                    receivedLength += chunk.value.length;
 
                     // Cypress workaround: content-length is always zero in cypress, it is done optional here
                     // Just progress bar will be disabled
@@ -93,11 +99,30 @@ export class OpenCVWrapper {
                 }
             }
 
+            const bytes = new Uint8Array(receivedLength);
             let offset = 0;
-            bytes = new Uint8Array(receivedLength);
             for (const chunk of chunks) {
                 bytes.set(chunk, offset);
                 offset += chunk.length;
+            }
+            return bytes;
+        };
+
+        const fetchScript = async (url: string, cacheMode?: RequestCache): Promise<Uint8Array> => {
+            const response = cacheMode ? await fetch(url, { cache: cacheMode }) : await fetch(url);
+
+            if (!response.ok) {
+                throw new Error(`Could not fetch data from the server: ${response.status} ${response.statusText}`);
+            }
+
+            const bytes = await readStream(response);
+
+            if (!isScript(bytes)) {
+                const contentType = response.headers.get('Content-Type') ?? 'unknown';
+                throw new Error(
+                    `OpenCV 资源返回的不是脚本（Content-Type: ${contentType}，URL: ${url}）。`
+                    + `请确认 ${config.OPENCV_PATH} 指向的是静态文件而不是页面。`,
+                );
             }
 
             if (cacheStore) {
@@ -109,14 +134,42 @@ export class OpenCVWrapper {
                     headers.delete('Content-Length');
                     headers.set('Content-Length', bytes.length.toString());
                     const cachedResponse = new Response(bytes.slice(), { headers });
-                    await cacheStore.put(config.OPENCV_PATH, cachedResponse);
+                    await cacheStore.put(OPENCV_CACHE_KEY, cachedResponse);
                 } catch (_) {
                     // could not write to cache, but ok, do nothing
                 }
             }
+
+            return bytes;
+        };
+
+        let bytes: Uint8Array | null = null;
+
+        if (cacheStore) {
+            const cachedResponse = await cacheStore.match(OPENCV_CACHE_KEY);
+            if (cachedResponse) {
+                const cachedBytes = new Uint8Array(await cachedResponse.arrayBuffer());
+                if (isScript(cachedBytes)) {
+                    bytes = cachedBytes;
+                    this.onProgress?.(100);
+                } else {
+                    // 缓存里是坏的（历史上把 HTML 当成脚本存过），删掉重新拉
+                    await cacheStore.delete(OPENCV_CACHE_KEY);
+                }
+            }
         }
 
-        const decodedScript = new TextDecoder('utf-8').decode(bytes!);
+        if (!bytes) {
+            try {
+                bytes = await fetchScript(OPENCV_CACHE_KEY);
+            } catch (_) {
+                // 再试一次，绕开浏览器 HTTP 缓存
+                this.onProgress?.(0);
+                bytes = await fetchScript(`${OPENCV_CACHE_KEY}&t=${Date.now()}`, 'reload');
+            }
+        }
+
+        const decodedScript = new TextDecoder('utf-8').decode(bytes);
         await new Promise<void>((resolve, reject) => {
             (window as any).Module = {
                 onRuntimeInitialized: () => {
