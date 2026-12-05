@@ -1,7 +1,8 @@
 """模型管理：列出 / 导入 ONNX、pt 权重 / 删除。
 
 导入的模型直接进 `models` 表，随后会出现在自动标注的模型下拉里
-（`/api/lambda/functions`），不需要重启服务。
+（`/api/lambda/functions`），不需要重启服务。SAM 权重会按 interactor
+收下，出现在标注页的「交互器」页签里。
 """
 
 from __future__ import annotations
@@ -22,7 +23,10 @@ from app.models import Model, TrainingRun
 router = APIRouter(prefix="/models", tags=["models"])
 
 ALLOWED_SUFFIXES = {".onnx", ".pt"}
-MAX_BYTES = 2 * 1024 * 1024 * 1024  # 2GB，够放最大的 YOLO 权重
+MAX_BYTES = 2 * 1024 * 1024 * 1024  # 2GB，够放最大的 YOLO 权重和 sam2.1_l
+
+# sam_b / sam2.1_t / mobile_sam 这类命名；"sample.pt" 不会误判
+_SAM_STEM = re.compile(r"^(mobile[_-]?sam|sam\d*([._-][a-z0-9]+)*)$")
 
 
 def _safe_stem(name: str) -> str:
@@ -36,6 +40,7 @@ def _model_json(model: Model) -> dict:
         "id": model.id,
         "name": model.name,
         "model_type": model.model_type,
+        "kind": getattr(model, "kind", None) or "detector",
         "version": model.version,
         "source": model.source,
         "status": model.status,
@@ -48,15 +53,36 @@ def _model_json(model: Model) -> dict:
     }
 
 
-def _read_names(path: str) -> list[str]:
-    """从权重里读类别名：Ultralytics 会把 names 写进 ONNX 的 metadata。"""
+def _inspect_weights(path: str) -> tuple[str, str, list[str]]:
+    """认权重是检测器还是交互式分割器（SAM），顺带读类别名。
+
+    SAM 权重没有类别概念，labels 留空；它走的是标注页「交互器」页签，
+    不参与自动标注的标签映射。
+    """
+    if _SAM_STEM.match(Path(path).stem.lower()):
+        from ultralytics import SAM
+
+        SAM(path)  # 只验证能不能加载，加载不了就交给下面的异常处理
+        return "sam", "interactor", []
+
     from ultralytics import YOLO
 
-    model = YOLO(path, task="detect")
+    try:
+        model = YOLO(path, task="detect")
+    except Exception as yolo_error:
+        # 不是 YOLO 就再给 SAM 一次机会（文件名不规范时的兜底）
+        from ultralytics import SAM
+
+        try:
+            SAM(path)
+        except Exception:
+            raise yolo_error from None
+        return "sam", "interactor", []
+
     names = model.names or {}
     if isinstance(names, dict):
-        return [str(names[key]) for key in sorted(names)]
-    return [str(name) for name in names]
+        return "yolo", "detector", [str(names[key]) for key in sorted(names)]
+    return "yolo", "detector", [str(name) for name in names]
 
 
 @router.get("")
@@ -96,20 +122,17 @@ async def import_model(
     target.write_bytes(data)
 
     try:
-        labels = await run_in_threadpool(_read_names, str(target))
+        model_type, kind, labels = await run_in_threadpool(_inspect_weights, str(target))
     except Exception as exc:  # noqa: BLE001 权重坏了要给出可读的原因
         target.unlink(missing_ok=True)
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, f"读不出这个权重的类别信息：{exc}"
         ) from exc
 
-    if not labels:
-        # 没有类别信息也能存，但自动标注的映射表会是空的，提前说清楚
-        labels = []
-
     model = Model(
         name=(name.strip() or Path(filename).stem)[:128],
-        model_type="yolo",
+        model_type=model_type,
+        kind=kind,
         version="1.0.0",
         source="import",
         status="ready",
@@ -139,5 +162,11 @@ async def delete_model(model_id: int, db: DbSession, user: CurrentUser) -> None:
     )
     if running is not None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "训练还在跑，先等它结束")
+    weights = model.weights_ref
     await db.delete(model)
     await db.commit()
+
+    if weights:
+        from app.services import sam
+
+        sam.forget(weights)  # 顺手把常驻的 SAM 引擎和显存放掉

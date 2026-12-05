@@ -61,25 +61,40 @@ def _labels_v2(model: Model) -> list[dict]:
 
 
 def model_to_function(model: Model) -> dict:
-    """序列化成 cvat-core 的 MLModel 需要的结构。"""
+    """序列化成 cvat-core 的 MLModel 需要的结构。
+
+    kind 决定标注页把它放进「检测器」还是「交互器」页签；交互器（SAM）必须是
+    version 2（前端低于 2 会提示 API 过时），且带 startswith_box_optional，
+    这样「先拖个框、再补点」和「只拖框不点」都能用。
+    """
+    kind = getattr(model, "kind", None) or "detector"
+    is_interactor = kind == "interactor"
     return {
         "id": function_id(model),
         "name": model.name,
-        "kind": "detector",
+        "kind": kind,
         "description": (
-            f"本地 YOLO 模型（{Path(model.weights_ref).name}）"
-            if model.weights_ref
-            else "本地 YOLO 模型"
+            f"本地 SAM 分割模型（{Path(model.weights_ref).name}）"
+            if is_interactor and model.weights_ref
+            else (
+                f"本地 YOLO 模型（{Path(model.weights_ref).name}）"
+                if model.weights_ref
+                else "本地 YOLO 模型"
+            )
         ),
-        "version": 1,
-        "labels_v2": _labels_v2(model),
-        "supported_shape_types": ["rectangle"],
-        "help_message": "",
+        "version": 2 if is_interactor else 1,
+        "labels_v2": [] if is_interactor else _labels_v2(model),
+        "supported_shape_types": ["mask"] if is_interactor else ["rectangle"],
+        "help_message": (
+            "拖动矩形框选目标，或直接点目标内部；绿色是正样本、红色是负样本"
+            if is_interactor
+            else ""
+        ),
         "animated_gif": "",
         "min_pos_points": 0,
         "min_neg_points": 0,
         "startswith_box": False,
-        "startswith_box_optional": False,
+        "startswith_box_optional": is_interactor,
         "provider": "AIHUB",
         "owner": {"username": "system"},
         "created_date": model.created_at.isoformat() if model.created_at else None,
@@ -93,7 +108,33 @@ async def list_functions(db: AsyncSession, user: User) -> list[dict]:
     if user.role != "superuser":
         stmt = stmt.where((Model.owner_id == user.id) | (Model.owner_id.is_(None)))
     models = list(await db.scalars(stmt.order_by(Model.id)))
-    return [model_to_function(m) for m in models if m.weights_ref and Path(m.weights_ref).is_file()]
+    ready = [m for m in models if m.weights_ref and Path(m.weights_ref).is_file()]
+
+    for model in ready:
+        if (getattr(model, "kind", None) or "detector") != "interactor":
+            continue
+        if model.weights_ref in _SAM_WARMED:
+            continue
+        _SAM_WARMED.add(model.weights_ref)
+        # SAM 首次加载（含 CUDA 初始化）要三四秒，提前在后台跑一遍，
+        # 免得用户在标注页点第一下时以为卡死
+        asyncio.create_task(  # noqa: RUF006 预热失败无所谓，真正点击时还会报错
+            asyncio.to_thread(_warm_sam, model.weights_ref)
+        )
+
+    return [model_to_function(m) for m in ready]
+
+
+_SAM_WARMED: set[str] = set()
+
+
+def _warm_sam(weights: str) -> None:
+    from app.services import sam
+
+    try:
+        sam.engine_for(weights)
+    except Exception:  # noqa: BLE001 预热是尽力而为
+        pass
 
 
 async def resolve_function(db: AsyncSession, fun_id: str) -> Model:

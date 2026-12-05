@@ -105,7 +105,10 @@ class Model(Base, TimestampMixin):
 
     __tablename__ = "models"
     __table_args__ = (
-        CheckConstraint("model_type IN ('yolo')", name="ck_models_type"),
+        CheckConstraint("model_type IN ('yolo', 'sam')", name="ck_models_type"),
+        CheckConstraint(
+            "kind IN ('detector', 'interactor')", name="ck_models_kind"
+        ),
         CheckConstraint(
             "source IN ('builtin', 'training', 'import')", name="ck_models_source"
         ),
@@ -122,6 +125,10 @@ class Model(Base, TimestampMixin):
     )
     version: Mapped[str] = mapped_column(
         String(32), nullable=False, default="1.0.0", server_default="1.0.0"
+    )
+    # 模型在标注页扮演的角色：detector 走「检测器」页签，interactor 走「交互器」页签（SAM）
+    kind: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="detector", server_default="detector"
     )
     source: Mapped[str] = mapped_column(
         String(16), nullable=False, default="builtin", server_default="builtin"

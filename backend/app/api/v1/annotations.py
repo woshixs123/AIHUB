@@ -1,10 +1,18 @@
-"""标注路由（对齐 CVAT SerializedCollection：/jobs/{job_id}/annotations）。"""
+"""标注路由（对齐 CVAT SerializedCollection：/jobs/{job_id}/annotations）。
+
+前端保存有两套语义，都要支持：
+
+- `PUT`   —— 整份覆盖（collection.flush 为真时用，比如删改后重写）；
+- `PATCH ?action=create|update|delete` —— 增量提交，前端按「请求里对象的顺序」
+  去回填服务端 id（见 cvat-core 的 _updateCreatedObjects），所以 PATCH 只回
+  受影响的那一小撮对象，不能整份返回。
+"""
 
 from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import delete, select
 
 from app.api.deps import CurrentUser, DbSession
@@ -48,6 +56,73 @@ def _tag_to_json(tag: LabeledTag) -> dict[str, Any]:
     }
 
 
+def _new_shape(job_id: int, data: dict[str, Any]) -> LabeledShape:
+    return LabeledShape(
+        job_id=job_id,
+        label_id=data.get("label_id"),
+        type=data.get("type") or "rectangle",
+        frame=data.get("frame") or 0,
+        group_id=data.get("group") or 0,
+        source=data.get("source") or "manual",
+        points=data.get("points") or [],
+        attributes=data.get("attributes") or [],
+        occluded=bool(data.get("occluded")),
+        outside=bool(data.get("outside")),
+        z_order=data.get("z_order") or 0,
+        rotation=data.get("rotation") or 0,
+        score=data.get("score") if data.get("score") is not None else 1.0,
+    )
+
+
+def _new_tag(job_id: int, data: dict[str, Any]) -> LabeledTag:
+    return LabeledTag(
+        job_id=job_id,
+        label_id=data.get("label_id"),
+        frame=data.get("frame") or 0,
+        group_id=data.get("group") or 0,
+        source=data.get("source") or "manual",
+        attributes=data.get("attributes") or [],
+    )
+
+
+async def _apply_shape_update(shape: LabeledShape, data: dict[str, Any]) -> None:
+    """PATCH 的 update：只覆盖前端带过来的字段。"""
+    if "label_id" in data:
+        shape.label_id = data["label_id"]
+    if "type" in data:
+        shape.type = data["type"] or shape.type
+    if "frame" in data:
+        shape.frame = data["frame"] or 0
+    if "group" in data:
+        shape.group_id = data["group"] or 0
+    if "source" in data:
+        shape.source = data["source"] or shape.source
+    if "points" in data:
+        shape.points = data["points"] or []
+    if "attributes" in data:
+        shape.attributes = data["attributes"] or []
+    if "occluded" in data:
+        shape.occluded = bool(data["occluded"])
+    if "outside" in data:
+        shape.outside = bool(data["outside"])
+    if "z_order" in data:
+        shape.z_order = data["z_order"] or 0
+    if "rotation" in data:
+        shape.rotation = data["rotation"] or 0
+    if "score" in data:
+        shape.score = data["score"] if data["score"] is not None else 1.0
+
+
+async def _bump_version(db: DbSession, job_id: int) -> int:
+    snapshot = await db.scalar(select(AnnotationSnapshot).where(AnnotationSnapshot.job_id == job_id))
+    if snapshot is None:
+        snapshot = AnnotationSnapshot(job_id=job_id, version=1, payload={})
+        db.add(snapshot)
+        return 1
+    snapshot.version += 1
+    return snapshot.version
+
+
 @router.get("/jobs/{job_id}/annotations")
 async def get_annotations(job_id: int, db: DbSession, user: CurrentUser) -> dict[str, Any]:
     await _get_visible_job(job_id, db, user)
@@ -78,43 +153,92 @@ async def save_annotations(
     await db.execute(delete(LabeledTag).where(LabeledTag.job_id == job_id))
 
     for s in shapes:
-        db.add(
-            LabeledShape(
-                job_id=job_id,
-                label_id=s.get("label_id"),
-                type=s.get("type") or "rectangle",
-                frame=s.get("frame") or 0,
-                group_id=s.get("group") or 0,
-                source=s.get("source") or "manual",
-                points=s.get("points") or [],
-                attributes=s.get("attributes") or [],
-                occluded=bool(s.get("occluded")),
-                outside=bool(s.get("outside")),
-                z_order=s.get("z_order") or 0,
-                rotation=s.get("rotation") or 0,
-                score=s.get("score") if s.get("score") is not None else 1.0,
-            )
-        )
+        db.add(_new_shape(job_id, s))
 
     for t in tags:
-        db.add(
-            LabeledTag(
-                job_id=job_id,
-                label_id=t.get("label_id"),
-                frame=t.get("frame") or 0,
-                group_id=t.get("group") or 0,
-                source=t.get("source") or "manual",
-                attributes=t.get("attributes") or [],
-            )
-        )
+        db.add(_new_tag(job_id, t))
 
-    # 版本递增
-    snapshot = await db.scalar(select(AnnotationSnapshot).where(AnnotationSnapshot.job_id == job_id))
-    if snapshot is None:
-        snapshot = AnnotationSnapshot(job_id=job_id, version=1, payload={})
-        db.add(snapshot)
-    else:
-        snapshot.version += 1
-
+    await _bump_version(db, job_id)
     await db.commit()
     return await get_annotations(job_id, db, user)
+
+
+@router.patch("/jobs/{job_id}/annotations")
+async def patch_annotations(
+    job_id: int,
+    payload: dict[str, Any],
+    db: DbSession,
+    user: CurrentUser,
+    action: str = Query("create"),
+) -> dict[str, Any]:
+    """增量保存：create 追加、update 改字段、delete 删除。
+
+    返回体只包含本次受影响的对象，顺序与请求一致 —— 前端靠这个顺序把服务端 id
+    回填到本地对象上（数量对不上会直接抛 DataError）。
+    """
+    await _get_visible_job(job_id, db, user)
+
+    action = (action or "create").lower()
+    shapes = payload.get("shapes") or []
+    tags = payload.get("tags") or []
+    affected_shapes: list[dict[str, Any]] = []
+    affected_tags: list[dict[str, Any]] = []
+
+    if action == "create":
+        for data in shapes:
+            row = _new_shape(job_id, data)
+            db.add(row)
+            await db.flush()
+            affected_shapes.append(_shape_to_json(row))
+        for data in tags:
+            row = _new_tag(job_id, data)
+            db.add(row)
+            await db.flush()
+            affected_tags.append(_tag_to_json(row))
+    elif action == "update":
+        for data in shapes:
+            row = await db.get(LabeledShape, data.get("id"))
+            if row is None or row.job_id != job_id:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "要更新的形状不存在")
+            await _apply_shape_update(row, data)
+            affected_shapes.append(_shape_to_json(row))
+        for data in tags:
+            row = await db.get(LabeledTag, data.get("id"))
+            if row is None or row.job_id != job_id:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "要更新的标签不存在")
+            row.label_id = data.get("label_id", row.label_id)
+            row.attributes = data.get("attributes") or []
+            affected_tags.append(_tag_to_json(row))
+    elif action == "delete":
+        for data in shapes:
+            row = await db.get(LabeledShape, data.get("id"))
+            if row is None or row.job_id != job_id:
+                continue
+            affected_shapes.append(_shape_to_json(row))
+            await db.delete(row)
+        for data in tags:
+            row = await db.get(LabeledTag, data.get("id"))
+            if row is None or row.job_id != job_id:
+                continue
+            affected_tags.append(_tag_to_json(row))
+            await db.delete(row)
+    elif action == "put":
+        return await save_annotations(job_id, payload, db, user)
+    else:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"不支持的 action：{action}")
+
+    version = await _bump_version(db, job_id) if (affected_shapes or affected_tags) else None
+    await db.commit()
+
+    if version is None:
+        current = await db.scalar(
+            select(AnnotationSnapshot).where(AnnotationSnapshot.job_id == job_id)
+        )
+        version = current.version if current else 0
+
+    return {
+        "tags": affected_tags,
+        "shapes": affected_shapes,
+        "tracks": [],
+        "version": version,
+    }
