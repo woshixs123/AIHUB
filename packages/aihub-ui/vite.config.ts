@@ -42,6 +42,11 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    // 刻意不配 Cross-Origin-Opener-Policy / Cross-Origin-Embedder-Policy。
+    // 上游 CVAT 加这对 header 只为让 onnxruntime-web 走多线程（SharedArrayBuffer），
+    // 由 cvat-ui/src/plugins/sam 在浏览器里跑 decoder.onnx。本项目交互式分割的
+    // 编码+解码都在后端（backend/app/services/sam.py），前端不加载 onnxruntime、不用 WASM 线程，
+    // 加了反而要在 credentialless 下额外处理跨域资源，是净负担。请勿照抄上游配置"补全"。
     proxy: {
       '/api': {
         target: 'http://localhost:8091',
