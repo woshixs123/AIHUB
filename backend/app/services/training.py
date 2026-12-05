@@ -237,6 +237,7 @@ async def sync_run(db: AsyncSession, run: TrainingRun) -> TrainingRun:
                         training_run_id=run.id,
                         status="ready",
                         metrics=run.metrics,
+                        labels=(run.config or {}).get("classes") or [],
                         weights_ref=weights,
                         owner_id=run.owner_id,
                     )

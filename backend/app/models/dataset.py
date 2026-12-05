@@ -133,6 +133,9 @@ class Model(Base, TimestampMixin):
         String(16), nullable=False, default="ready", server_default="ready"
     )
     metrics: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default="{}")
+    # 模型的类别名（训练时取自数据集 classes，导入 ONNX 时读元数据）；
+    # 自动标注的「模型标签 → 任务标签」映射表靠它渲染
+    labels: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
     weights_ref: Mapped[str] = mapped_column(
         String(1024), nullable=False, default="", server_default=""
     )

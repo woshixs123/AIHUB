@@ -209,6 +209,25 @@ CPU 环境把第一条换成 `uv pip install torch torchvision`（体积小很�
   （本机瓶颈在取数——GPU 利用率只有 3~4%，显存占用 0.4GB）。
 
 
+## 自动标注（本地推理）
+
+训练产物和导入的 ONNX 权重都能直接用来给整个任务打框，**不需要 Nuclio / OpenFaaS**。
+前端那套「自动标注」弹窗（任务页 → 操作 → 自动标注）本来就是按 CVAT 的 serverless
+协议写的，后端按同一份契约实现 `/api/lambda/*` 就复用了全部 UI。
+
+流程：任务页 → 操作 → 自动标注 → 选模型 → 映射表（同名标签自动填好）→ Annotate。
+推理在 API 进程里跑，重活丢线程池，进度写 `requests` 表，页面 3 秒轮询。
+
+- `GET /api/lambda/functions` 列出可用模型（`models` 表里 `status=ready` 且权重文件还在），
+  `labels_v2` 取模型的类别名（训练时来自数据集的 classes）；
+- `POST /api/lambda/requests` 带 `{type: annotate_task, task, function, mapping, threshold, cleanup}`；
+  `cleanup=true` 会先删掉目标帧上的旧框再写新框；
+- 映射表里没给到的类会退化成「同名匹配」，仍然对不上的类直接跳过（不瞎猜）。
+
+未实现：交互式分割（SAM2）与跟踪走 `POST /api/lambda/functions/{id}`，目前返回 501，
+是下一步的活。
+
+
 ## 数据库与迁移
 
 - 唯一事实来源：`backend/app/models/*.py`（SQLAlchemy 2.0 async，17 张业务表）。
@@ -232,5 +251,6 @@ CPU 环境把第一条换成 `uv pip install torch torchvision`（体积小很�
 | datasets | `POST /{tasks|projects|jobs}/{id}/dataset/export` `POST /projects/{id}/dataset` `POST /{tasks|jobs}/{id}/annotations` | YOLO 1.1 数据集导出 / 导入 / 标注覆盖导入 |
 | requests | `GET /requests` `/requests/{id}` `POST /requests/{id}/cancel` `GET /requests/{id}/download` | 长任务查询与产物下载（导入/导出/训练轮询） |
 | trainings | `GET /trainings` `POST /trainings` `GET /trainings/{id}` `POST /trainings/{id}/cancel` `GET /trainings/{id}/log` `GET /trainings/{id}/weights` `DELETE /trainings/{id}` `GET /trainings/presets` | YOLO 训练闭环：发起/进度/指标/日志/权重下载 |
+| lambda | `GET /lambda/functions` `POST /lambda/requests` `GET /lambda/requests` `GET /lambda/requests/{id}` `DELETE /lambda/requests/{id}` | CVAT serverless 契约的本地实现：自动标注（推理走本机 Ultralytics，不用 Nuclio） |
 
 ACL：superuser 全可见；普通用户仅见 owner/assignee 相关资源（已实测）。

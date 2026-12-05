@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
-from app.models import AttributeSpec, Label
+from app.models import AttributeSpec, Label, Task
 from app.schemas.common import Page
 from app.schemas.engine import LabelCreate, LabelOut
 
@@ -29,7 +29,18 @@ async def list_labels(
     if project_id is not None:
         stmt = stmt.where(Label.project_id == project_id)
     elif task_id is not None:
-        stmt = stmt.where(Label.task_id == task_id)
+        # CVAT 里 task 的标签是「自己的 + 所属项目的」：项目任务通常只在项目上
+        # 建标签，只查 task_id 会让标注页和自动标注的映射表都拿不到标签。
+        task = await db.get(Task, task_id)
+        if task is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "任务不存在")
+        condition = Label.task_id == task_id
+        if task.project_id is not None:
+            condition = or_(
+                condition,
+                and_(Label.project_id == task.project_id, Label.task_id.is_(None)),
+            )
+        stmt = stmt.where(condition)
     labels = list(await db.scalars(stmt.order_by(Label.id)))
     return Page(count=len(labels), results=labels)
 
