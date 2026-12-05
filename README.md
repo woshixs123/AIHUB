@@ -153,9 +153,66 @@ ALLOW_REGISTRATION=false
 已知限制：暂无用户管理页面、无注册开关（任何能访问前端的用户都可注册为 `user`），
 这两项在后续版本补齐。
 
+## 训练（YOLO）
+
+训练在**独立子进程**里跑（`app/services/trainer_worker.py`），进度写 `state.json`，
+API 侧每 3 秒同步进数据库，所以训练不会占用 Web 进程、也不会被页面刷新打断。
+
+### 安装训练依赖
+
+```bash
+cd backend
+# GPU（推荐）：RTX 50 系（sm_120）必须用 CUDA 12.8 轮子
+uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+uv pip install ultralytics
+```
+
+CPU 环境把第一条换成 `uv pip install torch torchvision`（体积小很多，速度慢）。
+
+> 本机实测：`download.pytorch.org` 的 torch 轮子有 2.86GB，走 `uv pip install`
+> 时曾卡在下载阶段近一小时（进程 CPU 占用接近 0）。如果遇到同样情况，直接
+> 下载轮子再离线装，几十秒就能装完：
+>
+> ```bash
+> curl -L -C - -o torch.whl "https://download.pytorch.org/whl/cu128/torch-2.9.1%2Bcu128-cp311-cp311-win_amd64.whl"
+> curl -L -o tv.whl "https://download.pytorch.org/whl/cu128/torchvision-0.24.1%2Bcu128-cp311-cp311-win_amd64.whl"
+> uv pip install --no-index torch.whl tv.whl   # 先装这两个，-deps 由 ultralytics 补
+> uv pip install ultralytics
+> ```
+
+### 使用
+
+1. 顶栏「训练」→「新建训练」，选项目、基础模型、轮数/分辨率/batch；
+2. 项目数据集会自动导出（带图片）到 `DATA_ROOT/datasets/`，训练产物在
+   `TRAINING_ROOT/run_{id}/`；
+3. 页面显示进度、mAP50 / mAP50-95、每轮耗时，可看实时日志、取消；
+4. 训练完成自动注册到 `models` 表（供后续自动标注使用），可下载 `best.pt`。
+
+预设权重 `yolo11n/s/m.pt` 首次训练会从 Ultralytics 下载；离线环境把 `.pt`
+放到本机后，把「基础模型」换成文件的绝对路径即可。
+
+### 实现要点与实测
+
+- **子进程 + state.json**：训练在独立进程跑，每 Batch 心跳（5 秒限流）写一次
+  `state.json`，API 侧 3 秒同步进库；页面刷新、后端重启都不影响训练。
+- **进度只增不减**：轮内按 batch 算 `(epoch + batch进度) / epochs`，轮结束再按
+  epoch 校正，长训练不会卡在 0%。
+- **验证集按标注分层抽**：早先按帧号等距抽，标注稀疏的项目会抽出一个没有任何
+  标注框的验证集，Ultralytics 报 `no labels found in detect set`、指标全 0。
+  现在改为从「有标注的帧」里抽；有标注的帧少于 5 个时全部进训练集，`val`
+  指回 `images/train`。
+- **空标注拒绝启动**：项目一个标注框都没有时直接 400，避免训出一个空模型。
+- **Windows dataloader**：`workers` 每轮重建，小数据集（<500 帧）用 0（主进程
+  加载）更快；0 是合法值，不能用 `or 4` 兜底。
+- **实测（RTX 5060 Laptop, 8GB）**：合成数据集 64 图 / 8 轮 / 320px / batch16，
+  训练本身 1.9~2.3 分钟，mAP50 0.63~0.73；项目 180 帧 / 2 轮 / 320px 约 3.5 分钟
+  （本机瓶颈在取数——GPU 利用率只有 3~4%，显存占用 0.4GB）。
+
+
 ## 数据库与迁移
 
 - 唯一事实来源：`backend/app/models/*.py`（SQLAlchemy 2.0 async，17 张业务表）。
+- 最近迁移：`7c1a2f4b9d31`（requests.output_path）、`3f8c1d2a6b04`（training_runs 的 project_id/message/时间戳）。
 - 迁移：`uv run alembic revision --autogenerate` 生成、`uv run alembic upgrade head` 应用（已应用到 aihub_dev）。
 - DDL 基线：`deployment/db/aihub-schema.sql`（由 `backend/scripts/gen_ddl.py` 生成，与 ORM 一致）。
 
@@ -164,7 +221,7 @@ ALLOW_REGISTRATION=false
 | 模块 | 端点 | 说明 |
 |---|---|---|
 | auth | `POST /auth/register` `POST /auth/login` `GET /auth/me` | 注册/登录（JWT）/当前用户 |
-| users | `GET /users` | 管理员：用户列表 |
+| users | `GET /users` `PATCH /users/{id}` | 管理员：用户列表 / 改角色 / 启停 / 重置口令 |
 | projects | `GET/POST /projects` `GET/PATCH/DELETE /projects/{id}` | 项目 CRUD |
 | tasks | `GET/POST /tasks` `GET/PATCH/DELETE /tasks/{id}` | 任务 CRUD |
 | jobs | `GET /jobs` `GET/PATCH /jobs/{id}` | 作业查询/分配/状态 |
@@ -172,6 +229,8 @@ ALLOW_REGISTRATION=false
 | annotations | `GET/PUT /annotations/{job_id}` | 作业标注快照读写 |
 | server(契约) | `GET /server/health/` `/server/about` `/server/annotation/formats` `/server/plugins` `/server/share` `/schema/` | 前端启动链路 + 能力探测 |
 | 兼容桩 | `GET /user-agreements` `/organizations` `/invitations` `/consensus/merges` `/lambda/functions` `/lambda/requests` | 按 CVAT 契约返回空结果，AIHUB 不做多租户 |
-| requests | `GET /requests` `/requests/{id}` `POST /requests/{id}/cancel` | 长任务查询（导入/导出/训练/自动标注轮询） |
+| datasets | `POST /{tasks|projects|jobs}/{id}/dataset/export` `POST /projects/{id}/dataset` `POST /{tasks|jobs}/{id}/annotations` | YOLO 1.1 数据集导出 / 导入 / 标注覆盖导入 |
+| requests | `GET /requests` `/requests/{id}` `POST /requests/{id}/cancel` `GET /requests/{id}/download` | 长任务查询与产物下载（导入/导出/训练轮询） |
+| trainings | `GET /trainings` `POST /trainings` `GET /trainings/{id}` `POST /trainings/{id}/cancel` `GET /trainings/{id}/log` `GET /trainings/{id}/weights` `DELETE /trainings/{id}` `GET /trainings/presets` | YOLO 训练闭环：发起/进度/指标/日志/权重下载 |
 
 ACL：superuser 全可见；普通用户仅见 owner/assignee 相关资源（已实测）。

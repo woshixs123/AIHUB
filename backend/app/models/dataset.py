@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    DateTime,
     Float,
     ForeignKey,
     Index,
@@ -60,10 +63,14 @@ class TrainingRun(Base, TimestampMixin):
         ),
         Index("idx_training_dataset", "dataset_id"),
         Index("idx_training_owner", "owner_id"),
+        Index("idx_training_project", "project_id"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(256), nullable=False)
+    project_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=True
+    )
     dataset_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("datasets.id", ondelete="SET NULL")
     )
@@ -85,6 +92,9 @@ class TrainingRun(Base, TimestampMixin):
     output_dir: Mapped[str] = mapped_column(
         String(1024), nullable=False, default="", server_default=""
     )  # runs/train/xxx
+    message: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     owner_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("users.id", ondelete="SET NULL")
     )

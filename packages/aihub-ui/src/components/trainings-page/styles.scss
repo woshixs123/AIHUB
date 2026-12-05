@@ -1,0 +1,36 @@
+.cvat-trainings-page {
+    padding: 24px 32px;
+    overflow: auto;
+    height: 100%;
+    background: #fff;
+
+    .cvat-trainings-page-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 16px;
+
+        h3 {
+            margin: 0;
+        }
+    }
+
+    .cvat-training-epoch {
+        font-size: 12px;
+    }
+}
+
+.cvat-training-log {
+    max-height: 60vh;
+    overflow: auto;
+    margin: 0;
+    padding: 12px;
+    background: #fafafa;
+    border: 1px solid #f0f0f0;
+    border-radius: 4px;
+    font-family: Consolas, Menlo, monospace;
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-all;
+}

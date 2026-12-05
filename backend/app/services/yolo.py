@@ -298,13 +298,23 @@ async def export_dataset(
     split_count = {"train": 0, "val": 0}
     written: list[Path] = []
 
+    # 验证集要按「有标注的帧」分层抽：按帧号等距抽会让标注稀疏的项目抽出一个
+    # 全空的验证集（Ultralytics 会报 no labels found，指标全是 0）。
+    labeled_positions = [i for i, r in enumerate(rows) if r["shapes"]]
+    if len(labeled_positions) >= VAL_EVERY:
+        val_indices = {
+            pos for n, pos in enumerate(labeled_positions, start=1) if n % VAL_EVERY == 0
+        }
+    else:
+        val_indices = set()
+
     for idx, row in enumerate(rows):
         asset: Asset = row["asset"]
         src = storage.resolve_path(asset.rel_path)
         if not src.exists():
             continue  # 源图片缺失（人工清理过存储），跳过该帧
 
-        split = "val" if len(rows) >= VAL_EVERY and idx % VAL_EVERY == VAL_EVERY - 1 else "train"
+        split = "val" if idx in val_indices else "train"
         base = _safe_name(asset.name, f"frame_{asset.frame:06d}")
         stem = Path(base).stem
         ext = Path(base).suffix or ".jpg"

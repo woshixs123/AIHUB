@@ -2,12 +2,36 @@
 
 from __future__ import annotations
 
+import asyncio
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from app.api.v1.router import api_router
 from app.core.config import settings
+from app.services import training
 
-app = FastAPI(title=settings.app_name, openapi_url=f"{settings.api_prefix}/openapi.json")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # 训练进度守护：每 3 秒把子进程 state.json 同步到数据库，
+    # 顺带发现「进程已死但状态还在 running」的任务并标记失败。
+    task = asyncio.create_task(training.watch_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
+app = FastAPI(
+    title=settings.app_name,
+    openapi_url=f"{settings.api_prefix}/openapi.json",
+    lifespan=lifespan,
+)
 
 app.include_router(api_router, prefix=settings.api_prefix)
 

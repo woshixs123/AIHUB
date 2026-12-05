@@ -413,6 +413,18 @@ function HeaderComponent(props: Props): JSX.Element {
                 >
                     模型
                 </Button>
+                <Button
+                    className={getButtonClassName('trainings')}
+                    type='link'
+                    value='trainings'
+                    href='/trainings'
+                    onClick={(event: React.MouseEvent): void => {
+                        event.preventDefault();
+                        history.push('/trainings');
+                    }}
+                >
+                    训练
+                </Button>
                 {user?.isSuperuser && (
                     <Button
                         className={getButtonClassName('users')}

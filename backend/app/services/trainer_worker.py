@@ -1,0 +1,207 @@
+"""训练子进程：调用 Ultralytics 训练 YOLO，并把进度写进 state.json。
+
+为什么独立进程而不是进程内线程：
+  - Ultralytics 训练会占用全部显存/CPU，还会改全局日志配置，放进程里不会拖垮 API；
+  - 训练崩溃/被杀不会带走 Web 服务；
+  - 进度用 state.json 传递，API 侧随时读文件即可，不需要 Redis 或消息队列。
+
+调用方：app/services/training.py 以 `python -m app.services.trainer_worker --config ...`
+启动。每次 epoch 结束原子写一次 state.json，父进程轮询同步到数据库。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+import traceback
+from datetime import UTC, datetime
+from pathlib import Path
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _write_state(path: Path, payload: dict) -> None:
+    """原子写：先写临时文件再 replace，避免父进程读到半个 JSON。"""
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _metric(metrics: dict, *keys: str) -> float | None:
+    for key in keys:
+        value = metrics.get(key)
+        if isinstance(value, (int, float)):
+            return round(float(value), 4)
+    return None
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--config", required=True)
+    args = parser.parse_args()
+
+    config = json.loads(Path(args.config).read_text(encoding="utf-8"))
+    run_dir = Path(config["run_dir"])
+    run_dir.mkdir(parents=True, exist_ok=True)
+    state_path = run_dir / "state.json"
+    log_path = run_dir / "train.log"
+    epochs = int(config.get("epochs") or 50)
+
+    state = {
+        "status": "running",
+        "epoch": 0,
+        "epochs": epochs,
+        "progress": 0.0,
+        "metrics": {},
+        "message": "训练进行中",
+        "weights": "",
+        "pid": os.getpid(),
+        "updated_at": _now(),
+    }
+    _write_state(state_path, state)
+
+    # 所有 ultralytics 输出都进日志文件，前端通过日志接口查看
+    last_beat = 0.0
+    log_file = open(log_path, "a", encoding="utf-8", buffering=1)
+    sys.stdout = log_file
+    sys.stderr = log_file
+
+    try:
+        from ultralytics import YOLO
+
+        print(f"[aihub] {_now()} 开始训练 base={config.get('base_model')} data={config.get('data')}")
+        model = YOLO(config.get("base_model") or "yolo11n.pt")
+
+        def on_fit_epoch_end(trainer) -> None:
+            metrics = dict(getattr(trainer, "metrics", {}) or {})
+            done = int(getattr(trainer, "epoch", 0)) + 1
+            losses = {}
+            tloss = getattr(trainer, "tloss", None)
+            if tloss is not None:
+                try:
+                    for key, value in trainer.label_loss_items(tloss, prefix="train").items():
+                        losses[key] = round(float(value), 4)
+                except Exception:  # noqa: BLE001 只是日志增强，失败不影响训练
+                    pass
+            state.update(
+                {
+                    "status": "running",
+                    "epoch": done,
+                    "epochs": int(getattr(trainer, "epochs", epochs)),
+                    "progress": round(min(1.0, done / max(1, getattr(trainer, "epochs", epochs))), 4),
+                    "metrics": {
+                        "mAP50": _metric(metrics, "metrics/mAP50(B)", "metrics/mAP50(M)"),
+                        "mAP50-95": _metric(metrics, "metrics/mAP50-95(B)", "metrics/mAP50-95(M)"),
+                        **losses,
+                    },
+                    "message": f"第 {done} 轮 / 共 {getattr(trainer, 'epochs', epochs)} 轮",
+                    "updated_at": _now(),
+                }
+            )
+            _write_state(state_path, state)
+
+        batch_state = {"seen": 0, "epoch_start": 0, "per_epoch": 0}
+
+        def on_train_epoch_start(trainer) -> None:
+            batch_state["epoch_start"] = batch_state["seen"]
+            try:
+                batch_state["per_epoch"] = len(trainer.train_loader)
+            except Exception:  # noqa: BLE001 拿不到就用纯心跳
+                batch_state["per_epoch"] = 0
+
+        def on_train_batch_end(trainer) -> None:
+            """心跳 + 轮内进度。
+
+            每轮结束才写一次 state.json 的话，几十轮的任务会在页面上一直显示 0%，
+            看着像卡死。这里按 batch 限流写（5 秒一次），progress 只增不减。
+            """
+            nonlocal last_beat
+            batch_state["seen"] += 1
+            now = time.time()
+            if now - last_beat < 5:
+                return
+            last_beat = now
+            total = int(getattr(trainer, "epochs", epochs)) or epochs
+            epoch = int(getattr(trainer, "epoch", 0))
+            frac = 0.0
+            per = batch_state["per_epoch"]
+            if per:
+                frac = min(1.0, (batch_state["seen"] - batch_state["epoch_start"]) / per)
+            current = max(float(state.get("progress") or 0), (epoch + frac) / total)
+            state["progress"] = round(min(1.0, current), 4)
+            state["epoch"] = max(int(state.get("epoch") or 0), epoch)
+            state["message"] = f"第 {epoch + 1} 轮训练中 / 共 {total} 轮"
+            state["updated_at"] = _now()
+            _write_state(state_path, state)
+
+        model.add_callback("on_train_epoch_start", on_train_epoch_start)
+        model.add_callback("on_fit_epoch_end", on_fit_epoch_end)
+        model.add_callback("on_train_batch_end", on_train_batch_end)
+
+        results = model.train(
+            data=config["data"],
+            epochs=epochs,
+            imgsz=int(config.get("imgsz") or 640),
+            batch=int(config.get("batch") or 8),
+            device=config.get("device") or None,
+            project=str(run_dir),
+            name="train",
+            exist_ok=True,
+            seed=int(config.get("seed") or 0),
+            # 0 是合法值（主进程加载，不 spawn worker），不能用 `or` 兜底：
+            # Windows 上每轮重建 dataloader 进程要十几秒，小数据集反而更慢。
+            workers=int(config.get("workers", 4)),
+            plots=True,
+            verbose=True,
+        )
+
+        save_dir = Path(getattr(results, "save_dir", run_dir / "train"))
+        best = save_dir / "weights" / "best.pt"
+        metrics = {}
+        try:
+            raw = results.results_dict or {}
+            # 前端的指标列读的是 mAP50 / mAP50-95 两个短名，其余原样保留备查
+            metrics = {
+                "mAP50": _metric(raw, "metrics/mAP50(B)", "metrics/mAP50(M)"),
+                "mAP50-95": _metric(raw, "metrics/mAP50-95(B)", "metrics/mAP50-95(M)"),
+                **{k: round(float(v), 4) for k, v in raw.items() if isinstance(v, (int, float))},
+            }
+        except Exception:  # noqa: BLE001
+            metrics = state.get("metrics", {})
+
+        state.update(
+            {
+                "status": "finished",
+                "progress": 1.0,
+                "epoch": state.get("epochs", epochs),
+                "metrics": metrics or state.get("metrics", {}),
+                "message": "训练完成",
+                "weights": str(best) if best.exists() else "",
+                "updated_at": _now(),
+            }
+        )
+        _write_state(state_path, state)
+        print(f"[aihub] {_now()} 训练完成 weights={best}")
+        return 0
+    except Exception as exc:  # noqa: BLE001 任何异常都要落成 failed 状态
+        traceback.print_exc()
+        state.update(
+            {
+                "status": "failed",
+                "message": f"训练失败：{exc}",
+                "updated_at": _now(),
+            }
+        )
+        _write_state(state_path, state)
+        return 1
+    finally:
+        log_file.close()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

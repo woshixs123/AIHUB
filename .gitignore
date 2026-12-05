@@ -38,5 +38,8 @@ __pycache__/
 .ruff_cache/
 backend/data/
 
+# 预训练权重（首次训练时由 Ultralytics 自动下载，体积大不入库）
+*.pt
+
 # agent 工作记忆（含本地开发凭据，不入库）
 .workbuddy/

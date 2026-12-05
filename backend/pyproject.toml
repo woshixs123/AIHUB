@@ -18,6 +18,17 @@ dependencies = [
     "pillow>=13.0.0",
 ]
 
+# 训练相关依赖体积大（torch CUDA 轮子 2.8GB+），默认不装，需要训练时再装：
+#   uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+#   uv pip install ultralytics
+# 这里的 extras 只是把版本约束记下来，方便 uv pip install -e ".[train]" 时对齐。
+[project.optional-dependencies]
+train = [
+    "torch>=2.7",
+    "torchvision>=0.22",
+    "ultralytics>=8.3",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=8.0.0",
