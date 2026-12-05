@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import zipfile
 from datetime import UTC, datetime
@@ -16,7 +17,7 @@ from app.api.deps import CurrentUser, DbSession
 from app.core.constants import CHUNK_SIZE
 from app.models import Asset, Job, Task
 from app.models import Request as LongTask
-from app.services import storage
+from app.services import share, storage
 from app.services.access import get_visible_task, require_job
 
 router = APIRouter(tags=["data"])
@@ -57,31 +58,89 @@ async def _store_uploaded(task: Task, files: list, db: DbSession) -> int:
         data = await file.read()
         if not data:
             continue
+        _register_image(
+            task,
+            data,
+            file.filename or f"image_{start_frame + idx}.jpg",
+            start_frame + idx,
+            db,
+        )
+        created += 1
+
+    task.size = start_frame + created
+    task.stop_frame = start_frame + created - 1
+    return created
+
+
+def _register_image(task: Task, data: bytes, name: str, frame: int, db: DbSession) -> None:
+    """单张图片落盘 + 登记。上传与共享目录两条来路共用，保证行为一致。"""
+    try:
+        img = Image.open(io.BytesIO(data))
+        width, height = img.size
+        ext = (img.format or "jpg").lower()
+    except Exception as exc:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, f"无法识别的图片: {name}"
+        ) from exc
+
+    rel_path, sha256 = storage.save_image(data, ext)
+    db.add(
+        Asset(
+            task_id=task.id,
+            frame=frame,
+            name=name,
+            rel_path=rel_path,
+            sha256=sha256,
+            size=len(data),
+            width=width,
+            height=height,
+            mime=f"image/{ext}",
+        )
+    )
+
+
+def _ingest_share_files(start_frame: int, server_files: list[str]) -> list[dict]:
+    """在子线程里把共享目录的图片复制进本地存储，返回待登记的 asset 行。
+
+    只做 IO（读盘 / 解码 / 落盘），不碰数据库会话 —— 会话不能跨线程用，
+    登记放在调用方的主线程里做。
+    """
+    rows: list[dict] = []
+    for idx, (name, data) in enumerate(share.iter_images(server_files)):
         try:
             img = Image.open(io.BytesIO(data))
             width, height = img.size
             ext = (img.format or "jpg").lower()
         except Exception as exc:
             raise HTTPException(
-                status.HTTP_400_BAD_REQUEST, f"无法识别的图片: {file.filename}"
+                status.HTTP_400_BAD_REQUEST, f"无法识别的图片: {name}"
             ) from exc
-
         rel_path, sha256 = storage.save_image(data, ext)
-        db.add(
-            Asset(
-                task_id=task.id,
-                frame=start_frame + idx,
-                name=file.filename or f"image_{start_frame + idx}.{ext}",
-                rel_path=rel_path,
-                sha256=sha256,
-                size=len(data),
-                width=width,
-                height=height,
-                mime=f"image/{ext}",
-            )
-        )
-        created += 1
+        rows.append({
+            "frame": start_frame + idx,
+            "name": name,
+            "rel_path": rel_path,
+            "sha256": sha256,
+            "size": len(data),
+            "width": width,
+            "height": height,
+            "mime": f"image/{ext}",
+        })
+    return rows
 
+
+async def _store_share_files(task: Task, server_files: list[str], db: DbSession) -> int:
+    """把共享目录 / zip 里的图片登记为任务数据（等价 CVAT 的 server_files + copy_data）。"""
+    start_frame = task.size or 0
+    try:
+        rows = await asyncio.to_thread(_ingest_share_files, start_frame, server_files)
+    except share.ShareError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+    for row in rows:
+        db.add(Asset(task_id=task.id, **row))
+
+    created = len(rows)
     task.size = start_frame + created
     task.stop_frame = start_frame + created - 1
     return created
@@ -120,6 +179,39 @@ async def upload_images(
         if isinstance(value, StarletteUploadFile)
     ]
     created = await _store_uploaded(task, files, db) if files else 0
+
+    # 局域网共享目录：Upload-Finish 的 body 是 JSON（cvat-core 把 taskDataSpec
+    # 原样 POST 回来），其中 server_files 是相对 SHARE_ROOT 的路径列表。
+    # 也兼容 multipart 形式（server_files[0] ...），方便 cURL 手工调用。
+    server_files: list[str] = []
+    if is_finish:
+        payload: dict = {}
+        if "json" in (request.headers.get("content-type") or "").lower():
+            try:
+                payload = await request.json() or {}
+            except ValueError:
+                payload = {}
+        elif form:
+            payload = {
+                key: value for key, value in form.multi_items()
+                if key.startswith("server_files")
+            }
+        raw = payload.get("server_files") or []
+        if isinstance(raw, str):
+            raw = [raw]
+        server_files = [str(item) for item in raw if str(item).strip()]
+
+        remote = payload.get("remote_files") or []
+        if isinstance(remote, list) and any(str(item).strip() for item in remote):
+            # 远程 URL 要服务端反抓 + 校验，云存储要整套 cloud_provider，目前都没做。
+            # 给一条明确的错误，别让用户拿到一个 0 帧的空任务。
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                "暂不支持远程 URL / 云存储导入，请用「共享目录」或本地上传",
+            )
+
+    if server_files and not files:
+        created += await _store_share_files(task, server_files, db)
 
     if is_finish:
         # 收尾：补建 job（覆盖全部帧），并登记一条 finished 的 request 供前端轮询

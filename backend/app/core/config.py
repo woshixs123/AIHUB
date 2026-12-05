@@ -31,6 +31,12 @@ class Settings(BaseSettings):
     # 物理布局：{data_root}/images/{sha256[:2]}/{sha256}.{ext}
     data_root: str = str(Path.cwd() / "data")
 
+    # ---- 局域网共享目录（对齐 CVAT 的 SHARE_ROOT）----
+    # 建任务时可直接选服务器/共享盘上已有的图片，不必先经浏览器逐张上传。
+    # 后端只读取该目录内的文件，所有路径都做 resolve + 前缀校验，防目录穿越。
+    # 目录不存在时按「未启用」处理：/server/share 返回空列表。
+    share_root: str = str(Path.cwd() / "share")
+
     # ---- 数据集 / 训练产物 ----
     datasets_root: str = str(Path.cwd() / "data" / "datasets")  # YOLO 导出（仅 txt）
     training_root: str = str(Path.cwd() / "data" / "runs")  # 训练产物（weights/日志）

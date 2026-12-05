@@ -27,6 +27,7 @@ from app.core.config import settings
 from app.models import Request as LongTask
 from app.models import User
 from app.schemas.server import AboutOut, PluginsOut
+from app.services import share as share_service
 from app.services.yolo import FORMAT_EXT, FORMAT_NAME
 
 router = APIRouter(tags=["cvat-compat"])
@@ -105,8 +106,12 @@ async def plugins() -> PluginsOut:
 
 @router.get("/server/share")
 async def share(directory: str = "/", search: str = "") -> list:
-    """挂载目录浏览；AIHUB 走浏览器上传，不暴露服务器目录。"""
-    return []
+    """共享目录浏览（对齐 CVAT ServerViewSet.share）。
+
+    建任务页的「共享目录」页签靠它渲染文件树；目录由 SHARE_ROOT 指定，
+    路径越界 / 目录不存在一律返回空列表（前端表现为空目录，不报错）。
+    """
+    return share_service.list_entries(directory, search)
 
 
 @router.get("/schema/", include_in_schema=False)
@@ -291,30 +296,7 @@ async def lambda_requests() -> list:
 
 
 # ---------------------------------------------------------------------------
-# issues（标注问题单）：标注页初始化会拉 /issues?job_id=...，
-# 缺失时整个标注工作台会卡在 loading 并提示「获取作业时出错 / Not Found」。
-# 先返回空分页；新建/评论在接入质量流程时再补。
-# ---------------------------------------------------------------------------
-
-
-@router.get("/issues")
-async def list_issues() -> dict[str, Any]:
-    return _page([])
-
-
-@router.get("/issues/{issue_id}/comments")
-async def list_issue_comments(issue_id: int) -> dict[str, Any]:
-    return _page([])
-
-
-@router.get("/comments")
-async def list_comments() -> dict[str, Any]:
-    # job.issues() 会一并拉取评论（/comments?job_id=...），缺它标注页会初始化失败
-    return _page([])
-
-
-# ---------------------------------------------------------------------------
-# validation layout（GT 池）：AIHUB 暂不做质量校验工作流。
+# validation layout（GT 池）：AIHUB 不做质量校验工作流（见 issues.py 的说明）。
 # 返回 {} 时 cvat-core 会得到 null（见 Job.validationLayout 实现），行为与「未配置」一致。
 # ---------------------------------------------------------------------------
 
