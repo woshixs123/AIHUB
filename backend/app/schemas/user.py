@@ -22,6 +22,7 @@ class UserOut(BaseModel):
     email: str | None = None
     role: str = Field(default="user", exclude=True)
     is_active: bool = True
+    is_email_verified: bool = True
     date_joined: datetime = Field(validation_alias="created_at")
 
     @computed_field
@@ -62,8 +63,9 @@ class UserOut(BaseModel):
     @computed_field
     @property
     def email_verification_required(self) -> bool:
-        # AIHUB 不做邮箱验证，前端据此判定 isVerified=true
-        return False
+        # 前端 cvat-core 用它推导 isVerified。开启「强制邮箱验证」后，
+        # 自助注册且未点验证链接的账号会是 true，CVATApp 因此停在登录分支。
+        return not self.is_email_verified
 
     @computed_field
     @property
@@ -72,9 +74,13 @@ class UserOut(BaseModel):
 
 
 class UserUpdate(BaseModel):
-    """管理员改用户：只允许动这几个字段，用户名/密码哈希不可直接写。"""
+    """管理员改用户：只允许动这几个字段，用户名/密码哈希不可直接写。
+
+    密码长度不在这里声明（``min_length`` 是编译期常量，后台可配）：
+    由 ``app/core/password.py::validate_password`` 在请求时按当前配置校验。
+    """
 
     email: str | None = Field(default=None, max_length=255)
     is_active: bool | None = None
     role: Literal["user", "superuser"] | None = None
-    password: str | None = Field(default=None, min_length=6, max_length=128)
+    password: str | None = Field(default=None, max_length=128)

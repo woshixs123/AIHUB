@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from app.api.v1 import (
+    admin,
     annotations,
     auth,
     data,
@@ -25,6 +26,8 @@ from app.api.v1 import (
 api_router = APIRouter()
 api_router.include_router(auth.router)
 api_router.include_router(users.router)
+# 管理后台（AIHUB 自建；CVAT 对应 Django admin）
+api_router.include_router(admin.router)
 api_router.include_router(projects.router)
 api_router.include_router(tasks.router)
 api_router.include_router(jobs.router)

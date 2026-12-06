@@ -9,10 +9,12 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 
 from app.api.deps import DbSession, SuperUser
+from app.core.password import validate_password
 from app.core.security import hash_password
 from app.models import User
 from app.schemas.common import Page
 from app.schemas.user import UserOut, UserUpdate
+from app.services import system_settings
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -54,6 +56,12 @@ async def update_user(
     if payload.is_active is not None:
         user.is_active = payload.is_active
     if payload.password:
+        # 长度上限/纯数字等规则由后台配置决定，见 app/core/password.py
+        cfg = await system_settings.load(db)
+        try:
+            validate_password(payload.password, cfg["password_min_length"])
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
         user.password_hash = hash_password(payload.password)
 
     await db.commit()

@@ -30,3 +30,22 @@ def create_access_token(user_id: int, role: str) -> str:
 
 def decode_token(token: str) -> dict[str, Any]:
     return jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+
+
+def create_scoped_token(user_id: int, scope: str, expires_minutes: int) -> str:
+    """一次性用途的短寿命令牌（邮箱验证用）。
+
+    与登录令牌共用签名密钥，但带 ``scope`` 声明，解码方必须显式校验 scope，
+    这样验证链接不会被当成登录凭据使用。
+    """
+    expire = datetime.now(UTC) + timedelta(minutes=expires_minutes)
+    payload: dict[str, Any] = {"sub": str(user_id), "scope": scope, "exp": expire}
+    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+
+
+def decode_scoped_token(token: str, scope: str) -> int:
+    """校验 scope 后返回 user_id；scope 不符或过期抛异常。"""
+    payload = decode_token(token)
+    if payload.get("scope") != scope:
+        raise ValueError("令牌用途不匹配")
+    return int(payload["sub"])

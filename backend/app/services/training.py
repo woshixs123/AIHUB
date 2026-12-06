@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.models import Dataset, Model, Project, TrainingRun, User
-from app.services import yolo
+from app.services import task_state, yolo
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
@@ -306,9 +306,11 @@ async def watch_loop() -> None:
                             run.message = "训练进程已退出（可能是服务重启或进程被杀），请查看日志"
                             run.ended_at = datetime.now(UTC)
                             await session.commit()
+            task_state.mark("training_watch")
         except asyncio.CancelledError:
             raise
-        except Exception:  # noqa: BLE001 守护循环不能因单次异常退出
+        except Exception as exc:  # noqa: BLE001 守护循环不能因单次异常退出
+            task_state.mark("training_watch", ok=False, detail=str(exc))
             await asyncio.sleep(3)
 
 

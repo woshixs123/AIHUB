@@ -12,12 +12,15 @@ from app.models.asset import Asset
 from app.models.dataset import Dataset, Model, TrainingRun
 from app.models.label import AttributeSpec, Label
 from app.models.project import Job, Project, Task
+from app.models.system import AuditLog, SystemSetting
 from app.models.user import User
 from app.models.webhook import Request, Webhook
 
 __all__ = [
     "Base",
     "User",
+    "SystemSetting",
+    "AuditLog",
     "Project",
     "Task",
     "Job",

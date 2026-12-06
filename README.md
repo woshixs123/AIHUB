@@ -134,23 +134,53 @@ ALLOW_REGISTRATION=false
 - 登录页的「注册账号」入口自动消失（前端按 `/api/schema` 里有没有该路由判断）；
 - 首个管理员仍用 `scripts/create_admin.py` 创建。
 
-### 用户管理（顶栏「用户」）
+### 用户管理（顶栏「用户」/ 管理后台）
 
-仅超级管理员可见，支持：
+两处入口，同一套后端权限（仅超级管理员）：
 
-- 改角色：普通用户 ↔ 超级管理员；
-- 停用 / 启用账号（停用后登录返回 403，历史数据保留）；
-- 重置口令（至少 6 位）。
+- **顶栏「用户」**：CVAT 原生的列表页，改角色、启停、重置口令。
+- **管理后台 `/admin`**：新增、删除、批量启停、账号策略（见下节「管理后台」）。
 
-安全约束：**不能修改自己的角色或启用状态**（避免把自己锁在门外），需要降权时用另一个管理员账号操作。
-不提供删除用户，避免任务/项目归属悬空，停用即可。
-| 删除他人资源 | ❌ | ✅ |
+安全约束：不能改自己的角色、不能停用或删除自己，也不能把**最后一个启用中的**管理员
+降权/停用/删除。删除用户不会删数据——`projects.owner_id` / `tasks.owner_id` 的外键是
+`SET NULL`，对方名下的项目与任务会变成「无主」，确认框和审计日志里都会写明数量。
+
+口令规则由管理后台的「密码最小长度」决定（默认 8，对齐 CVAT 的
+`DEFAULT_MIN_PASSWORD_LENGTH`），并拒绝纯数字（对齐 `NumericPasswordValidator`）。
 
 可见性由 `backend/app/services/access.py` 统一判定，作业一级按
 「负责人/复核人 → 任务负责人 → 项目负责人」三层兜底，数据端点（`data/meta`、`data/chunk`）
 同样受该规则保护。
 
 已知限制见文末「尚未实现」一节。
+
+## 管理后台（`/admin`）
+
+CVAT 用 Django admin（`cvat/urls.py: path("admin/", admin.site.urls)`），入口在用户菜单，
+`window.open('/admin', '_blank')` **另开浏览器标签页**。AIHUB 沿用这个入口与打开方式，
+页面是独立布局（不套主站 Header），组件用 antd、变量复用主站 `base.scss`。
+
+| 页面 | 内容 | 对应 CVAT |
+| --- | --- | --- |
+| 概览 | 版本 / Python / 数据库 / 磁盘 / 显卡、各表数量、后台任务心跳、SQL 与邮件状态 | Django admin 首页 + `CRON_JOBS` |
+| 品牌与站点 | 站点全称 / 短名 / 副标题 / 描述；替换导航栏 logo、浏览器标签页图标 | `views.py::about`（硬编码）+ `LOGO_FILENAME` |
+| 邮件服务 | SMTP 主机 / 端口 / 加密 / 账号 / 密码 / 发件人、邮箱验证策略、测试发信 | `EMAIL_*`、`ACCOUNT_EMAIL_VERIFICATION` |
+| 账号与权限 | 用户增删改、批量启停、重置口令、注册开关、密码最小长度 | `iam/admin.py::CustomUserAdmin`、`ACCOUNT_*` |
+| 审计日志 | 后台写操作留痕（操作人 / 动作 / 内容 / IP） | Django admin `LogEntry` |
+
+实现要点：
+
+- **配置存在 `system_settings` 表**，读取顺序「DB → 环境变量默认值」，改完即生效，
+  不用重启（后端没开 `--reload`）。敏感项（SMTP 密码）用 Fernet 加密，密钥从
+  `JWT_SECRET` 派生，界面只显示「已配置 / 未配置」。
+- **所有写操作都记 `audit_logs`**，与业务改动同一个事务；`actor_username` 存快照，
+  删用户后仍能读出操作人。
+- **邮箱验证**（默认关闭，与 CVAT 一致）开启后：自助注册的账号 `is_email_verified=false`，
+  必须点开邮件里的链接（`GET /api/auth/email/confirm`）才能登录；重发入口
+  `POST /api/auth/email/resend` 用「用户名 + 密码」自证，避免登录被拒后拿不到 token 的死锁。
+  开启强制验证前必须先配好 SMTP，否则保存时直接 400。
+- **品牌资源**仍走 CVAT 契约端点 `PUT/DELETE /api/server/logo|favicon`，`/admin/branding`
+  只读当前状态；上传文件落 `data/branding/`，地址带内容哈希 `?v=`。
 
 ## 训练（YOLO）
 
@@ -324,6 +354,8 @@ SHARE_ROOT=\\192.168.1.10\datasets      # 或 /mnt/nas/datasets
 | trainings | `GET /trainings` `POST /trainings` `GET /trainings/{id}` `POST /trainings/{id}/cancel` `GET /trainings/{id}/log` `GET /trainings/{id}/weights` `DELETE /trainings/{id}` `GET /trainings/presets` | YOLO 训练闭环：发起/进度/指标/日志/权重下载 |
 | models | `GET /models` `POST /models`（multipart，可带 cover）`GET /models/{id}/preview` `PUT /models/{id}/cover` `DELETE /models/{id}/cover` `DELETE /models/{id}` | 模型列表 / 导入权重（可带封面）/ 卡片封面（200 有图、204 无图）/ 换封面 / 清封面 / 删除 |
 | lambda | `GET /lambda/functions` `POST /lambda/requests` `GET /lambda/requests` `GET /lambda/requests/{id}` `DELETE /lambda/requests/{id}` `POST/GET /lambda/functions/{id}` | CVAT serverless 契约的本地实现：自动标注（Ultralytics）+ 交互式分割（SAM），不用 Nuclio |
+| admin | `GET /admin/overview` `GET/PUT /admin/settings` `POST /admin/settings/test-mail` `GET /admin/branding` `GET/POST /admin/users` `PATCH/DELETE /admin/users/{id}` `POST /admin/users/{id}/password` `POST /admin/users/batch-status` `GET /admin/audit` | 管理后台（仅 superuser）：系统信息、运行时配置、邮箱测试、账号管理、审计日志 |
+| auth 补充 | `GET /auth/email/confirm` `POST /auth/email/resend` | 邮箱验证落地页（后端直出 HTML）与重发 |
 
 ACL：superuser 全可见；普通用户仅见 owner/assignee 相关资源（已实测）。
 
@@ -337,7 +369,7 @@ ACL：superuser 全可见；普通用户仅见 owner/assignee 相关资源（已
 `<title>Computer Vision Annotation Tool</title>`，这里是 `Artificial Intelligence Hub`），
 站点图标走 `GET /api/server/favicon`（默认 `app/static/favicon.svg`）。
 
-**品牌资源可替换（管理后台尚未实现，接口已预留）**：
+**品牌资源可替换**（管理后台「品牌与站点」页调用这四个接口）：
 
 | 接口 | 说明 |
 |---|---|
@@ -380,6 +412,7 @@ CVAT 里这两件事是分开的，本项目照搬：
 | 质量校验与复核 | 按产品决策不做：`/quality/*` 未实现，前端质量页路由与「质量控制」菜单已移除，`validation_layout` 仍返回 `{}` |
 | Webhook / 事件 / API Token | 保持空桩：`models/webhook.py` 有表无端点，`POST /events` 收下即丢，`/auth/access_tokens` 返回空分页 |
 | 组织 / 邀请 / 分析 | 按设计不做（单租户），相关入口已从 header 移除 |
+| 管理后台 P1/P2 | 存储用量面板、请求 TTL 可视化、训练预设编辑、用户自助改密、登录失败锁定、Access Token / Webhook 管理 |
 | 自动化测试 | `backend/tests/` 为空，只有 `scripts/smoke_test.py` 冒烟 |
 | 部署镜像 | 只有 `deployment/docker-compose.dev.yml`（redis），**没有 Dockerfile / 生产 compose / nginx** |
 | chunk 预取 | 翻页按 chunk 现拉 zip，未做预取或前端缓存 |

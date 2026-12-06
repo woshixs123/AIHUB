@@ -174,11 +174,16 @@ def _seconds_until_next_run(now: datetime | None = None) -> float:
 
 async def schedule_loop() -> None:
     """按 ``"0 0,12 * * *"`` 定时触发导出缓存清理（CVAT 由 cron 进程调起）。"""
+    from app.services import task_state
+
     while True:
         try:
-            await asyncio.sleep(_seconds_until_next_run())
+            delay = _seconds_until_next_run()
+            await asyncio.sleep(delay)
             await asyncio.to_thread(cleanup_export_cache_directory)
+            task_state.mark("export_cache_cleanup")
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as exc:
             logger.exception("导出缓存清理失败")
+            task_state.mark("export_cache_cleanup", ok=False, detail=str(exc))

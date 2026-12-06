@@ -30,6 +30,7 @@ from app.core.config import settings
 from app.models import Request as LongTask
 from app.models import User
 from app.schemas.server import AboutOut, PluginsOut
+from app.services import audit, system_settings
 from app.services import share as share_service
 from app.services.yolo import FORMAT_EXT, FORMAT_NAME
 
@@ -61,21 +62,20 @@ async def health() -> dict[str, str]:
 
 
 @router.get("/server/about", response_model=AboutOut)
-async def about(request: Request) -> AboutOut:
+async def about(request: Request, db: DbSession) -> AboutOut:
     # 对应 CVAT ServerViewSet: request.build_absolute_uri(storages["staticfiles"].url(LOGO_FILENAME))
     # 即 http://<host>/static/logo.svg，前端 <img src> 直接加载（见 main.py 的 /static 挂载）。
     # 有管理后台上传的覆盖文件时改用 /branding/...，见本文件「品牌资源」段。
+    #
+    # 站点名称/副标题/描述在 CVAT 里是硬编码（views.py::about），这里改为读运行时配置，
+    # 后台改完立刻生效；未配置时回落 system_settings 里声明的默认值。
+    cfg = await system_settings.load(db)
     return AboutOut(
-        # CVAT 这里也是硬编码全称 "Computer Vision Annotation Tool"（views.py::about），
-        # 与其保持一致：contract 里给全称，短名只出现在图片字标上。
-        name="Artificial Intelligence Hub",
-        description=(
-            "AIHUB 是面向 YOLO 的图片标注与训练一体化平台，标注工作台移植自 CVAT"
-            "（MIT License），新增数据集导出、模型训练与自动标注闭环。"
-        ),
+        name=cfg["site_name"],
+        description=cfg["site_description"],
         version=VERSION,
         logo_url=_branding_url(request, "logo"),
-        subtitle="图片标注 · YOLO 训练 · 自动标注",
+        subtitle=cfg["site_subtitle"],
     )
 
 
@@ -185,35 +185,77 @@ async def favicon() -> FileResponse:
 @router.put("/server/logo")
 async def set_logo(
     request: Request,
-    _: SuperUser,
+    admin: SuperUser,
+    db: DbSession,
     file: Annotated[UploadFile, File()],
 ) -> dict[str, str]:
-    """预留接口：管理后台替换站点 logo（仅 superuser）。返回替换后的绝对地址。"""
+    """管理后台替换站点 logo（仅 superuser）。返回替换后的绝对地址。"""
     await _store_branding("logo", file)
+    audit.record(
+        db,
+        actor=admin,
+        action="branding.update",
+        target_type="branding",
+        target_id="logo",
+        summary=f"替换导航栏 logo（{file.filename}）",
+        request=request,
+    )
+    await db.commit()
     return {"logo_url": _branding_url(request, "logo")}
 
 
 @router.delete("/server/logo", status_code=status.HTTP_204_NO_CONTENT)
-async def reset_logo(_: SuperUser) -> None:
-    """预留接口：删除覆盖，恢复 app/static 里的出厂 logo。"""
+async def reset_logo(request: Request, admin: SuperUser, db: DbSession) -> None:
+    """删除覆盖，恢复 app/static 里的出厂 logo。"""
     _clear_branding("logo")
+    audit.record(
+        db,
+        actor=admin,
+        action="branding.reset",
+        target_type="branding",
+        target_id="logo",
+        summary="恢复默认 logo",
+        request=request,
+    )
+    await db.commit()
 
 
 @router.put("/server/favicon")
 async def set_favicon(
     request: Request,
-    _: SuperUser,
+    admin: SuperUser,
+    db: DbSession,
     file: Annotated[UploadFile, File()],
 ) -> dict[str, str]:
-    """预留接口：管理后台替换站点图标（仅 superuser）。"""
+    """管理后台替换站点图标（仅 superuser）。"""
     await _store_branding("favicon", file)
+    audit.record(
+        db,
+        actor=admin,
+        action="branding.update",
+        target_type="branding",
+        target_id="favicon",
+        summary=f"替换站点图标（{file.filename}）",
+        request=request,
+    )
+    await db.commit()
     return {"favicon_url": _branding_url(request, "favicon")}
 
 
 @router.delete("/server/favicon", status_code=status.HTTP_204_NO_CONTENT)
-async def reset_favicon(_: SuperUser) -> None:
-    """预留接口：删除覆盖，恢复 app/static 里的出厂图标。"""
+async def reset_favicon(request: Request, admin: SuperUser, db: DbSession) -> None:
+    """删除覆盖，恢复 app/static 里的出厂图标。"""
     _clear_branding("favicon")
+    audit.record(
+        db,
+        actor=admin,
+        action="branding.reset",
+        target_type="branding",
+        target_id="favicon",
+        summary="恢复默认站点图标",
+        request=request,
+    )
+    await db.commit()
 
 
 @router.get("/server/annotation/formats")

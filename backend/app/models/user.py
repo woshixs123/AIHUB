@@ -24,3 +24,10 @@ class User(Base, TimestampMixin):
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )
+    # 邮箱验证状态。CVAT 用 allauth 的 EmailAddress.verified 表达，
+    # 由 ACCOUNT_EMAIL_VERIFICATION 控制是否强制；AIHUB 用一个布尔列即可。
+    # 默认 true：存量账号与管理员代建的账号不必回头验证，只有开启
+    # 「强制验证」后自助注册的账号才会被置为 false。
+    is_email_verified: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )

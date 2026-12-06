@@ -19,6 +19,7 @@ from sqlalchemy import select
 
 from app.core import request_ttl
 from app.models import Request
+from app.services import task_state
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +67,9 @@ async def watch_loop() -> None:
             removed = await cleaner.cron_cleanup()
             if removed:
                 logger.info("已清理 %d 条过期请求", removed)
+            task_state.mark("request_cleanup", detail=f"清理 {removed} 条")
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as exc:
             logger.exception("清理过期请求失败")
+            task_state.mark("request_cleanup", ok=False, detail=str(exc))

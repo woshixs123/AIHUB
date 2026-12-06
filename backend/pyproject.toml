@@ -16,6 +16,7 @@ dependencies = [
     "bcrypt>=4.1.0",
     "httpx>=0.27.0",
     "pillow>=13.0.0",
+    "cryptography>=51.0.1",
 ]
 
 # 训练相关依赖体积大（torch CUDA 轮子 2.8GB+），默认不装，需要训练时再装：
