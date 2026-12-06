@@ -81,6 +81,7 @@ function TrainingsPage(): JSX.Element {
     const [importOpen, setImportOpen] = useState(false);
     const [importName, setImportName] = useState('');
     const [importFile, setImportFile] = useState<File | null>(null);
+    const [importCover, setImportCover] = useState<File | null>(null);
     const [importing, setImporting] = useState(false);
     const [logRun, setLogRun] = useState<Run | null>(null);
     const [logText, setLogText] = useState('');
@@ -181,6 +182,9 @@ function TrainingsPage(): JSX.Element {
             const form = new FormData();
             form.append('file', importFile);
             form.append('name', importName.trim());
+            if (importCover) {
+                form.append('cover', importCover);
+            }
             const created = await core.server.request('/api/models', {
                 method: 'POST',
                 data: form,
@@ -192,13 +196,14 @@ function TrainingsPage(): JSX.Element {
             );
             setImportOpen(false);
             setImportFile(null);
+            setImportCover(null);
             setImportName('');
         } catch (error) {
             message.error(`导入失败：${(error as Error).message}`);
         } finally {
             setImporting(false);
         }
-    }, [importFile, importName]);
+    }, [importFile, importCover, importName]);
 
     const openLog = useCallback(async (run: Run) => {
         setLogRun(run);
@@ -495,6 +500,19 @@ function TrainingsPage(): JSX.Element {
                             value={importName}
                             onChange={(event) => setImportName(event.target.value)}
                         />
+                    </div>
+                    <div>
+                        <Text strong>封面（可选）</Text>
+                        <div style={{ marginTop: 4 }}>
+                            <input
+                                type='file'
+                                accept='.png,.jpg,.jpeg,.webp'
+                                onChange={(event) => setImportCover(event.target.files?.[0] ?? null)}
+                            />
+                        </div>
+                        <Text type='secondary'>
+                            模型页卡片的封面图，建议 3:2、宽 720px 以上；不传则显示灰底空占位。
+                        </Text>
                     </div>
                 </Space>
             </Modal>

@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import PluginRegistry from './plugins';
+import serverProxy from './server-proxy';
 import {
     LabelType, ModelProviders, ModelKind, ShapeType,
 } from './enums';
@@ -125,8 +126,20 @@ Object.defineProperties(MLModel.prototype.preview, {
     implementation: {
         writable: false,
         enumerable: false,
-        value: async function implementation(): Promise<string | null> {
-            return null;
+        value: async function implementation(this: MLModel): Promise<string> {
+            // 对齐 CVAT 的预览协议：GET /api/models/{id}/preview
+            // 有封面返回图片字节，没封面返回 204（空 Blob）→ 退回空占位
+            const preview = await serverProxy.models.getPreview(this.id);
+            if (!preview || preview.size === 0) {
+                return '';
+            }
+
+            return new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result as string);
+                reader.onerror = reject;
+                reader.readAsDataURL(preview);
+            });
         },
     },
 });

@@ -146,6 +146,10 @@ class Model(Base, TimestampMixin):
     weights_ref: Mapped[str] = mapped_column(
         String(1024), nullable=False, default="", server_default=""
     )
+    # 封面图相对 covers_root 的路径；空串表示没有封面，模型页走空占位
+    cover: Mapped[str] = mapped_column(
+        String(1024), nullable=False, default="", server_default=""
+    )
     owner_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("users.id", ondelete="SET NULL")
     )

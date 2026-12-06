@@ -1574,7 +1574,7 @@ async function updateUser(id: number, userData: Partial<SerializedUser>): Promis
     return response.data;
 }
 
-function getPreview(instance: 'projects' | 'tasks' | 'jobs' | 'cloudstorages' | 'functions') {
+function getPreview(instance: 'projects' | 'tasks' | 'jobs' | 'cloudstorages' | 'models' | 'functions') {
     return async function (id: number | string): Promise<Blob | null> {
         const { backendAPI } = config;
 
@@ -2530,6 +2530,11 @@ export default Object.freeze({
         exportDataset: exportDataset('jobs'),
         validationLayout: validationLayout('jobs'),
         mergeConsensusJobs,
+    }),
+
+    // 模型卡片封面：GET /api/models/{id}/preview（有图 200，无图 204）
+    models: Object.freeze({
+        getPreview: getPreview('models'),
     }),
 
     users: Object.freeze({

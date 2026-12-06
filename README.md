@@ -235,8 +235,23 @@ CPU 环境把第一条换成 `uv pip install torch torchvision`（体积小很�
 ```bash
 curl -X POST http://127.0.0.1:8091/api/models \
   -H "Authorization: Bearer $TOKEN" \
-  -F "file=@yolo11n.onnx" -F "name=我的模型"
+  -F "file=@yolo11n.onnx" -F "name=我的模型" \
+  -F "cover=@cover.png"
 ```
+
+封面（`cover`，可选）就是模型页卡片那张图，建议 3:2、宽 720px 以上、≤8MB，
+支持 png/jpg/webp。卡片按模型取图：`GET /api/models/{id}/preview`
+有封面回 200 + 图片字节，没封面回 **204**（对齐 CVAT `functions/{id}/preview` 的语义），
+前端退回灰底大图标的空占位。导入后想换封面不用重传权重：
+
+```bash
+curl -X PUT http://127.0.0.1:8091/api/models/7/cover \
+  -H "Authorization: Bearer $TOKEN" -F "cover=@cover.png"
+curl -X DELETE http://127.0.0.1:8091/api/models/7/cover   # 清掉，退回空占位
+```
+
+封面文件落在 `COVERS_ROOT`（默认 `backend/data/covers/`），数据库里只存文件名
+（`{model_id}.{ext}`），所以库和盘分开搬家也不会串路径。
 
 ONNX 推理走 onnxruntime（`uv pip install onnxruntime`），有 CUDA 时自动用
 `CUDAExecutionProvider`；实测 640×640 单帧约 10ms。
@@ -301,7 +316,7 @@ SHARE_ROOT=\\192.168.1.10\datasets      # 或 /mnt/nas/datasets
 | datasets | `POST /{tasks|projects|jobs}/{id}/dataset/export` `POST /projects/{id}/dataset` `POST /{tasks|jobs}/{id}/annotations` | YOLO 1.1 数据集导出 / 导入 / 标注覆盖导入 |
 | requests | `GET /requests` `/requests/{id}` `POST /requests/{id}/cancel` `GET /requests/{id}/download` | 长任务查询与产物下载（导入/导出/训练轮询） |
 | trainings | `GET /trainings` `POST /trainings` `GET /trainings/{id}` `POST /trainings/{id}/cancel` `GET /trainings/{id}/log` `GET /trainings/{id}/weights` `DELETE /trainings/{id}` `GET /trainings/presets` | YOLO 训练闭环：发起/进度/指标/日志/权重下载 |
-| models | `GET /models` `POST /models`（multipart）`DELETE /models/{id}` | 模型列表 / 导入 .onnx 或 .pt / 删除 |
+| models | `GET /models` `POST /models`（multipart，可带 cover）`GET /models/{id}/preview` `PUT /models/{id}/cover` `DELETE /models/{id}/cover` `DELETE /models/{id}` | 模型列表 / 导入权重（可带封面）/ 卡片封面（200 有图、204 无图）/ 换封面 / 清封面 / 删除 |
 | lambda | `GET /lambda/functions` `POST /lambda/requests` `GET /lambda/requests` `GET /lambda/requests/{id}` `DELETE /lambda/requests/{id}` `POST/GET /lambda/functions/{id}` | CVAT serverless 契约的本地实现：自动标注（Ultralytics）+ 交互式分割（SAM），不用 Nuclio |
 
 ACL：superuser 全可见；普通用户仅见 owner/assignee 相关资源（已实测）。

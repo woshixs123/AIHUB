@@ -1,8 +1,11 @@
-"""模型管理：列出 / 导入 ONNX、pt 权重 / 删除。
+"""模型管理：列出 / 导入 ONNX、pt 权重 / 删除 / 封面。
 
 导入的模型直接进 `models` 表，随后会出现在自动标注的模型下拉里
 （`/api/lambda/functions`），不需要重启服务。SAM 权重会按 interactor
 收下，出现在标注页的「交互器」页签里。
+
+封面（cover）对齐 CVAT 的预览协议：模型页卡片调 `GET /models/{id}/preview`
+取图，没有封面时返回 204，前端退回空占位。
 """
 
 from __future__ import annotations
@@ -12,7 +15,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
@@ -24,6 +28,17 @@ router = APIRouter(prefix="/models", tags=["models"])
 
 ALLOWED_SUFFIXES = {".onnx", ".pt"}
 MAX_BYTES = 2 * 1024 * 1024 * 1024  # 2GB，够放最大的 YOLO 权重和 sam2.1_l
+
+# 封面只收浏览器能直接显示的位图；8MB 足够放一张 3:2 的高清截图
+COVER_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+MAX_COVER_BYTES = 8 * 1024 * 1024
+_COVER_MEDIA = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+}
+
 
 # sam_b / sam2.1_t / mobile_sam 这类命名；"sample.pt" 不会误判
 _SAM_STEM = re.compile(r"^(mobile[_-]?sam|sam\d*([._-][a-z0-9]+)*)$")
@@ -47,10 +62,56 @@ def _model_json(model: Model) -> dict:
         "labels": model.labels or [],
         "metrics": model.metrics or {},
         "weights_ref": model.weights_ref,
+        # 是否有封面；图片本身走 GET /models/{id}/preview
+        "cover": bool(model.cover),
         "training_run_id": model.training_run_id,
         "owner_id": model.owner_id,
         "created_at": model.created_at.isoformat() if model.created_at else None,
     }
+
+
+def _covers_root() -> Path:
+    root = Path(settings.covers_root)
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def _cover_path(cover: str) -> Path | None:
+    """cover 字段只存文件名，落盘位置固定在 covers_root，杜绝目录穿越。"""
+    if not cover:
+        return None
+    name = Path(cover).name
+    path = _covers_root() / name
+    return path if path.is_file() else None
+
+
+async def _store_cover(model_id: int, cover: UploadFile) -> str:
+    suffix = Path(cover.filename or "").suffix.lower()
+    if suffix not in COVER_SUFFIXES:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"封面只支持 {', '.join(sorted(COVER_SUFFIXES))}，收到的是 {suffix or '无后缀'}",
+        )
+    data = await cover.read()
+    if not data:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "封面文件是空的")
+    if len(data) > MAX_COVER_BYTES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "封面超过 8MB，先压一下")
+
+    name = f"{model_id}{suffix}"
+    (_covers_root() / name).write_bytes(data)
+    # 换格式时把同一个模型的旧文件清掉，避免 7.png 和 7.jpg 同时存在
+    for old in _covers_root().glob(f"{model_id}.*"):
+        if old.name != name:
+            old.unlink(missing_ok=True)
+    return name
+
+
+async def _get_model(db: DbSession, user: CurrentUser, model_id: int) -> Model:
+    model = await db.get(Model, model_id)
+    if model is None or (user.role != "superuser" and model.owner_id not in (None, user.id)):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "模型不存在")
+    return model
 
 
 def _inspect_weights(path: str) -> tuple[str, str, list[str]]:
@@ -100,6 +161,7 @@ async def import_model(
     user: CurrentUser,
     file: Annotated[UploadFile, File()],
     name: Annotated[str, Form()] = "",
+    cover: Annotated[UploadFile | None, File()] = None,
 ) -> dict:
     filename = file.filename or "model.onnx"
     suffix = Path(filename).suffix.lower()
@@ -142,18 +204,59 @@ async def import_model(
         owner_id=user.id,
     )
     db.add(model)
+    await db.flush()  # 先拿主键，封面文件名用 {id}.{ext}
+    if cover is not None and cover.filename:
+        model.cover = await _store_cover(model.id, cover)
     await db.commit()
     await db.refresh(model)
     return _model_json(model)
 
 
+@router.get("/{model_id}/preview")
+async def model_preview(model_id: int, db: DbSession, user: CurrentUser) -> Response:
+    """卡片封面。协议对齐 CVAT 的 `functions/{id}/preview`：
+
+    - 有封面：200 + 图片字节
+    - 没封面：204，前端退回空占位（灰底大图标）
+    """
+    model = await _get_model(db, user, model_id)
+    path = _cover_path(model.cover)
+    if path is None:
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return FileResponse(
+        path,
+        media_type=_COVER_MEDIA.get(path.suffix.lower(), "application/octet-stream"),
+        headers={"Cache-Control": "private, max-age=60"},
+    )
+
+
+@router.put("/{model_id}/cover")
+async def set_model_cover(
+    model_id: int,
+    db: DbSession,
+    user: CurrentUser,
+    cover: Annotated[UploadFile, File()],
+) -> dict:
+    model = await _get_model(db, user, model_id)
+    model.cover = await _store_cover(model.id, cover)
+    await db.commit()
+    await db.refresh(model)
+    return _model_json(model)
+
+
+@router.delete("/{model_id}/cover", status_code=status.HTTP_204_NO_CONTENT)
+async def clear_model_cover(model_id: int, db: DbSession, user: CurrentUser) -> None:
+    model = await _get_model(db, user, model_id)
+    path = _cover_path(model.cover)
+    if path is not None:
+        path.unlink(missing_ok=True)
+    model.cover = ""
+    await db.commit()
+
+
 @router.delete("/{model_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_model(model_id: int, db: DbSession, user: CurrentUser) -> None:
-    model = await db.get(Model, model_id)
-    if model is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "模型不存在")
-    if user.role != "superuser" and model.owner_id != user.id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "模型不存在")
+    model = await _get_model(db, user, model_id)
     running = await db.scalar(
         select(TrainingRun).where(
             TrainingRun.status.in_(("queued", "running")),
@@ -163,9 +266,12 @@ async def delete_model(model_id: int, db: DbSession, user: CurrentUser) -> None:
     if running is not None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "训练还在跑，先等它结束")
     weights = model.weights_ref
+    cover = _cover_path(model.cover)
     await db.delete(model)
     await db.commit()
 
+    if cover is not None:
+        cover.unlink(missing_ok=True)
     if weights:
         from app.services import sam
 
