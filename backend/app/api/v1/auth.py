@@ -6,8 +6,13 @@
     password/change  → PasswordChangeView（dj-rest-auth，序列化器 PasswordChangeSerializerEx）
     password/reset   → PasswordResetView（同上，PasswordResetSerializerEx）
     password/reset/confirm → PasswordResetConfirmView（同上，PasswordResetConfirmSerializerEx）
-    rules            → RulesView（返回 OPA bundle，本项目用空 tar 占位）
     account-confirm  → allauth 的邮箱确认（本项目做成 GET 即确认，同 ACCOUNT_CONFIRM_EMAIL_ON_GET）
+
+**刻意不移植** ``GET /rules``（上游 ``iam/views.py:108`` 的 RulesView）：它唯一的用途是把
+OPA 权限 bundle（``application/x-tar``）交给客户端做前端授权判断。AIHUB 没有 OPA，
+权限全在后端依赖里（``app/api/deps.py``），上游前端自己也不消费这个端点
+（cvat-core / cvat-ui 里 grep ``auth/rules`` 零引用），所以整条路径直接不注册，
+而不是回一个空 bundle 假装有。
 
 差异点：CVAT 的注册开关与邮箱验证策略是 Django settings 常量，AIHUB 改由管理后台配置
 （``app/services/system_settings.py``），所以这些判断改成每次请求读配置。
@@ -76,9 +81,37 @@ EMAIL_CONFIRMATION_URL = "/auth/email-confirmation"
 INCORRECT_EMAIL_CONFIRMATION_URL = "/auth/incorrect-email-confirmation"
 
 
+def _mail_base(request: Request) -> str:
+    """邮件里链接的站点根地址：取**请求 Host**（经前置 nginx 转发后的可信 Host）。
+
+    这里与上游的取法不同，是有意的选择，两边都写清楚：
+
+      上游密码重置**不取 Host**：``PasswordResetSerializerEx.get_email_options``
+      （iam/serializers.py:131-138）返回 ``{"domain_override": settings.UI_HOST + UI_PORT}``，
+      而 ``UI_HOST``/``UI_PORT`` 只在 settings/development.py:22-24 定义（默认 localhost:3000），
+      生产配置没有它们 → ``domain_override=None`` → ``ResetPasswordFormEx.save``
+      （iam/forms.py:31-37）退到 ``get_current_site(request)``，因 ``SITE_ID = 1``
+      （settings/base.py:155）查的是 ``django_site`` 表第 1 行（出厂值 example.com，
+      全仓没有任何代码去改它）。
+
+      上游敢在验证邮件里直接 ``request.build_absolute_uri``（allauth 默认的
+      ``get_email_confirmation_url``），是因为**边缘层已经把 Host 锁死了**：
+      traefik 路由规则 ``Host(${CVAT_HOST:-localhost})``（docker-compose.yml:109-112、260）
+      只放行部署地址；``USE_X_FORWARDED_HOST = True``（base.py:688）让 Django 信任
+      ``X-Forwarded-Host``；``ALLOWED_HOSTS: '*'``（docker-compose.yml:98）说明
+      Django 自己不设防，防在边缘。
+
+    AIHUB 采用同一思路：链接跟随 Host，但**在 nginx 上禁掉回环地址**
+    （见 deployment/nginx/conf.d/aihub.conf 的 $host 判断，对应上游 traefik 的 Host 规则）。
+    所以只要访问者用的是局域网地址，链接就一定是那个局域网地址，
+    不会再出现 127.0.0.1 / localhost 这种只有本机能点的链接。
+    """
+    return str(request.base_url).rstrip("/")
+
+
 def _verification_link(request: Request, user: User) -> str:
     token = create_scoped_token(user.id, "email_verify", EMAIL_TOKEN_MINUTES)
-    base = str(request.base_url).rstrip("/")
+    base = _mail_base(request)
     return f"{base}{settings.api_prefix}/auth/email/confirm?token={token}"
 
 
@@ -99,11 +132,16 @@ def _password_fingerprint(user: User) -> str:
 
 
 def _password_reset_link(request: Request, user: User) -> str:
-    """拼重置链接，形态对齐上游：``{前端页}?uid=..&token=..``。
+    """拼重置链接，链接形态与上游**逐字一致**，只有域名取法不同（见 ``_mail_base``）。
 
-    allauth 的邮件模板拼的是 ``{domain}/reset/{uid}/{token}``，而前端
-    ``reset-password-confirm-form.tsx:24-28`` 是从 URL 的 query 里取 ``uid``、``token``
-    再随表单回传，所以这里直接把两者放 query，省掉一次前端跳转。
+    上游 ``cvat/apps/iam/templates/authentication/password_reset_key_message.html``
+    的链接是::
+
+        {{ protocol }}://{{ domain }}/auth/password/reset/confirm?uid={{ uid }}&token={{ token }}
+
+    即 uid / token 走 **query**（不是 path），落点就是前端路由
+    ``cvat-app.tsx:659`` 的 ``/auth/password/reset/confirm``，
+    表单 ``reset-password-confirm-form.tsx`` 也从 query 里取这两个值。
     """
     token = create_scoped_token(
         user.id,
@@ -111,7 +149,7 @@ def _password_reset_link(request: Request, user: User) -> str:
         PASSWORD_RESET_MINUTES,
         extra={"pfp": _password_fingerprint(user)},
     )
-    base = str(request.base_url).rstrip("/")
+    base = _mail_base(request)
     return f"{base}/auth/password/reset/confirm?uid={user.id}&token={token}"
 
 
@@ -333,22 +371,6 @@ async def confirm_password_reset(
     return {"detail": "Password has been reset with the new password."}
 
 
-@router.get("/rules")
-async def auth_rules() -> Response:
-    """对应 CVAT ``iam/views.py:108-115`` 的 ``RulesView``。
-
-    上游把 OPA bundle 以 ``application/x-tar`` 吐给客户端，供前端在本地做权限判断
-    （``@_etag(lambda request: get_opa_bundle()[1])`` 还带了 ETag）。
-
-    本项目没有 OPA：权限判断全部写在后端各端点的依赖里（见 ``app/api/deps.py`` 的角色校验）。
-    前端也不消费这个端点——在 aihub-core / aihub-ui 里 grep ``auth/rules`` 是零引用。
-    为了让「路径存在」这条契约成立（外部脚本、老客户端探活都会打它），
-    返回一个**合法的空 tar**（1024 个零字节 = 两个结束块，任何 tar 阅读器解析为空归档），
-    而不是 404 或错误结构。
-    """
-    return Response(content=b"\x00" * 1024, media_type="application/x-tar")
-
-
 @router.get("/me", response_model=UserOut)
 async def me(user: CurrentUser) -> User:
     return user
@@ -397,7 +419,9 @@ async def resend_verification(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "该账号没有填写邮箱，请联系管理员")
 
     try:
-        await mailer.send_verification(db, user.email, user.username, _verification_link(request, user))
+        await mailer.send_verification(
+            db, user.email, user.username, _verification_link(request, user)
+        )
     except mailer.MailNotConfigured as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     except mailer.MailSendError as exc:
