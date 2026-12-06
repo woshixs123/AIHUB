@@ -1,9 +1,35 @@
 import path from 'node:path';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
 import tsconfigPaths from 'vite-tsconfig-paths';
 import { mockCvatApi } from './dev/mock-cvat-api';
 import { svgComponent } from './dev/svg-component';
+
+/**
+ * 管理后台的独立入口。
+ *
+ * 后台是 admin.html（多页构建的第二个输入），刻意与标注平台完全分离：
+ * 只加载 src/admin 下的代码，不 import cvat-app，因此不需要等 CVAT 那套
+ * 「health → auth → about → formats → plugins → …」的串行启动闸门。
+ *
+ * 开发期把 /admin 重写到 /admin.html，这样浏览器地址栏仍然是干净的 /admin。
+ * （生产环境由后端把 /admin 指到构建产物 admin.html，见 deployment 说明。）
+ */
+function adminEntry(): Plugin {
+    return {
+        name: 'aihub-admin-entry',
+        configureServer(server) {
+            server.middlewares.use((req, _res, next) => {
+                const [pathname, query] = (req.url || '').split('?');
+                if (pathname === '/admin' || pathname === '/admin/') {
+                    req.url = `/admin.html${query ? `?${query}` : ''}`;
+                }
+                next();
+            });
+        },
+    };
+}
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -12,7 +38,19 @@ export default defineConfig({
     react(),
     tsconfigPaths({ root: '.' }),
     mockCvatApi(),
+    adminEntry(),
+    // 只有 admin 入口 import 了 index.css（含 @import "tailwindcss"），
+    // 插件本身对主站无副作用：主站没有 tailwind 指令，产物不变。
+    tailwindcss(),
   ],
+  build: {
+    rollupOptions: {
+      input: {
+        main: path.resolve(__dirname, 'index.html'),
+        admin: path.resolve(__dirname, 'admin.html'),
+      },
+    },
+  },
   // 静态资源（opencv_4.8.0.js、paid-feature.png）放 public/assets：
   // Vite 的 publicDir 对应 webpack 里 CopyPlugin 的 `src/assets/* → assets/*`，
   // 开发时按 /assets/<文件名> 直出，构建时原样拷进 dist/assets。
@@ -30,6 +68,8 @@ export default defineConfig({
       'cvat-canvas3d/src/typescript/canvas3dModel': path.resolve(__dirname, 'src/stubs/canvas3d.ts'),
       // cvat-ui webpack 的 @modules alias（指向 monorepo 根 node_modules）
       '@modules': path.resolve(__dirname, '../../node_modules'),
+      // 管理后台内部引用（与上游 @/ 同义，改名避免与主站的 baseUrl 解析撞车）
+      '@admin': path.resolve(__dirname, 'src/admin'),
     },
   },
   css: {

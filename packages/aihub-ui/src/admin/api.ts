@@ -1,10 +1,9 @@
-// Copyright (C) CVAT.ai Corporation
+// 管理后台请求层。
 //
-// SPDX-License-Identifier: MIT
-//
-// 管理后台的请求层。
-// 主站走 cvat-core 的 serverProxy，后台是一次性的管理界面，直接用 fetch 更直白：
-// 只有超级管理员会打开它，不需要复用 cvat-core 的重试/序列化逻辑。
+// 与主站的关系：主站走 cvat-core 的 serverProxy；后台是独立 bundle，
+// 直接用 fetch（只有超级管理员会打开它，不需要复用 cvat-core 的重试/序列化）。
+// 上游 full-stack-fastapi-template 用 openapi-ts 生成的 SDK，这里等价地手写了一层，
+// 接口一一对应，只是把类型写成了显式 interface。
 
 const TOKEN_STORAGE_KEY = 'aihub_token';
 
@@ -17,7 +16,7 @@ export class AdminApiError extends Error {
     }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}, prefix = '/api/admin'): Promise<T> {
     const token = localStorage.getItem(TOKEN_STORAGE_KEY);
     const headers: Record<string, string> = { ...(init.headers as Record<string, string> || {}) };
     if (token) {
@@ -27,7 +26,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
         headers['Content-Type'] = 'application/json';
     }
 
-    const response = await fetch(`/api/admin${path}`, { ...init, headers });
+    const response = await fetch(`${prefix}${path}`, { ...init, headers });
     if (response.status === 204) {
         return undefined as T;
     }
@@ -38,6 +37,15 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
         throw new AdminApiError(typeof detail === 'string' ? detail : JSON.stringify(detail), response.status);
     }
     return body as T;
+}
+
+export interface CurrentUser {
+    id: number;
+    username: string;
+    email: string | null;
+    is_active: boolean;
+    is_email_verified: boolean;
+    date_joined: string;
 }
 
 export interface AdminUser {
@@ -67,6 +75,8 @@ export interface AdminTaskState {
 
 export interface AdminMailState {
     configured: boolean;
+    /** 新增：邮箱+授权码模式下只暴露邮箱地址与推断出的服务器 */
+    address: string;
     host: string;
     port: number;
     security: 'none' | 'starttls' | 'ssl';
@@ -109,6 +119,13 @@ export interface AdminSettings {
     values: Record<string, string | number | boolean>;
     secret_set: Record<string, boolean>;
     schema: AdminSettingsSchemaEntry[];
+    /** 邮箱域名推断出的实际服务器（只读展示） */
+    mail_resolved: {
+        host: string;
+        port: number;
+        security: string;
+        username: string;
+    };
 }
 
 export interface AdminBranding {
@@ -129,7 +146,21 @@ export interface AdminAuditEntry {
     created_at: string;
 }
 
+export interface MailTemplate {
+    key: string;
+    label: string;
+    description: string;
+    variables: string[];
+    subject: string;
+    body: string;
+    default_subject: string;
+    default_body: string;
+}
+
 export const adminApi = {
+    /** 当前登录用户（主站契约端点，不在 /api/admin 下） */
+    me: () => request<CurrentUser>('/auth/me', {}, '/api'),
+
     overview: () => request<AdminOverview>('/overview'),
 
     settings: () => request<AdminSettings>('/settings'),
@@ -140,6 +171,20 @@ export const adminApi = {
     testMail: (to: string) => request<{ detail: string }>(
         '/settings/test-mail',
         { method: 'POST', body: JSON.stringify({ to }) },
+    ),
+
+    mailTemplates: () => request<{ templates: MailTemplate[] }>('/mail-templates'),
+    saveMailTemplate: (key: string, payload: { subject: string; body: string }) => request<{ detail: string }>(
+        `/mail-templates/${key}`,
+        { method: 'PUT', body: JSON.stringify(payload) },
+    ),
+    resetMailTemplate: (key: string) => request<{ detail: string }>(
+        `/mail-templates/${key}`,
+        { method: 'DELETE' },
+    ),
+    previewMailTemplate: (key: string, payload?: { subject?: string; body?: string }) => request<{ subject: string; html: string }>(
+        `/mail-templates/${key}/preview`,
+        { method: 'POST', body: JSON.stringify(payload || {}) },
     ),
 
     branding: () => request<AdminBranding>('/branding'),

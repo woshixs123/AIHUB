@@ -67,3 +67,17 @@ class AdminAuditOut(BaseModel):
     summary: str
     ip: str
     created_at: datetime
+
+
+class AdminMailTemplateIn(BaseModel):
+    """邮件模板保存。长度上限与 system_settings.SCHEMA 里的 max 保持一致。"""
+
+    subject: str = Field(default="", max_length=512)
+    body: str = Field(default="", max_length=20000)
+
+
+class AdminMailTemplatePreviewIn(BaseModel):
+    """预览：可以带上未保存的草稿，便于「边改边看」。"""
+
+    subject: str | None = None
+    body: str | None = None

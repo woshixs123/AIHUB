@@ -6,6 +6,8 @@ node_modules/
 dist/
 build/
 *.tsbuildinfo
+# 只构建管理后台入口时的临时产物（见 packages/aihub-ui/vite.admin.config.ts）
+.admin-build/
 
 # vite 依赖预构建缓存（见 packages/aihub-ui/vite.config.ts cacheDir）
 .cache/

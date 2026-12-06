@@ -302,14 +302,8 @@ function HeaderComponent(props: Props): JSX.Element {
         }, 0]);
     }
 
-    menuItems.push([{
-        key: 'profile',
-        icon: <UserOutlined />,
-        onClick: (): void => {
-            history.push('/profile');
-        },
-        label: '个人资料',
-    }, 10]);
+    // 「个人资料」页已下线：账号信息、改密、角色与启用状态统一收拢到管理后台
+    // （/admin → admin.html，独立入口）。这里只保留标注器「设置」弹窗。
 
     // AIHUB 不做多租户：组织/邀请/切换工作区相关入口与页面均已移除，
     // 这里不再注册「组织」子菜单，避免点击后落到不存在的路由。

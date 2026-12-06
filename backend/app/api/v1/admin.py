@@ -16,6 +16,7 @@ CRUD。AIHUB 没有 Django，且业务模型（任务/作业/项目/模型/训�
 
 from __future__ import annotations
 
+import asyncio
 import platform
 import shutil
 import subprocess
@@ -25,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select, text
 
 from app.api.deps import DbSession, SuperUser
 from app.api.v1 import server as server_api
@@ -38,6 +39,7 @@ from app.models import (
     Job,
     Model,
     Project,
+    SystemSetting,
     Task,
     TrainingRun,
     User,
@@ -48,6 +50,8 @@ from app.models import (
 from app.schemas.admin import (
     AdminAuditOut,
     AdminBatchStatus,
+    AdminMailTemplateIn,
+    AdminMailTemplatePreviewIn,
     AdminPasswordReset,
     AdminSettingsIn,
     AdminTestMail,
@@ -56,7 +60,7 @@ from app.schemas.admin import (
     AdminUserUpdate,
 )
 from app.schemas.common import Page
-from app.services import audit, mailer, system_settings, task_state
+from app.services import audit, mail_template, mailer, system_settings, task_state
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -68,10 +72,6 @@ VERSION = server_api.VERSION
 # ---------------------------------------------------------------------------
 
 
-async def _count(db, model) -> int:
-    return int(await db.scalar(select(func.count()).select_from(model)) or 0)
-
-
 def _check_password(password: str, min_length: int) -> None:
     try:
         validate_password(password, min_length)
@@ -79,8 +79,21 @@ def _check_password(password: str, min_length: int) -> None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
 
 
+_GPU_CACHE: dict[str, Any] = {"at": 0.0, "cards": []}
+_GPU_TTL = 60.0
+
+
 def _gpu_info() -> list[dict[str, str]]:
-    """nvidia-smi 查显卡；没装 / 没卡 / 超时都按空列表处理（不阻塞页面）。"""
+    """nvidia-smi 查显卡；没装 / 没卡 / 超时都按空列表处理。
+
+    结果缓存 60s：``nvidia-smi`` 单次约 0.2s，而显卡信息在概览页只是展示，
+    没必要每次刷新都 fork 一次子进程；调用方用 ``asyncio.to_thread`` 包裹，
+    避免阻塞事件循环（原实现是同步调用，会卡住同进程的其它请求）。
+    """
+    now = datetime.now(UTC).timestamp()
+    if now - _GPU_CACHE["at"] < _GPU_TTL:
+        return _GPU_CACHE["cards"]  # type: ignore[return-value]
+
     try:
         completed = subprocess.run(
             [
@@ -94,15 +107,41 @@ def _gpu_info() -> list[dict[str, str]]:
             check=False,
         )
     except (OSError, subprocess.SubprocessError):
+        _GPU_CACHE["at"], _GPU_CACHE["cards"] = now, []
         return []
     if completed.returncode != 0:
+        _GPU_CACHE["at"], _GPU_CACHE["cards"] = now, []
         return []
     cards: list[dict[str, str]] = []
     for line in completed.stdout.strip().splitlines():
         parts = [piece.strip() for piece in line.split(",")]
         if len(parts) >= 3:
             cards.append({"name": parts[0], "memory": parts[1], "driver": parts[2]})
+    _GPU_CACHE["at"], _GPU_CACHE["cards"] = now, cards
     return cards
+
+
+async def _counts(db) -> dict[str, int]:
+    """八张表的人行数一次查完。
+
+    原实现是 8 个 ``select count(*)`` 串行 await，等于 8 次数据库往返；
+    这里用一条带标量子查询的 SQL 拿全部结果，语义完全一致，往返降到 1 次。
+    """
+    pairs = (
+        ("users", User),
+        ("projects", Project),
+        ("tasks", Task),
+        ("jobs", Job),
+        ("models", Model),
+        ("datasets", Dataset),
+        ("trainings", TrainingRun),
+        ("requests", LongTask),
+    )
+    columns = ", ".join(
+        f"(SELECT count(*) FROM {model.__tablename__}) AS {name}" for name, model in pairs
+    )
+    row = (await db.execute(text(f"SELECT {columns}"))).mappings().first()
+    return {name: int((row or {}).get(name) or 0) for name, _ in pairs}
 
 
 async def _db_version(db) -> str:
@@ -144,17 +183,8 @@ async def overview(request: Request, db: DbSession, _: SuperUser) -> dict[str, A
             "free": usage.free,
             "data_root": str(data_root),
         },
-        "gpu": _gpu_info(),
-        "counts": {
-            "users": await _count(db, User),
-            "projects": await _count(db, Project),
-            "tasks": await _count(db, Task),
-            "jobs": await _count(db, Job),
-            "models": await _count(db, Model),
-            "datasets": await _count(db, Dataset),
-            "trainings": await _count(db, TrainingRun),
-            "requests": await _count(db, LongTask),
-        },
+        "gpu": await asyncio.to_thread(_gpu_info),
+        "counts": await _counts(db),
         "tasks": tasks,
         "mail": await mailer.config_state(db),
         "account": {
@@ -173,12 +203,21 @@ async def overview(request: Request, db: DbSession, _: SuperUser) -> dict[str, A
 @router.get("/settings")
 async def get_settings(db: DbSession, _: SuperUser) -> dict[str, Any]:
     cfg = await system_settings.load(db)
-    values = {key: ("" if key == "smtp_password" else value) for key, value in cfg.items()}
+    secrets = {key for key, spec in system_settings.SCHEMA.items() if spec["type"] == "secret"}
+    values = {key: ("" if key in secrets else value) for key, value in cfg.items()}
+    resolved = mailer.resolve_config(cfg)
     return {
         "values": values,
-        # 密码不回显，只告诉前端「有没有配过」，用于显示"已配置"占位
-        "secret_set": {"smtp_password": bool(cfg["smtp_password"])},
+        # 授权码不回显，只告诉前端「有没有配过」，用于显示"已配置"占位
+        "secret_set": {key: bool(cfg[key]) for key in secrets},
         "schema": system_settings.public_schema(),
+        # 邮箱域名推断出的实际服务器，前端只读展示（改邮箱地址会跟着变）
+        "mail_resolved": {
+            "host": resolved["host"],
+            "port": resolved["port"],
+            "security": resolved["security"],
+            "username": resolved["username"],
+        },
     }
 
 
@@ -192,12 +231,10 @@ async def update_settings(
     # 组合校验：开了「强制邮箱验证」却发不出邮件，会把新注册的账号全部锁死
     preview = await system_settings.load(db)
     preview.update({key: value for key, value in payload.values.items() if value is not None})
-    if preview.get("email_verification") == "mandatory" and not (
-        preview.get("smtp_host") and preview.get("smtp_from_email")
-    ):
+    if preview.get("email_verification") == "mandatory" and not mailer.resolve_config(preview)["configured"]:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            "开启「强制邮箱验证」前，请先填写 SMTP 服务器与发件人地址",
+            "开启「强制邮箱验证」前，请先填好系统邮箱地址与授权码，并发送一封测试邮件确认可用",
         )
 
     try:
@@ -245,6 +282,128 @@ async def test_mail(
     )
     await db.commit()
     return {"detail": f"已发送到 {payload.to}，请查收（含垃圾箱）"}
+
+
+# ---------------------------------------------------------------------------
+# 邮件模板
+#
+# CVAT 的邮件模板是 Django 模板文件（templates/email/*.html），改文案要改代码重新部署。
+# 这里落进 system_settings，管理员在后台改完即生效；变量只做 {{var}} 插值，不做逻辑。
+# ---------------------------------------------------------------------------
+
+
+def _template_payload(name: str, cfg: dict[str, Any]) -> dict[str, Any]:
+    spec = mail_template.TEMPLATES[name]
+    subject_key, body_key = mail_template.settings_keys(name)
+    return {
+        "key": name,
+        "label": spec["label"],
+        "description": spec["description"],
+        "variables": spec["variables"],
+        "subject": cfg.get(subject_key) or spec["subject"],
+        "body": cfg.get(body_key) or spec["body"],
+        "default_subject": spec["subject"],
+        "default_body": spec["body"],
+    }
+
+
+def _require_template(name: str) -> None:
+    if name not in mail_template.TEMPLATES:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"未知邮件模板：{name}")
+
+
+@router.get("/mail-templates")
+async def list_mail_templates(db: DbSession, _: SuperUser) -> dict[str, Any]:
+    cfg = await system_settings.load(db)
+    return {"templates": [_template_payload(name, cfg) for name in mail_template.TEMPLATES]}
+
+
+@router.put("/mail-templates/{name}")
+async def save_mail_template(
+    name: str,
+    payload: AdminMailTemplateIn,
+    request: Request,
+    db: DbSession,
+    admin: SuperUser,
+) -> dict[str, str]:
+    _require_template(name)
+    subject_key, body_key = mail_template.settings_keys(name)
+    try:
+        await system_settings.update(
+            db,
+            {
+                subject_key: payload.subject,
+                body_key: payload.body,
+            },
+            admin.id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+    audit.record(
+        db,
+        actor=admin,
+        action="mail_template.update",
+        target_type="mail_template",
+        target_id=name,
+        summary=f"修改邮件模板：{mail_template.TEMPLATES[name]['label']}",
+        request=request,
+    )
+    await db.commit()
+    return {"detail": "已保存"}
+
+
+@router.delete("/mail-templates/{name}")
+async def reset_mail_template(
+    name: str,
+    request: Request,
+    db: DbSession,
+    admin: SuperUser,
+) -> dict[str, str]:
+    _require_template(name)
+    subject_key, body_key = mail_template.settings_keys(name)
+    # 删除行而不是写入默认值：以后调整出厂模板时，恢复过默认的站点会自动跟着更新
+    await db.execute(
+        delete(SystemSetting).where(SystemSetting.key.in_([subject_key, body_key])),
+    )
+    audit.record(
+        db,
+        actor=admin,
+        action="mail_template.reset",
+        target_type="mail_template",
+        target_id=name,
+        summary=f"恢复默认邮件模板：{mail_template.TEMPLATES[name]['label']}",
+        request=request,
+    )
+    await db.commit()
+    return {"detail": "已恢复默认"}
+
+
+@router.post("/mail-templates/{name}/preview")
+async def preview_mail_template(
+    name: str,
+    payload: AdminMailTemplatePreviewIn,
+    db: DbSession,
+    _: SuperUser,
+) -> dict[str, str]:
+    _require_template(name)
+    cfg = await system_settings.load(db)
+    # 用草稿覆盖当前值，便于前端「边改边看」
+    if payload.subject is not None:
+        cfg[mail_template.settings_keys(name)[0]] = payload.subject
+    if payload.body is not None:
+        cfg[mail_template.settings_keys(name)[1]] = payload.body
+
+    subject, html = mailer.render_mail(
+        cfg,
+        name,
+        mail_template.sample_variables(
+            name,
+            cfg.get("site_name") or "Artificial Intelligence Hub",
+            cfg.get("site_short_name") or "AIHUB",
+        ),
+    )
+    return {"subject": subject, "html": html}
 
 
 # ---------------------------------------------------------------------------

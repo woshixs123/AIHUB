@@ -1,0 +1,156 @@
+// 管理后台外壳。
+//
+// 结构逐字对齐上游 frontend/src/routes/_layout.tsx：
+//   <SidebarProvider>
+//     <AppSidebar />
+//     <SidebarInset>
+//       <header class="sticky top-0 z-10 flex h-16 shrink-0 items-center gap-2 border-b bg-background px-4">
+//       <main class="flex-1 p-6 md:p-8"><div class="mx-auto max-w-7xl">…</div></main>
+//       <Footer />
+//     </SidebarInset>
+//   </SidebarProvider>
+//
+// 兼容适配：上游用 beforeLoad 做登录重定向、用 <Outlet/> 渲染子路由；
+// 这里是独立单页（五个 hash 页签），用 active state 选择页面，其余布局不变。
+
+import { useCallback, useEffect, useState } from 'react';
+
+import { Footer } from '@admin/components/Footer';
+import AppSidebar, { adminItems } from '@admin/components/Sidebar/AppSidebar';
+import { Button } from '@admin/components/ui/button';
+import { Separator } from '@admin/components/ui/separator';
+import { SidebarInset, SidebarProvider, SidebarTrigger } from '@admin/components/ui/sidebar';
+import { Skeleton } from '@admin/components/ui/skeleton';
+import { type AdminOverview, type CurrentUser, AdminApiError, adminApi } from './api';
+import AccountPage from './pages/account';
+import AuditPage from './pages/audit';
+import BrandingPage from './pages/branding';
+import MailPage from './pages/mail';
+import OverviewPage from './pages/overview';
+
+function readHash(): string {
+    const key = window.location.hash.replace(/^#\/?/, '');
+    return adminItems.some((item) => item.key === key) ? key : 'overview';
+}
+
+function PageSkeleton() {
+    return (
+        <div className='flex flex-col gap-6'>
+            <div className='flex flex-col gap-2'>
+                <Skeleton className='h-8 w-48' />
+                <Skeleton className='h-4 w-72' />
+            </div>
+            <div className='grid gap-4 md:grid-cols-2 lg:grid-cols-4'>
+                {[0, 1, 2, 3].map((index) => <Skeleton key={index} className='h-28 w-full rounded-xl' />)}
+            </div>
+            <Skeleton className='h-64 w-full rounded-xl' />
+        </div>
+    );
+}
+
+export default function AdminApp() {
+    const [active, setActive] = useState<string>(readHash);
+    const [user, setUser] = useState<CurrentUser | null>(null);
+    const [overview, setOverview] = useState<AdminOverview | null>(null);
+    const [error, setError] = useState<string>('');
+    const [denied, setDenied] = useState(false);
+    const [loading, setLoading] = useState(true);
+
+    const load = useCallback(async () => {
+        setLoading(true);
+        setError('');
+        try {
+            const [me, data] = await Promise.all([adminApi.me(), adminApi.overview()]);
+            setUser(me);
+            setOverview(data);
+            setDenied(false);
+        } catch (err) {
+            if (err instanceof AdminApiError && (err.status === 403 || err.status === 401)) {
+                setDenied(true);
+            } else {
+                setError((err as Error).message);
+            }
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        load();
+    }, [load]);
+
+    useEffect(() => {
+        const onHashChange = () => setActive(readHash());
+        window.addEventListener('hashchange', onHashChange);
+        return () => window.removeEventListener('hashchange', onHashChange);
+    }, []);
+
+    const select = useCallback((key: string) => {
+        setActive(key);
+        if (window.location.hash !== `#${key}`) {
+            window.location.hash = key;
+        }
+    }, []);
+
+    useEffect(() => {
+        const title = adminItems.find((item) => item.key === active)?.title || '概览';
+        document.title = `${title} · 管理后台`;
+    }, [active]);
+
+    if (denied) {
+        return (
+            <div className='flex min-h-screen flex-col items-center justify-center gap-4 p-4'>
+                <span className='text-6xl font-bold leading-none md:text-8xl'>403</span>
+                <p className='text-lg text-muted-foreground'>当前账号不是超级管理员，无法进入管理后台。</p>
+                <div className='flex gap-2'>
+                    <Button onClick={() => window.location.reload()}>重试</Button>
+                    <Button variant='outline' onClick={() => { window.location.href = '/'; }}>返回主站</Button>
+                </div>
+            </div>
+        );
+    }
+
+    const currentTitle = adminItems.find((item) => item.key === active)?.title || '概览';
+
+    return (
+        <SidebarProvider>
+            <AppSidebar user={user} active={active} onSelect={select} />
+            <SidebarInset>
+                <header className='sticky top-0 z-10 flex h-16 shrink-0 items-center gap-2 border-b bg-background px-4'>
+                    <SidebarTrigger className='-ml-1 text-muted-foreground' />
+                    <Separator orientation='vertical' className='mr-2 data-[orientation=vertical]:h-4' />
+                    <span className='text-sm font-medium'>{currentTitle}</span>
+                </header>
+                <main className='flex-1 p-6 md:p-8'>
+                    <div className='mx-auto max-w-7xl'>
+                        {loading && !overview ? <PageSkeleton /> : null}
+                        {!loading && error ? (
+                            <div className='flex flex-col items-start gap-3'>
+                                <h1 className='text-2xl font-bold tracking-tight'>加载失败</h1>
+                                <p className='text-muted-foreground'>{error}</p>
+                                <Button onClick={load}>重试</Button>
+                            </div>
+                        ) : null}
+                        {overview && active === 'overview' ? (
+                            <OverviewPage overview={overview} user={user} onRefresh={load} />
+                        ) : null}
+                        {overview && active === 'account' ? (
+                            <AccountPage user={user} overview={overview} onChanged={load} />
+                        ) : null}
+                        {overview && active === 'mail' ? (
+                            <MailPage overview={overview} onChanged={load} />
+                        ) : null}
+                        {overview && active === 'branding' ? (
+                            <BrandingPage overview={overview} />
+                        ) : null}
+                        {overview && active === 'audit' ? <AuditPage /> : null}
+                    </div>
+                </main>
+                <Footer
+                    appName={overview?.app_name || 'Artificial Intelligence Hub'}
+                    version={overview?.version || '—'}
+                />
+            </SidebarInset>
+        </SidebarProvider>
+    );
+}

@@ -31,8 +31,6 @@ import UploadFileStatusModal from 'components/common/upload-file-status-modal';
 
 import JobsPageComponent from 'components/jobs-page/jobs-page';
 import ModelsPageComponent from 'components/models-page/models-page';
-// 管理后台：独立布局（不套主站 Header），入口在用户菜单，由 window.open 另开标签页
-import AdminPageComponent from 'components/admin-page/admin-page';
 
 import TasksPageContainer from 'containers/tasks-page/tasks-page';
 import CreateTaskPageContainer from 'containers/create-task-page/create-task-page';
@@ -67,7 +65,6 @@ import { authQuery } from 'utils/auth-query';
 import CVATMarkdown from './common/cvat-markdown';
 import CreateJobPage from './create-job-page/create-job-page';
 import BulkProgress from './bulk-progress';
-import ProfilePageComponent from './profile-page/profile-page';
 
 interface CVATAppProps {
     loadFormats: () => void;
@@ -493,16 +490,6 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
 
         if (readyForRender) {
             if (user && user.isVerified) {
-                // 管理后台整页独立渲染：对应 CVAT 的 /admin（Django admin），
-                // 它同样不套 CVAT 自己的 Header。非 superuser 由 AdminPage 显示 403。
-                if (location.pathname.startsWith('/admin')) {
-                    return (
-                        <GlobalErrorBoundary>
-                            <AdminPageComponent />
-                        </GlobalErrorBoundary>
-                    );
-                }
-
                 return (
                     <GlobalErrorBoundary>
                         <ShortcutsContextProvider>
@@ -526,7 +513,6 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
                                         <Route exact path='/requests' component={RequestsPage} />
                                         <Route exact path='/users' component={UsersPage} />
                                         <Route exact path='/trainings' component={TrainingsPage} />
-                                        <Route exact path='/profile' component={ProfilePageComponent} />
                                         { routesToRender }
                                         <Route
                                             path='/models'

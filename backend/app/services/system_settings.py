@@ -26,6 +26,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core.config import settings
 from app.models import SystemSetting
+from app.services import mail_template
 
 logger = logging.getLogger(__name__)
 
@@ -66,41 +67,53 @@ SCHEMA: dict[str, dict[str, Any]] = {
         "max": 1024,
     },
     # ---- 邮件服务（对应 CVAT 的 EMAIL_* 系列）----
-    "smtp_host": {"type": "str", "group": "mail", "label": "SMTP 服务器", "default": "", "max": 255},
-    "smtp_port": {"type": "int", "group": "mail", "label": "端口", "default": 587, "min": 1, "max": 65535},
-    "smtp_security": {
+    #
+    # 设计取舍：CVAT 的 SMTP 要填 host/port/security/username/password 五项，
+    # 对「用 QQ/163 邮箱发通知」这种最常见的场景太重。AIHUB 改成**只填邮箱地址 + 授权码**：
+    # 服务器、端口、加密方式按邮箱域名自动推断（见 services/mailer.py 的 SMTP_PRESETS），
+    # 只有自建邮件服务器才需要展开「高级」手动覆盖。
+    "mail_address": {
         "type": "str",
         "group": "mail",
-        "label": "加密方式",
-        "default": "starttls",
-        "choices": ["none", "starttls", "ssl"],
-    },
-    "smtp_username": {
-        "type": "str",
-        "group": "mail",
-        "label": "登录账号",
+        "label": "系统邮箱地址",
         "default": "",
         "max": 255,
     },
-    "smtp_password": {
+    "mail_auth_code": {
         "type": "secret",
         "group": "mail",
-        "label": "登录密码",
+        "label": "邮箱授权码",
         "default": "",
     },
-    "smtp_from_email": {
-        "type": "str",
-        "group": "mail",
-        "label": "发件人地址",
-        "default": "",
-        "max": 255,
-    },
-    "smtp_from_name": {
+    "mail_from_name": {
         "type": "str",
         "group": "mail",
         "label": "发件人名称",
         "default": "AIHUB",
         "max": 128,
+    },
+    # 高级覆盖：留空 / 0 / "" 表示按域名自动推断
+    "mail_host": {
+        "type": "str",
+        "group": "mail_advanced",
+        "label": "SMTP 服务器（留空自动）",
+        "default": "",
+        "max": 255,
+    },
+    "mail_port": {
+        "type": "int",
+        "group": "mail_advanced",
+        "label": "端口（0 自动）",
+        "default": 0,
+        "min": 0,
+        "max": 65535,
+    },
+    "mail_security": {
+        "type": "str",
+        "group": "mail_advanced",
+        "label": "加密方式（自动）",
+        "default": "",
+        "choices": ["", "none", "starttls", "ssl"],
     },
     "email_verification": {
         "type": "str",
@@ -109,6 +122,33 @@ SCHEMA: dict[str, dict[str, Any]] = {
         # 对应 CVAT settings/base.py: ACCOUNT_EMAIL_VERIFICATION = "none"
         "default": "none",
         "choices": ["none", "optional", "mandatory"],
+    },
+    # ---- 旧版 SMTP 配置（仅用于读取迁移，后台不展示）----
+    "smtp_host": {
+        "type": "str", "group": "mail_legacy", "label": "SMTP 服务器", "default": "", "max": 255, "hidden": True,
+    },
+    "smtp_port": {
+        "type": "int", "group": "mail_legacy", "label": "端口", "default": 587, "min": 1, "max": 65535, "hidden": True,
+    },
+    "smtp_security": {
+        "type": "str",
+        "group": "mail_legacy",
+        "label": "加密方式",
+        "default": "starttls",
+        "choices": ["none", "starttls", "ssl"],
+        "hidden": True,
+    },
+    "smtp_username": {
+        "type": "str", "group": "mail_legacy", "label": "登录账号", "default": "", "max": 255, "hidden": True,
+    },
+    "smtp_password": {
+        "type": "secret", "group": "mail_legacy", "label": "登录密码", "default": "", "hidden": True,
+    },
+    "smtp_from_email": {
+        "type": "str", "group": "mail_legacy", "label": "发件人地址", "default": "", "max": 255, "hidden": True,
+    },
+    "smtp_from_name": {
+        "type": "str", "group": "mail_legacy", "label": "发件人名称", "default": "AIHUB", "max": 128, "hidden": True,
     },
     # ---- 账号策略 ----
     "allow_registration": {
@@ -127,6 +167,27 @@ SCHEMA: dict[str, dict[str, Any]] = {
         "max": 64,
     },
 }
+
+# 邮件模板（主题 + 正文）也走同一张配置表，好处是「保存即生效、和 SMTP 一起回滚」，
+# 但它们由 /admin/mail-templates 单独维护，不出现在配置页的通用表单里。
+for _name, _spec in mail_template.TEMPLATES.items():
+    _subject_key, _body_key = mail_template.settings_keys(_name)
+    SCHEMA[_subject_key] = {
+        "type": "str",
+        "group": "mail_template",
+        "label": f"{_spec['label']} · 主题",
+        "default": _spec["subject"],
+        "max": 512,
+        "hidden": True,
+    }
+    SCHEMA[_body_key] = {
+        "type": "str",
+        "group": "mail_template",
+        "label": f"{_spec['label']} · 正文",
+        "default": _spec["body"],
+        "max": 20000,
+        "hidden": True,
+    }
 
 
 def _fernet() -> Fernet:
@@ -239,7 +300,11 @@ async def update(db, changes: dict[str, Any], actor_id: int | None) -> list[str]
 
 
 def public_schema() -> list[dict[str, Any]]:
-    """给前端渲染用的配置元信息（不含默认值中的敏感内容）。"""
+    """给前端渲染用的配置元信息（不含默认值中的敏感内容）。
+
+    ``hidden`` 的项（旧版 SMTP 配置、邮件模板正文）不返回：
+    前者只用于兼容读取，后者由 ``/admin/mail-templates`` 单独维护。
+    """
     return [
         {
             "key": key,
@@ -251,4 +316,5 @@ def public_schema() -> list[dict[str, Any]]:
             "max": spec.get("max"),
         }
         for key, spec in SCHEMA.items()
+        if not spec.get("hidden")
     ]

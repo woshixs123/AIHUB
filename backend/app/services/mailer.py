@@ -1,10 +1,14 @@
 """邮件发送（SMTP）。
 
-CVAT 走 Django 的 EMAIL_BACKEND（默认 None = 不发信，``cvat.settings.email_settings``
-里换成 console backend 用于测试）。AIHUB 没有 Django，改成读管理后台里配置的
-SMTP 参数，用标准库 smtplib 在后台线程发送（异步不阻塞事件循环）。
+CVAT 走 Django 的 ``EMAIL_BACKEND``（默认 None = 不发信），五个参数
+（HOST/PORT/USER/PASSWORD/TLS）都要手填。AIHUB 的目标是**只填邮箱地址 + 授权码**：
 
-只服务后台需求里明确的三件事：测试发信、邮箱验证、（P1 的）密码重置。
+    * 服务器 / 端口 / 加密方式按邮箱域名从 ``SMTP_PRESETS`` 推断
+      （QQ、163、126、Gmail、Outlook 等常见邮箱都已内置）；
+    * 自建服务器可以在后台「高级」里手动覆盖；
+    * 登录账号默认等于邮箱地址（QQ/163/企业邮箱都是这个规则）。
+
+正文统一走 ``services/mail_template``（后台可编辑），本模块只负责「取配置 → 渲染 → 投递」。
 """
 
 from __future__ import annotations
@@ -16,108 +20,245 @@ from datetime import datetime
 from email.message import EmailMessage
 from email.utils import formataddr
 
-from app.services import system_settings
+from app.services import mail_template, system_settings
 
 logger = logging.getLogger(__name__)
 
 
 class MailNotConfigured(RuntimeError):
-    """SMTP 还没配全。"""
+    """还没有配置邮箱地址 / 授权码。"""
 
 
 class MailSendError(RuntimeError):
     """SMTP 连上了但发信失败（认证错、收件人被拒等）。"""
 
 
-async def config_state(db) -> dict:
-    """后台展示用：只报告是否配置完整，绝不回传密码。"""
-    cfg = await system_settings.load(db)
-    has_host = bool(cfg["smtp_host"])
-    has_from = bool(cfg["smtp_from_email"])
+# 域名 → (服务器, 端口, 加密方式)
+# 顺序有意义：先精确匹配域名，再按后缀匹配（如 exmail.qq.com 要先于 qq.com）。
+SMTP_PRESETS: dict[str, tuple[str, int, str]] = {
+    "qq.com": ("smtp.qq.com", 465, "ssl"),
+    "foxmail.com": ("smtp.qq.com", 465, "ssl"),
+    "vip.qq.com": ("smtp.qq.com", 465, "ssl"),
+    "exmail.qq.com": ("smtp.exmail.qq.com", 465, "ssl"),
+    "163.com": ("smtp.163.com", 465, "ssl"),
+    "126.com": ("smtp.126.com", 465, "ssl"),
+    "yeah.net": ("smtp.yeah.net", 465, "ssl"),
+    "sina.com": ("smtp.sina.com.cn", 465, "ssl"),
+    "sina.cn": ("smtp.sina.com.cn", 465, "ssl"),
+    "sohu.com": ("smtp.sohu.com", 465, "ssl"),
+    "139.com": ("smtp.139.com", 465, "ssl"),
+    "189.cn": ("smtp.189.cn", 465, "ssl"),
+    "aliyun.com": ("smtp.aliyun.com", 465, "ssl"),
+    "gmail.com": ("smtp.gmail.com", 587, "starttls"),
+    "outlook.com": ("smtp-mail.outlook.com", 587, "starttls"),
+    "hotmail.com": ("smtp-mail.outlook.com", 587, "starttls"),
+    "live.com": ("smtp-mail.outlook.com", 587, "starttls"),
+    "msn.com": ("smtp-mail.outlook.com", 587, "starttls"),
+    "office365.com": ("smtp.office365.com", 587, "starttls"),
+    "icloud.com": ("smtp.mail.me.com", 587, "starttls"),
+    "me.com": ("smtp.mail.me.com", 587, "starttls"),
+    "yahoo.com": ("smtp.mail.yahoo.com", 465, "ssl"),
+    "zoho.com": ("smtp.zoho.com", 465, "ssl"),
+}
+
+
+def infer_smtp(address: str) -> tuple[str, int, str]:
+    """按邮箱域名推断服务器参数；未知域名按 ``smtp.<domain>:465 SSL`` 猜一个。
+
+    猜错也不会静默失败：测试发信会立刻报连不上，管理员可以在「高级」里手动改。
+    """
+    domain = (address.rsplit("@", 1)[-1] if "@" in address else "").strip().lower()
+    if not domain:
+        return "", 0, ""
+    if domain in SMTP_PRESETS:
+        return SMTP_PRESETS[domain]
+    # 逐级后缀匹配：mail.corp.example.com → corp.example.com → example.com
+    parts = domain.split(".")
+    for index in range(1, len(parts) - 1):
+        suffix = ".".join(parts[index:])
+        if suffix in SMTP_PRESETS:
+            return SMTP_PRESETS[suffix]
+    return f"smtp.{domain}", 465, "ssl"
+
+
+def resolve_config(cfg: dict) -> dict:
+    """把配置归一化成一份可直接投递的参数（含旧版 smtp_* 的兼容回退）。"""
+    address = (cfg.get("mail_address") or "").strip()
+    auth_code = cfg.get("mail_auth_code") or ""
+
+    # 兼容：2026-12 之前后台存的是 smtp_* 六项。老数据没有 mail_address 时按旧值工作，
+    # 管理员在界面上重填一次「邮箱 + 授权码」后即可丢弃旧配置。
+    if not address:
+        address = (cfg.get("smtp_from_email") or "").strip()
+    if not auth_code:
+        auth_code = cfg.get("smtp_password") or ""
+
+    host, port, security = infer_smtp(address) if address else ("", 0, "")
+    # 高级覆盖优先
+    if cfg.get("mail_host"):
+        host = cfg["mail_host"]
+    if int(cfg.get("mail_port") or 0) > 0:
+        port = int(cfg["mail_port"])
+    if cfg.get("mail_security"):
+        security = cfg["mail_security"]
+
+    username = (cfg.get("smtp_username") or "").strip() or address
+    from_name = (cfg.get("mail_from_name") or cfg.get("smtp_from_name") or "AIHUB").strip()
+
     return {
-        "configured": has_host and has_from,
-        "host": cfg["smtp_host"],
-        "port": cfg["smtp_port"],
-        "security": cfg["smtp_security"],
-        "username": cfg["smtp_username"],
-        "from_email": cfg["smtp_from_email"],
-        "from_name": cfg["smtp_from_name"],
-        "password_set": bool(cfg["smtp_password"]),
+        "address": address,
+        "host": host,
+        "port": port,
+        "security": security,
+        "username": username,
+        "password": auth_code,
+        "from_email": address,
+        "from_name": from_name,
+        "configured": bool(address and auth_code and host and port),
+    }
+
+
+async def config_state(db) -> dict:
+    """后台展示用：只报告是否配置完整，绝不回传授权码。"""
+    cfg = await system_settings.load(db)
+    resolved = resolve_config(cfg)
+    return {
+        "configured": resolved["configured"],
+        "address": resolved["address"],
+        "host": resolved["host"],
+        "port": resolved["port"],
+        "security": resolved["security"],
+        "username": resolved["username"],
+        "from_email": resolved["from_email"],
+        "from_name": resolved["from_name"],
+        "password_set": bool(resolved["password"]),
         "email_verification": cfg["email_verification"],
     }
 
 
-async def _send(cfg: dict, to: str, subject: str, html: str, text: str) -> None:
-    if not cfg["smtp_host"] or not cfg["smtp_from_email"]:
-        raise MailNotConfigured("还没有配置 SMTP 服务器或发件人地址")
-
+def _send_sync(resolved: dict, to: str, subject: str, html: str, text: str) -> None:
     message = EmailMessage()
     message["Subject"] = subject
-    message["From"] = formataddr((cfg["smtp_from_name"] or "AIHUB", cfg["smtp_from_email"]))
+    message["From"] = formataddr((resolved["from_name"] or "AIHUB", resolved["from_email"]))
     message["To"] = to
     message.set_content(text or "请用支持 HTML 的邮件客户端查看。")
     message.add_alternative(html, subtype="html")
 
-    host, port = cfg["smtp_host"], int(cfg["smtp_port"])
-    security = cfg["smtp_security"]
-    username, password = cfg["smtp_username"], cfg["smtp_password"]
+    host, port = resolved["host"], int(resolved["port"])
+    security = resolved["security"]
+    username, password = resolved["username"], resolved["password"]
 
-    def _blocking() -> None:
-        try:
-            if security == "ssl":
-                client = smtplib.SMTP_SSL(host, port, timeout=15)
-            else:
-                client = smtplib.SMTP(host, port, timeout=15)
-            with client:
-                if security == "starttls":
-                    client.ehlo()
-                    client.starttls()
-                    client.ehlo()
-                if username and password:
-                    client.login(username, password)
-                client.send_message(message)
-        except smtplib.SMTPException as exc:  # 认证失败 / 收件人被拒 / 连接被断
-            raise MailSendError(str(exc)) from exc
+    try:
+        if security == "ssl":
+            client = smtplib.SMTP_SSL(host, port, timeout=20)
+        else:
+            client = smtplib.SMTP(host, port, timeout=20)
+        with client:
+            if security == "starttls":
+                client.ehlo()
+                client.starttls()
+                client.ehlo()
+            if username and password:
+                client.login(username, password)
+            client.send_message(message)
+    except smtplib.SMTPAuthenticationError as exc:
+        raise MailSendError(
+            "授权码校验失败。请确认填的是邮箱的「授权码」而不是登录密码"
+            "（QQ/163 需要在网页版邮箱设置里开启 SMTP 服务并生成授权码）",
+        ) from exc
+    except smtplib.SMTPException as exc:
+        raise MailSendError(str(exc)) from exc
+    except OSError as exc:
+        raise MailSendError(f"连接 {host}:{port} 失败：{exc}") from exc
 
-    # smtplib 是同步阻塞的，丢到线程池避免卡住事件循环（单次最长 15s）
-    await asyncio.to_thread(_blocking)
+
+async def _deliver(resolved: dict, to: str, subject: str, html: str, text: str = "") -> None:
+    if not resolved["configured"]:
+        raise MailNotConfigured("还没有配置系统邮箱（需要邮箱地址 + 授权码）")
+    # smtplib 是同步阻塞的，丢到线程池避免卡住事件循环（单次最长 20s）
+    await asyncio.to_thread(_send_sync, resolved, to, subject, html, text)
 
 
-async def send_mail(db, to: str, subject: str, html: str, text: str = "") -> None:
-    cfg = await system_settings.load(db)
-    await _send(cfg, to, subject, html, text)
+def _base_variables(cfg: dict) -> dict:
+    site_name = cfg.get("site_name") or "Artificial Intelligence Hub"
+    return {
+        "site_name": site_name,
+        "site_short_name": cfg.get("site_short_name") or "AIHUB",
+        "year": datetime.now().year,
+    }
+
+
+def _template_parts(cfg: dict, name: str) -> tuple[str, str]:
+    subject_key, body_key = mail_template.settings_keys(name)
+    spec = mail_template.TEMPLATES[name]
+    return (
+        cfg.get(subject_key) or spec["subject"],
+        cfg.get(body_key) or spec["body"],
+    )
+
+
+def render_mail(cfg: dict, name: str, variables: dict) -> tuple[str, str]:
+    """渲染模板，返回 (主题, HTML)。主题里的换行会被压掉，避免被邮件客户端截断。"""
+    subject_tpl, body_tpl = _template_parts(cfg, name)
+    merged = {**_base_variables(cfg), **variables}
+    subject = mail_template.render(subject_tpl, merged).replace("\n", " ").strip()
+    html = mail_template.render(body_tpl, merged)
+    return subject, html
+
+
+def plain_text(html: str) -> str:
+    """给 HTML 邮件配一段纯文本兜底（去掉标签，保留换行）。"""
+    import re
+
+    text = re.sub(r"<br\s*/?>", "\n", html)
+    text = re.sub(r"</(p|div|h\d|tr)>", "\n", text)
+    text = re.sub(r"<[^>]+>", "", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
 
 
 async def send_test(db, to: str) -> None:
     """后台「发送测试邮件」按钮。"""
     cfg = await system_settings.load(db)
-    site = cfg["site_short_name"] or "AIHUB"
-    await _send(
-        cfg,
-        to,
-        f"{site} 测试邮件",
-        (
-            f"<p>这是一封来自 <b>{site}</b> 的测试邮件。</p>"
-            f"<p>能收到它，说明 SMTP 配置正确，验证邮件与密码重置邮件都可以正常发出。</p>"
-            f"<p style='color:#666'>发送时间：{datetime.now():%Y-%m-%d %H:%M:%S}</p>"
-        ),
-        "这是一封测试邮件。能收到它，说明 SMTP 配置正确。",
-    )
+    resolved = resolve_config(cfg)
+    subject, html = render_mail(cfg, "test", {"sent_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S")})
+    await _deliver(resolved, to, subject, html, plain_text(html))
 
 
-async def send_verification(db, to: str, username: str, link: str) -> None:
+async def send_verification(db, to: str, username: str, link: str, expire_hours: int = 24) -> None:
     """注册后的邮箱验证邮件（对应 CVAT 的 email_confirmation）。"""
     cfg = await system_settings.load(db)
-    site = cfg["site_short_name"] or "AIHUB"
-    await _send(
-        cfg,
-        to,
-        f"请验证你的 {site} 邮箱",
-        (
-            f"<p>{username}，你好：</p>"
-            f"<p>请点击下面的链接完成邮箱验证（24 小时内有效）：</p>"
-            f"<p><a href='{link}'>{link}</a></p>"
-            f"<p style='color:#666'>如果这不是你本人的操作，忽略这封邮件即可。</p>"
-        ),
-        f"请在浏览器打开以下链接完成邮箱验证（24 小时内有效）：{link}",
-    )
+    resolved = resolve_config(cfg)
+    subject, html = render_mail(cfg, "verify", {
+        "username": username,
+        "email": to,
+        "link": link,
+        "expire_hours": expire_hours,
+    })
+    await _deliver(resolved, to, subject, html, plain_text(html))
+
+
+async def send_password_reset(db, to: str, username: str, link: str, expire_hours: int = 2) -> None:
+    """密码重置邮件（P1 的忘记密码流程会用到）。"""
+    cfg = await system_settings.load(db)
+    resolved = resolve_config(cfg)
+    subject, html = render_mail(cfg, "reset", {
+        "username": username,
+        "email": to,
+        "link": link,
+        "expire_hours": expire_hours,
+    })
+    await _deliver(resolved, to, subject, html, plain_text(html))
+
+
+async def send_account_created(db, to: str, username: str, password: str, link: str) -> None:
+    """管理员建号后的通知邮件。"""
+    cfg = await system_settings.load(db)
+    resolved = resolve_config(cfg)
+    subject, html = render_mail(cfg, "account", {
+        "username": username,
+        "email": to,
+        "password": password,
+        "link": link,
+    })
+    await _deliver(resolved, to, subject, html, plain_text(html))

@@ -18,7 +18,8 @@
     "baseUrl": "src",
     "paths": {
       "cvat-canvas3d/src/typescript/canvas3d": ["stubs/canvas3d.ts"],
-      "cvat-canvas3d/src/typescript/canvas3dModel": ["stubs/canvas3d.ts"]
+      "cvat-canvas3d/src/typescript/canvas3dModel": ["stubs/canvas3d.ts"],
+      "@admin/*": ["admin/*"]
     }
   },
   "include": ["src"]
