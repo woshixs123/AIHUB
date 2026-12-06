@@ -13,6 +13,7 @@ import Progress from 'antd/lib/progress';
 import { MoreOutlined } from '@ant-design/icons';
 import Button from 'antd/lib/button';
 import { MenuProps } from 'antd/lib/menu';
+import { BaseType } from 'antd/lib/typography/Base';
 
 import { RQStatus, Request } from 'cvat-core-wrapper';
 import { useContextMenuClick } from 'utils/hooks';
@@ -48,35 +49,7 @@ function constructLink(request: Request): string | null {
     return null;
 }
 
-// 后端 operation.type 直接是 requests.action（autoannotate/create/import/export/train），
-// operation.format 是 subresource（dataset/annotations/backup/weights）。
-// CVAT 原版把 type 按 ':' 拆开首字母大写显示，这里换成中文名词。
-const ACTION_LABELS: Record<string, string> = {
-    autoannotate: '自动标注',
-    create: '创建',
-    import: '导入',
-    export: '导出',
-    train: '训练',
-};
-
-const SUBRESOURCE_LABELS: Record<string, string> = {
-    dataset: '数据集',
-    annotations: '标注',
-    backup: '备份',
-    weights: '权重',
-};
-
-function describeAction(type: string): string {
-    return ACTION_LABELS[type] || type;
-}
-
-function describeSubresource(format?: string): string {
-    if (!format) {
-        return '';
-    }
-    return SUBRESOURCE_LABELS[format] || format;
-}
-
+// CVAT 原文为 `Project #${projectID}` / `Task #${taskID}` / `Job #${jobID}`
 function constructName(operation: Request['operation']): string | null {
     const {
         target, jobID, taskID, projectID,
@@ -94,15 +67,52 @@ function constructName(operation: Request['operation']): string | null {
     return null;
 }
 
+function constructTypeText(type: string): string {
+    return type.split(':').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+}
+
+// 汉化层：CVAT 的 operation.type 形如 `export:annotations`，直接 split(':') 后首字母大写；
+// 本项目后端 operation.type 就是 requests.action（autoannotate/create/import/export/train），
+// 已知动作换成中文名词，未知动作仍回落到 constructTypeText，保持与 CVAT 相同的兜底行为。
+const ACTION_LABELS: Record<string, string> = {
+    autoannotate: '自动标注',
+    create: '创建',
+    import: '导入',
+    export: '导出',
+    train: '训练',
+};
+
+// operation.format：CVAT 里是导出格式（如 `COCO 1.0`）原样显示；
+// 本项目存的是 subresource（dataset/annotations/backup/weights），同样原样兜底。
+const SUBRESOURCE_LABELS: Record<string, string> = {
+    dataset: '数据集',
+    annotations: '标注',
+    backup: '备份',
+    weights: '权重',
+};
+
+function describeAction(type: string): string {
+    return ACTION_LABELS[type] || constructTypeText(type);
+}
+
+function describeSubresource(format: string): string {
+    return SUBRESOURCE_LABELS[format] || format;
+}
+
+function renderEllipsisText(text: string, type?: BaseType): JSX.Element {
+    return (
+        <Text ellipsis={{ tooltip: text }} type={type}>
+            {text}
+        </Text>
+    );
+}
+
 function constructTimestamps(request: Request): JSX.Element {
     const started = dayjs(request.startedDate).format('YY年M月D日 H:mm');
     const finished = dayjs(request.finishedDate).format('YY年M月D日 H:mm');
     const created = dayjs(request.createdDate).format('YY年M月D日 H:mm');
     const expired = dayjs(request.expiryDate).format('YY年M月D日 H:mm');
     const { operation: { type }, url } = request;
-    const ownerName = request.owner?.username || '';
-    const startedBy = `${ownerName ? `由 ${ownerName} ` : ''}于 ${started} 发起`;
-    const createdBy = `${ownerName ? `由 ${ownerName} ` : ''}于 ${created} 提交`;
 
     switch (request.status) {
         case RQStatus.FINISHED: {
@@ -111,7 +121,7 @@ function constructTimestamps(request: Request): JSX.Element {
                 return (
                     <>
                         <Row>
-                            <Text type='secondary'>{startedBy}</Text>
+                            {renderEllipsisText(`由 ${request.owner.username} 于 ${started} 发起`, 'secondary')}
                         </Row>
                         <Row>
                             <Text type='secondary'>{`有效期至 ${expired}`}</Text>
@@ -122,7 +132,7 @@ function constructTimestamps(request: Request): JSX.Element {
             return (
                 <>
                     <Row>
-                        <Text type='secondary'>{startedBy}</Text>
+                        {renderEllipsisText(`由 ${request.owner.username} 于 ${started} 发起`, 'secondary')}
                     </Row>
                     <Row>
                         <Text type='secondary'>{`于 ${finished} 完成`}</Text>
@@ -133,11 +143,11 @@ function constructTimestamps(request: Request): JSX.Element {
         case RQStatus.FAILED: {
             return (request.startedDate ? (
                 <Row>
-                    <Text type='secondary'>{startedBy}</Text>
+                    {renderEllipsisText(`由 ${request.owner.username} 于 ${started} 发起`, 'secondary')}
                 </Row>
             ) : (
                 <Row>
-                    <Text type='secondary'>{createdBy}</Text>
+                    {renderEllipsisText(`由 ${request.owner.username} 于 ${created} 提交`, 'secondary')}
                 </Row>
             ));
         }
@@ -145,7 +155,7 @@ function constructTimestamps(request: Request): JSX.Element {
             return (
                 <>
                     <Row>
-                        <Text type='secondary'>{createdBy}</Text>
+                        {renderEllipsisText(`由 ${request.owner.username} 于 ${created} 提交`, 'secondary')}
                     </Row>
                     <Row>
                         <Text type='secondary'>{`于 ${started} 开始`}</Text>
@@ -156,7 +166,7 @@ function constructTimestamps(request: Request): JSX.Element {
         default: {
             return (
                 <Row>
-                    <Text type='secondary'>{createdBy}</Text>
+                    {renderEllipsisText(`由 ${request.owner.username} 于 ${created} 提交`, 'secondary')}
                 </Row>
             );
         }
@@ -169,7 +179,7 @@ const dimensions = {
     md: 8,
     lg: 8,
     xl: 8,
-    xxl: 6,
+    xxl: 7,
 };
 
 function RequestCard(props: Readonly<Props>): JSX.Element {
@@ -183,6 +193,7 @@ function RequestCard(props: Readonly<Props>): JSX.Element {
     const linkToEntity = constructLink(request);
     const percent = request.status === RQStatus.FINISHED ? 100 : (request.progress ?? 0) * 100;
     const timestamps = constructTimestamps(request);
+    const typeText = describeAction(type);
 
     const name = constructName(operation);
 
@@ -204,12 +215,9 @@ function RequestCard(props: Readonly<Props>): JSX.Element {
         >
             <Row justify='space-between'>
                 <Col span={12}>
-                    <Row style={{ paddingBottom: [RQStatus.FAILED].includes(request.status) ? '10px' : '0' }}>
+                    <Row style={{ paddingBottom: [RQStatus.FAILED].includes(request.status) ? '10px' : '0' }} gutter={8}>
                         <Col className='cvat-requests-type' {...dimensions}>
-                            <Text>
-                                {describeAction(type)}
-                                {' '}
-                            </Text>
+                            {renderEllipsisText(typeText)}
                         </Col>
                         {name && (
                             <Col className='cvat-requests-name'>
@@ -252,7 +260,7 @@ function RequestCard(props: Readonly<Props>): JSX.Element {
                             {operation?.format && (
                                 <Row>
                                     <Col className='cvat-format-name'>
-                                        <Text type='secondary'>{describeSubresource(operation.format)}</Text>
+                                        {renderEllipsisText(describeSubresource(operation.format), 'secondary')}
                                     </Col>
                                 </Row>
                             )}

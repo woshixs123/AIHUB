@@ -39,7 +39,19 @@ function RequestActionsComponent(props: Readonly<Props>): JSX.Element | null {
     const isCardMenu = !dropdownTrigger;
 
     const downloadable = (_request: Request): boolean => !!_request.url && !cancelled[_request.id];
-    const cancelable = (_request: Request): boolean => _request.status === RQStatus.QUEUED && !cancelled[_request.id];
+    const cancelable = (_request: Request): boolean => {
+        const {
+            status,
+            operation: { type },
+        } = _request;
+
+        // CVAT 原文为 type.startsWith('export:')（其 type 形如 export:annotations）；
+        // 本项目 operation.type 就是 requests.action，故按 'export' 前缀判断，语义一致。
+        return (
+            !cancelled[_request.id] &&
+            (status === RQStatus.QUEUED || (status === RQStatus.STARTED && type.startsWith('export')))
+        );
+    };
 
     let requestsToAct: Request[];
     if (isCardMenu && !downloadable(requestInstance) && !cancelable(requestInstance)) {
