@@ -242,7 +242,13 @@ curl -X POST http://127.0.0.1:8091/api/models \
 封面（`cover`，可选）就是模型页卡片那张图，建议 3:2、宽 720px 以上、≤8MB，
 支持 png/jpg/webp。卡片按模型取图：`GET /api/models/{id}/preview`
 有封面回 200 + 图片字节，没封面回 **204**（对齐 CVAT `functions/{id}/preview` 的语义），
-前端退回灰底大图标的空占位。导入后想换封面不用重传权重：
+前端退回灰底大图标的空占位。
+
+`{id}` 两种写法都认：主键 `7`，或函数 id `segment-anything-2-0-7`。前端
+`MLModel.id` 拿的是 `/api/lambda/functions` 下发的函数 id（字符串），所以卡片
+实际请求的是后者——只认主键会让预览 422、永远显示占位。
+
+导入后想换封面不用重传权重：
 
 ```bash
 curl -X PUT http://127.0.0.1:8091/api/models/7/cover \

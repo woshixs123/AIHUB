@@ -107,7 +107,22 @@ async def _store_cover(model_id: int, cover: UploadFile) -> str:
     return name
 
 
-async def _get_model(db: DbSession, user: CurrentUser, model_id: int) -> Model:
+async def _get_model(db: DbSession, user: CurrentUser, model_ref: int | str) -> Model:
+    """按主键或函数 id 取模型。
+
+    前端 MLModel.id 是 `/api/lambda/functions` 下发的函数 id（形如
+    `segment-anything-2-0-7`，末尾是主键），预览接口必须两种都认，否则
+    卡片取封面会 422，永远显示占位。
+    """
+    if isinstance(model_ref, str):
+        from app.services.inference import parse_function_id
+
+        model_id = parse_function_id(model_ref)
+    else:
+        model_id = model_ref
+    if model_id is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "模型不存在")
+
     model = await db.get(Model, model_id)
     if model is None or (user.role != "superuser" and model.owner_id not in (None, user.id)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "模型不存在")
@@ -213,11 +228,14 @@ async def import_model(
 
 
 @router.get("/{model_id}/preview")
-async def model_preview(model_id: int, db: DbSession, user: CurrentUser) -> Response:
+async def model_preview(model_id: str, db: DbSession, user: CurrentUser) -> Response:
     """卡片封面。协议对齐 CVAT 的 `functions/{id}/preview`：
 
     - 有封面：200 + 图片字节
     - 没封面：204，前端退回空占位（灰底大图标）
+
+    `model_id` 可以是主键 `7`，也可以是函数 id `segment-anything-2-0-7`
+    （前端 MLModel.id 就是后者）。
     """
     model = await _get_model(db, user, model_id)
     path = _cover_path(model.cover)
@@ -232,7 +250,7 @@ async def model_preview(model_id: int, db: DbSession, user: CurrentUser) -> Resp
 
 @router.put("/{model_id}/cover")
 async def set_model_cover(
-    model_id: int,
+    model_id: str,
     db: DbSession,
     user: CurrentUser,
     cover: Annotated[UploadFile, File()],
@@ -245,7 +263,7 @@ async def set_model_cover(
 
 
 @router.delete("/{model_id}/cover", status_code=status.HTTP_204_NO_CONTENT)
-async def clear_model_cover(model_id: int, db: DbSession, user: CurrentUser) -> None:
+async def clear_model_cover(model_id: str, db: DbSession, user: CurrentUser) -> None:
     model = await _get_model(db, user, model_id)
     path = _cover_path(model.cover)
     if path is not None:
@@ -255,7 +273,7 @@ async def clear_model_cover(model_id: int, db: DbSession, user: CurrentUser) -> 
 
 
 @router.delete("/{model_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_model(model_id: int, db: DbSession, user: CurrentUser) -> None:
+async def delete_model(model_id: str, db: DbSession, user: CurrentUser) -> None:
     model = await _get_model(db, user, model_id)
     running = await db.scalar(
         select(TrainingRun).where(
