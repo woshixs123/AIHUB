@@ -414,5 +414,5 @@ CVAT 里这两件事是分开的，本项目照搬：
 | 组织 / 邀请 / 分析 | 按设计不做（单租户），相关入口已从 header 移除 |
 | 管理后台 P1/P2 | 存储用量面板、请求 TTL 可视化、训练预设编辑、用户自助改密、登录失败锁定、Access Token / Webhook 管理 |
 | 自动化测试 | `backend/tests/` 为空，只有 `scripts/smoke_test.py` 冒烟 |
-| 部署镜像 | 只有 `deployment/docker-compose.dev.yml`（redis），**没有 Dockerfile / 生产 compose / nginx** |
+| 部署镜像 | 有 `deployment/docker-compose.prod.yml`（nginx，配置照 CVAT 移植）与 `deployment/docker-compose.dev.yml`（redis）；**仍没有后端 Dockerfile**，uvicorn 目前原生跑 |
 | chunk 预取 | 翻页按 chunk 现拉 zip，未做预取或前端缓存 |

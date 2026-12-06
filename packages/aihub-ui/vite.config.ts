@@ -14,11 +14,11 @@ import { svgComponent } from './dev/svg-component';
  * 「health → auth → about → formats → plugins → …」的串行启动闸门。
  *
  * 开发期把 /admin 重写到 /admin.html，这样浏览器地址栏仍然是干净的 /admin。
- * （生产环境由后端把 /admin 指到构建产物 admin.html，见 deployment 说明。）
+ * 生产环境由前置 nginx 完成同样的映射（deployment/nginx/conf.d/aihub.conf 的 location /admin）。
  */
 function adminEntry(): Plugin {
     // dev 与 preview 共用：把 /admin 重写成 /admin.html（浏览器地址栏保持干净的 /admin）。
-    // 生产环境没有这层中间件，需要由部署在前的 nginx/后端把 /admin 指到 admin.html。
+    // 生产环境没有这层中间件，由 deployment/nginx/conf.d/aihub.conf 的 location /admin 承担。
     const rewrite = (req: { url?: string }, _res: unknown, next: () => void): void => {
         const [pathname, query] = (req.url || '').split('?');
         if (pathname === '/admin' || pathname === '/admin/') {
