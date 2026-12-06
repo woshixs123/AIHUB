@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: MIT
 
 import React from 'react';
-import { Link } from 'react-router-dom';
 import { MenuProps } from 'antd/lib/menu';
 import { usePlugins } from 'utils/hooks';
 import { CVATMenuEditLabel } from 'components/common/cvat-menu-edit-label';
@@ -72,11 +71,10 @@ export default function ProjectActionsItems(
 
     // 「查看分析」已移除（原因见任务页 actions-menu-items 的注释）。
 
-    menuItems.push([{
-        key: 'set-webhooks',
-        label: <Link to={`/projects/${projectId}/webhooks`}>配置 Webhook</Link>,
-        disabled: isDisabled('set-webhooks'),
-    }, 60]);
+    // 「配置 Webhook」已移除：上游 CVAT 有完整实现（cvat-ui/src/components/webhooks-page/ +
+    // cvat/apps/webhooks/），本项目后端没有对应模块，点进去的 /projects/:id/webhooks
+    // 在 cvat-app 里也没有注册路由（只有 /projects/:id 与 /projects/:id/guide），
+    // 结果是静默弹回列表。要做就按上游整页移植，不做就先把入口摘掉。
 
     menuItems.push([{
         type: 'divider',
