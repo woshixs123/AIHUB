@@ -9,22 +9,25 @@ from fastapi import FastAPI
 
 from app.api.v1.router import api_router
 from app.core.config import settings
-from app.services import training
+from app.services import request_cleanup, training
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     # 训练进度守护：每 3 秒把子进程 state.json 同步到数据库，
     # 顺带发现「进程已死但状态还在 running」的任务并标记失败。
-    task = asyncio.create_task(training.watch_loop())
+    training_task = asyncio.create_task(training.watch_loop())
+    # 请求淘汰：等价 CVAT 里 Redis 按 TTL 删除 RQ job（见 services/request_cleanup）。
+    cleanup_task = asyncio.create_task(request_cleanup.watch_loop())
     try:
         yield
     finally:
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
+        for task in (training_task, cleanup_task):
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
 
 
 app = FastAPI(

@@ -327,6 +327,20 @@ SHARE_ROOT=\\192.168.1.10\datasets      # 或 /mnt/nas/datasets
 
 ACL：superuser 全可见；普通用户仅见 owner/assignee 相关资源（已实测）。
 
+请求的保留期严格按 CVAT 的 RQ job TTL（`app/core/request_ttl.py` 逐条移植）：
+
+| 请求类型 | 成功后保留 | 失败后保留 | CVAT 出处 |
+|---|---|---|---|
+| 自动标注 `autoannotate` | 30 分钟 | 3 小时 | `lambda_manager/views.py::LambdaQueue` |
+| 导入 `import` | 1 小时 | 30 天 | `settings/base.py::IMPORT_CACHE_*_TTL` |
+| 导出 `export` | 24 小时（`EXPORT_CACHE_TTL` 可覆盖） | 同左 | `default_settings.py::default_export_cache_ttl` |
+| 创建任务 `create` | 500 秒（RQ 默认） | 30 天 | `TaskCreator` 只覆写 failure_ttl |
+
+CVAT 里 job 过了 TTL 由 Redis 直接删掉，请求页就查不到；本项目由
+`app/services/request_cleanup.py` 每分钟做同样的事（删行 + 删 `output_path` 产物）。
+`expiry_date = ended_at + ttl`，前端卡片据此显示「有效期至」。想放宽导出产物的寿命，
+改 `EXPORT_CACHE_TTL`（秒，默认 86400）。
+
 ## 尚未实现
 
 | 项 | 现状 |

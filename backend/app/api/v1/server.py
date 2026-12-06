@@ -15,14 +15,16 @@ cvat/apps/organizations/urls.py、cvat/apps/lambda_manager/urls.py。
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from fastapi.responses import FileResponse
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DbSession
+from app.core import request_ttl
 from app.core.config import settings
 from app.models import Request as LongTask
 from app.models import User
@@ -172,6 +174,8 @@ def _request_to_json(item: LongTask, owner: User | None) -> dict[str, Any]:
     owner 为 undefined 时 `'id' in undefined` 会直接抛 TypeError。
     """
     target_key = f"{item.target_type}_id"
+    # CVAT 在序列化时现算 expiry_date（ended_at + job 的 result_ttl / failure_ttl）
+    expiry_date = request_ttl.get_expiry_date(item.action, item.status, item.ended_at)
     return {
         "id": str(item.id),
         "message": item.message or "",
@@ -197,27 +201,34 @@ def _request_to_json(item: LongTask, owner: User | None) -> dict[str, Any]:
         "progress": item.progress,
         # cvat-core 的 Request 读的是 result_url（见 aihub-core/src/request.ts），
         # 不是 url。这里必须用 result_url，否则请求页的「下载」按钮不会出现。
+        # CVAT 的 RequestSerializer.to_representation 只给 export 请求下发 result_url。
         "result_url": (
-            f"{settings.api_prefix}/requests/{item.id}/download" if item.output_path else None
+            f"{settings.api_prefix}/requests/{item.id}/download"
+            if item.action == request_ttl.EXPORT and item.output_path
+            else None
         ),
         "result_id": None,
         "created_date": item.created_at.isoformat(),
         "started_date": item.started_at.isoformat() if item.started_at else None,
         "finished_date": item.ended_at.isoformat() if item.ended_at else None,
-        "expiry_date": None,
+        "expiry_date": expiry_date.isoformat() if expiry_date else None,
     }
 
 
 @router.get("/requests")
 async def list_requests(db: DbSession, user: CurrentUser) -> dict[str, Any]:
     stmt = select(LongTask)
-    count_stmt = select(func.count()).select_from(LongTask)
     if user.role != "superuser":
         stmt = stmt.where(LongTask.owner_id == user.id)
-        count_stmt = count_stmt.where(LongTask.owner_id == user.id)
 
-    total = await db.scalar(count_stmt) or 0
     rows = list(await db.scalars(stmt.order_by(LongTask.id.desc())))
+
+    # 对齐 CVAT：job 过了 TTL 就被 Redis 删掉，列表里查不到。
+    # 这里在读取时按同一份 expiry_date 规则过滤（行本身由后台清理任务删除）。
+    now = datetime.now(UTC)
+    rows = [
+        r for r in rows if not request_ttl.is_expired(r.action, r.status, r.ended_at, now)
+    ]
 
     owner_ids = {r.owner_id for r in rows if r.owner_id}
     owners: dict[int, User] = {}
@@ -225,7 +236,7 @@ async def list_requests(db: DbSession, user: CurrentUser) -> dict[str, Any]:
         found = await db.scalars(select(User).where(User.id.in_(owner_ids)))
         owners = {u.id: u for u in found}
 
-    return _page([_request_to_json(r, owners.get(r.owner_id)) for r in rows], total)
+    return _page([_request_to_json(r, owners.get(r.owner_id)) for r in rows], len(rows))
 
 
 @router.get("/requests/{request_id}")
@@ -233,6 +244,9 @@ async def get_request(request_id: int, db: DbSession, user: CurrentUser) -> dict
     item = await db.get(LongTask, request_id)
     if item is None or (user.role != "superuser" and item.owner_id != user.id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "请求不存在")
+    if request_ttl.is_expired(item.action, item.status, item.ended_at):
+        # CVAT 里过期 job 已从 Redis 删除，fetch 不到 → 404
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "请求已过期")
     owner = await db.get(User, item.owner_id) if item.owner_id else None
     return _request_to_json(item, owner)
 
@@ -249,6 +263,8 @@ async def download_request_result(
     item = await db.get(LongTask, request_id)
     if item is None or (user.role != "superuser" and item.owner_id != user.id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "请求不存在")
+    if request_ttl.is_expired(item.action, item.status, item.ended_at):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "请求已过期，产物已清理")
     if not item.output_path:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "该请求没有可下载的产物")
 

@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     # 目录不存在时按「未启用」处理：/server/share 返回空列表。
     share_root: str = str(Path.cwd() / "share")
 
+    # ---- 请求生命周期（对齐 CVAT 的 EXPORT_CACHE_TTL，单位秒）----
+    # CVAT: cvat/apps/engine/default_settings.py default_export_cache_ttl = 60 * 60 * 24
+    # 环境变量 EXPORT_CACHE_TTL 可覆盖（CVAT 对应 CVAT_EXPORT_CACHE_TTL）。
+    export_cache_ttl: int = 60 * 60 * 24
+
     # ---- 数据集 / 训练产物 ----
     datasets_root: str = str(Path.cwd() / "data" / "datasets")  # YOLO 导出（仅 txt）
     training_root: str = str(Path.cwd() / "data" / "runs")  # 训练产物（weights/日志）
