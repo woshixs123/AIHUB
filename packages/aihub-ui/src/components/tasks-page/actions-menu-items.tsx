@@ -99,17 +99,11 @@ export default function TaskActionsItems(menuItemsData: MenuItemsData, taskMenuP
         disabled: isDisabled('edit_assignee'),
     }, 50]);
 
-    menuItems.push([{
-        key: 'view-analytics',
-        label: withCount('查看分析', 'view-analytics', `/tasks/${taskId}/analytics`),
-        disabled: isDisabled('view-analytics'),
-    }, 60]);
-
-    menuItems.push([{
-        key: 'quality_control',
-        label: withCount('质量控制', 'quality_control', `/tasks/${taskId}/quality-control`),
-        disabled: isDisabled('quality_control'),
-    }, 70]);
+    // 「查看分析」「质量控制」两项已移除：
+    // 分析在 CVAT 是付费功能（docs.cvat.ai: "Analytics is a paid feature ... Business/Enterprise"），
+    // 且自托管需要 ClickHouse + Grafana + vector 三个额外容器收集事件，本项目不引入；
+    // 质量控制需要 GT 作业、Honeypot、共识合并三条链路（后端 quality_control 一行未实现），
+    // 保留入口只会点了静默跳回任务列表。故按能力裁剪入口，而不是留假按钮。
 
     if (isConsensusEnabled) {
         menuItems.push([{

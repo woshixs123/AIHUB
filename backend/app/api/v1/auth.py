@@ -3,7 +3,8 @@
 与 CVAT 的对应关系（``cvat/apps/iam/urls.py``）：
     login            → LoginViewEx（dj-rest-auth）
     register         → RegisterViewEx（受 IAM_TYPE / ACCOUNT_EMAIL_VERIFICATION 影响）
-    password/reset   → PasswordResetView（P1）
+    password/change  → PasswordChangeView（dj-rest-auth，序列化器 PasswordChangeSerializerEx）
+    password/reset   → PasswordResetView（尚未实现）
     account-confirm  → allauth 的邮箱确认（本项目做成 GET 即确认，同 ACCOUNT_CONFIRM_EMAIL_ON_GET）
 
 差异点：CVAT 的注册开关与邮箱验证策略是 Django settings 常量，AIHUB 改由管理后台配置
@@ -15,7 +16,7 @@ from __future__ import annotations
 import logging
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
-from fastapi.responses import HTMLResponse
+from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 
 from app.api.deps import COOKIE_NAME, CurrentUser, DbSession
@@ -29,7 +30,13 @@ from app.core.security import (
     verify_password,
 )
 from app.models import User
-from app.schemas.auth import LoginRequest, RegisterRequest, ResendVerificationRequest, Token
+from app.schemas.auth import (
+    ChangePasswordRequest,
+    LoginRequest,
+    RegisterRequest,
+    ResendVerificationRequest,
+    Token,
+)
 from app.schemas.user import UserOut
 from app.services import mailer, system_settings
 
@@ -55,21 +62,12 @@ def _issue_token(response: Response, user: User) -> Token:
     return Token(access_token=token)
 
 
-def _confirm_page(title: str, detail: str) -> str:
-    """验证链接落地页（后端直接出 HTML，不依赖前端路由是否可达）。"""
-    return f"""<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{title}</title>
-<style>
- body{{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;
-   font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f0f2f5;color:#262626}}
- .card{{background:#fff;border-radius:12px;padding:40px 48px;box-shadow:0 2px 8px rgba(0,0,0,.06);
-   text-align:center;max-width:420px}}
- h1{{font-size:20px;font-weight:500;margin:0 0 12px}}
- p{{margin:0;font-size:14px;color:#595959;line-height:1.6}}
-</style></head>
-<body><div class="card"><h1>{title}</h1><p>{detail}</p></div></body></html>"""
+# 邮箱确认后的落地点（对齐 CVAT settings/base.py:324-326 的两个重定向常量）：
+#   ACCOUNT_EMAIL_CONFIRMATION_ANONYMOUS_REDIRECT_URL = "/auth/email-confirmation"
+#   INCORRECT_EMAIL_CONFIRMATION_URL = "/auth/incorrect-email-confirmation"
+# 用相对地址，前端与后端同源（开发期经 Vite 代理、生产由后端托管）时都成立。
+EMAIL_CONFIRMATION_URL = "/auth/email-confirmation"
+INCORRECT_EMAIL_CONFIRMATION_URL = "/auth/incorrect-email-confirmation"
 
 
 def _verification_link(request: Request, user: User) -> str:
@@ -137,7 +135,9 @@ async def register(
 
 
 @router.post("/login", response_model=Token)
-async def login(payload: LoginRequest, response: Response, db: DbSession) -> Token:
+async def login(
+    payload: LoginRequest, request: Request, response: Response, db: DbSession
+) -> Token:
     user = await db.scalar(select(User).where(User.username == payload.username))
     if user is None or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "用户名或密码错误")
@@ -146,11 +146,59 @@ async def login(payload: LoginRequest, response: Response, db: DbSession) -> Tok
 
     cfg = await system_settings.load(db)
     if cfg["email_verification"] == "mandatory" and not user.is_email_verified:
+        # 移植 TokenObtainPairViewEx.post（cvat/apps/iam/views.py:44-67）：
+        # 账号密码正确但邮箱未验证时，**先补发一封验证邮件**，再返回 400，body 是
+        # "Unverified email"。前端 reducers/auth-reducer 与 actions/auth-actions:147
+        # 就是靠这条消息里的 "Unverified email" 判断要不要把登录页跳到
+        # /auth/email-verification-sent，所以这句原文必须保留在消息里。
+        try:
+            await mailer.send_verification(
+                db, user.email, user.username, _verification_link(request, user)
+            )
+        except (mailer.MailNotConfigured, mailer.MailSendError) as exc:
+            logger.warning("未验证账号登录时补发验证邮件失败：%s", exc)
         raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            "邮箱尚未验证，请先点击验证邮件里的链接（可在登录页重新发送）",
+            status.HTTP_400_BAD_REQUEST,
+            "Unverified email（邮箱尚未验证，已重新发送验证邮件，请查收）",
         )
     return _issue_token(response, user)
+
+
+@router.post("/password/change")
+async def change_password(
+    payload: ChangePasswordRequest, user: CurrentUser, db: DbSession
+) -> dict[str, str]:
+    """修改密码（对应 CVAT ``iam/urls.py`` 的 ``password/change`` → dj-rest-auth 的
+    ``PasswordChangeView``，序列化器是 ``PasswordChangeSerializerEx``）。
+
+    校验顺序与上游一致，不要调整：
+      1. 旧密码是否正确  2. 两次新密码是否一致  3. 密码强度校验器
+    上游成功时返回 ``{"detail": "New password has been saved."}``，
+    前端 ``changePasswordAsync`` 只看是否抛错，body 不参与逻辑。
+
+    另外这个端点存在与否，决定了前端「安全」页要不要显示修改密码卡片：
+    ``server-api-reducer`` 用 ``schema.paths`` 里有没有 ``/api/auth/password/change``
+    做能力探测（isPasswordChangeEnabled），所以路由必须落在 openapi 里。
+    """
+    if not verify_password(payload.old_password, user.password_hash):
+        # PasswordChangeSerializer.validate_old_password
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "当前密码不正确，请重新输入"
+        )
+
+    if payload.new_password1 != payload.new_password2:
+        # PasswordChangeSerializer.validate
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "两次输入的新密码不一致")
+
+    cfg = await system_settings.load(db)
+    try:
+        validate_password(payload.new_password1, cfg["password_min_length"])
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+    user.password_hash = hash_password(payload.new_password1)
+    await db.commit()
+    return {"detail": "新密码已保存"}
 
 
 @router.get("/me", response_model=UserOut)
@@ -158,30 +206,27 @@ async def me(user: CurrentUser) -> User:
     return user
 
 
-@router.get("/email/confirm", include_in_schema=False, response_class=HTMLResponse)
-async def confirm_email(token: str, db: DbSession) -> HTMLResponse:
-    """验证链接（对应 allauth 的 account_confirm_email，GET 即确认）。"""
+@router.get("/email/confirm", include_in_schema=False)
+async def confirm_email(token: str, db: DbSession) -> RedirectResponse:
+    """验证链接（对应 allauth 的 ``ConfirmEmailViewEx``：``CONFIRM_EMAIL_ON_GET`` 时 GET 即确认）。
+
+    上游是「确认成功 → 302 到 /auth/email-confirmation；链接无效 → 302 到
+    /auth/incorrect-email-confirmation」，由前端两个静态页渲染结果，
+    这里保持一致（此前是后端直出 HTML，属于兼容适配，现已按上游改回）。
+    """
     try:
         user_id = decode_scoped_token(token, "email_verify")
     except Exception:  # noqa: BLE001 过期 / 篡改都归为无效链接
-        return HTMLResponse(
-            _confirm_page("链接无效或已过期", "请回到 AIHUB 登录后用「重新发送验证邮件」再试一次。"),
-            status_code=status.HTTP_400_BAD_REQUEST,
-        )
+        return RedirectResponse(INCORRECT_EMAIL_CONFIRMATION_URL, status_code=status.HTTP_302_FOUND)
 
     user = await db.get(User, user_id)
     if user is None:
-        return HTMLResponse(
-            _confirm_page("账号不存在", "该链接对应的账号已被删除，请联系管理员。"),
-            status_code=status.HTTP_404_NOT_FOUND,
-        )
+        return RedirectResponse(INCORRECT_EMAIL_CONFIRMATION_URL, status_code=status.HTTP_302_FOUND)
 
     if not user.is_email_verified:
         user.is_email_verified = True
         await db.commit()
-    return HTMLResponse(
-        _confirm_page("邮箱验证成功", f"{user.username}，你的邮箱已验证，现在可以回到 AIHUB 登录了。")
-    )
+    return RedirectResponse(EMAIL_CONFIRMATION_URL, status_code=status.HTTP_302_FOUND)
 
 
 @router.post("/email/resend", status_code=status.HTTP_202_ACCEPTED)

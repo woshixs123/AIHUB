@@ -70,11 +70,7 @@ export default function ProjectActionsItems(
         disabled: isDisabled('edit_assignee'),
     }, 30]);
 
-    menuItems.push([{
-        key: 'view-analytics',
-        label: <Link to={`/projects/${projectId}/analytics`}>查看分析</Link>,
-        disabled: isDisabled('view-analytics'),
-    }, 40]);
+    // 「查看分析」已移除（原因见任务页 actions-menu-items 的注释）。
 
     menuItems.push([{
         key: 'set-webhooks',

@@ -8,6 +8,7 @@ from app.api.v1 import (
     admin,
     annotations,
     auth,
+    backup,
     data,
     datasets,
     issues,
@@ -28,6 +29,9 @@ api_router.include_router(auth.router)
 api_router.include_router(users.router)
 # 管理后台（AIHUB 自建；CVAT 对应 Django admin）
 api_router.include_router(admin.router)
+# 备份要排在 projects/tasks 之前：/tasks/backup 与 /tasks/{task_id} 同形，
+# 先注册的优先匹配，否则 "backup" 会被当成 task_id 解析成 422。
+api_router.include_router(backup.router)
 api_router.include_router(projects.router)
 api_router.include_router(tasks.router)
 api_router.include_router(jobs.router)

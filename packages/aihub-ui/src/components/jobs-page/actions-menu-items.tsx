@@ -35,7 +35,6 @@ enum MenuKeys {
     DELETE = 'delete',
     GO_TO_PARENT = 'go_to_parent',
     GO_TO_REPLICAS = 'go_to_replicas',
-    VIEW_ANALYTICS = 'view-analytics',
     MERGE_SPECIFIC_CONSENSUS_JOBS = 'merge_specific_consensus_jobs',
     IMPORT_JOB = 'import_job',
     BUG_TRACKER = 'bug_tracker',
@@ -174,12 +173,8 @@ export default function JobActionsItems(
         disabled: isDisabled(MenuKeys.EDIT_STAGE),
     }, 100]);
 
-    menuItems.push([{
-        key: MenuKeys.VIEW_ANALYTICS,
-        label: withCount('查看分析', MenuKeys.VIEW_ANALYTICS, `/tasks/${taskId}/jobs/${jobId}/analytics`),
-        disabled: isDisabled(MenuKeys.VIEW_ANALYTICS),
-    }, 110]);
-
+    // 「查看分析」已移除：CVAT 的 analytics 是付费功能且本仓库没有
+    // /api/analytics 与 /analytics 前端路由，保留入口等于死链（见任务页同名字段注释）。
     if (onDeleteJob) {
         menuItems.push([{ type: 'divider' }, 119]);
         menuItems.push([{

@@ -21,6 +21,9 @@ import RegisterPageContainer from 'containers/register-page/register-page';
 
 import Header from 'components/header/header';
 import GlobalErrorBoundary from 'components/global-error-boundary/global-error-boundary';
+import EmailConfirmationPage from './email-confirmation-pages/email-confirmed';
+import EmailVerificationSentPage from './email-confirmation-pages/email-verification-sent';
+import IncorrectEmailConfirmationPage from './email-confirmation-pages/incorrect-email-confirmation';
 
 import ShortcutsDialog from 'components/shortcuts-dialog/shortcuts-dialog';
 import ExportDatasetModal from 'components/export-dataset/export-dataset-modal';
@@ -551,7 +554,14 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
                             {isRegistrationEnabled && (
                                 <Route exact path='/auth/register' component={RegisterPageContainer} />
                             )}
+                            {/* 邮箱验证结果页：对应上游 /auth/email-verification-sent、
+                                /auth/incorrect-email-confirmation、/auth/email-confirmation。
+                                注册后 login-page 会 push 到第一页；后两页是后端
+                                /api/auth/email/confirm 重定向的落点。 */}
+                            <Route exact path='/auth/email-verification-sent' component={EmailVerificationSentPage} />
+                            <Route exact path='/auth/incorrect-email-confirmation' component={IncorrectEmailConfirmationPage} />
                             <Route exact path='/auth/login' component={LoginPageContainer} />
+                            <Route exact path='/auth/email-confirmation' component={EmailConfirmationPage} />
                             { routesToRender }
                             <Redirect
                                 to={location.pathname.length > 1 ? `/auth/login?next=${location.pathname}` : '/auth/login'}

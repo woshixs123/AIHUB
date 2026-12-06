@@ -1,0 +1,12 @@
+// Copyright (C) 2021-2022 Intel Corporation
+//
+// SPDX-License-Identifier: MIT
+
+// 移植自 cvat-ui/src/components/email-confirmation-pages/styles.scss（原样复制）
+
+#email-confirmation-page-container,
+#email-verification-sent-page-container,
+#incorrect-email-confirmation-page-container {
+    height: 100%;
+    text-align: center;
+}
