@@ -50,3 +50,25 @@ services:
       # Linux 上 host.docker.internal 不是默认存在的，必须显式加网关映射；
       # Docker Desktop（Windows/macOS）自带，加了也不冲突。
       - "host.docker.internal:host-gateway"
+
+# ================================================================
+# 已知未做 —— 与上游 CVAT 逐项对照后的差距，按优先级排列
+# （本次提交只做到「前置 nginx 能用」，下面这些都没做）
+#
+# 1. 后端没有 Dockerfile。上游 backend 与 nginx 在同一网络里用 unix socket 通信
+#    （cvat/nginx.conf:111 的 unix:/tmp/cvat/uvicorn.sock）；本项目 uvicorn 原生跑在
+#    宿主机 8091，nginx 靠 host.docker.internal 回指。要做到与上游一致，需补
+#    backend/Dockerfile，并把 aihub.conf 的 upstream 改成 socket。
+# 2. 没有前端镜像。上游 Dockerfile.ui 是多阶段构建（yarn build → COPY dist 进 nginx 镜像）；
+#    本项目 dist 在宿主机构建后只读挂载，发版时必须先手工 `npx vite build`，
+#    否则容器里永远是上一次的产物。
+# 3. 没有完整的生产编排：postgres / redis / 后端 / 训练服务都不在本文件里
+#    （postgres 用本机实例，redis 见 docker-compose.dev.yml）。上游是一份
+#    docker-compose.yml 全量编排 + traefik。
+# 4. 没有 HTTPS / 证书。上游对外由 traefik 终结 TLS；本项目只有 http:8080，仅适合内网。
+# 5. 没有 CI 与一键部署脚本（上游有 .github/workflows 与各组件的构建流水线）。
+# 6. 没有健康检查与自愈：上游容器普遍带 healthcheck，本文件没写 healthcheck，
+#    也没有 restart 之外的守护策略。nginx 挂了只能靠 restart: always 兜底。
+# 7. /admin 在 nginx 层不做额外保护：页面本身可以直接打开，数据靠 /api/admin/* 的
+#    超级管理员校验拦。若要连页面都挡住，需要加 auth_request 或内网 ACL。
+# ================================================================
