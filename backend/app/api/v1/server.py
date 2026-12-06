@@ -34,14 +34,6 @@ from app.services.yolo import FORMAT_EXT, FORMAT_NAME
 
 router = APIRouter(tags=["cvat-compat"])
 
-# 前端 header 直接把它塞进 <img src>，用 data URI 免去静态文件依赖
-_LOGO_SVG = (
-    "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E"
-    "%3Crect width='32' height='32' rx='7' fill='%231E63D8'/%3E"
-    "%3Cpath d='M9 25L16 7L23 25H19.6L16 14.4L12.4 25H9Z' fill='%23fff'/%3E%3C/svg%3E"
-)
-LOGO_URL = f"data:image/svg+xml,{_LOGO_SVG}"
-
 VERSION = "2.64.0"
 
 
@@ -68,7 +60,10 @@ async def health() -> dict[str, str]:
 
 
 @router.get("/server/about", response_model=AboutOut)
-async def about() -> AboutOut:
+async def about(request: Request) -> AboutOut:
+    # 对应 CVAT ServerViewSet: request.build_absolute_uri(storages["staticfiles"].url(LOGO_FILENAME))
+    # 即 http://<host>/static/logo.svg，前端 <img src> 直接加载（见 main.py 的 /static 挂载）。
+    logo_url = f"{str(request.base_url).rstrip('/')}/static/{settings.logo_filename}"
     return AboutOut(
         name="AIHUB",
         description=(
@@ -76,7 +71,7 @@ async def about() -> AboutOut:
             "（MIT License），新增数据集导出、模型训练与自动标注闭环。"
         ),
         version=VERSION,
-        logo_url=LOGO_URL,
+        logo_url=logo_url,
         subtitle="图片标注 · YOLO 训练 · 自动标注",
     )
 

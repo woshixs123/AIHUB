@@ -48,9 +48,16 @@ export default defineConfig({
     // 编码+解码都在后端（backend/app/services/sam.py），前端不加载 onnxruntime、不用 WASM 线程，
     // 加了反而要在 credentialless 下额外处理跨域资源，是净负担。请勿照抄上游配置"补全"。
     proxy: {
+      // changeOrigin 关掉：CVAT 的 logo_url 是 build_absolute_uri(staticfiles.url(...))，
+      // 即"和页面同源"的绝对地址。dev 下若改写 Host，logo_url 会变成 localhost:8091，
+      // 局域网用 IP 访问时 <img> 指向错误的机器；保持原始 Host + 代理 /static 才能同源。
       '/api': {
         target: 'http://localhost:8091',
-        changeOrigin: true,
+        changeOrigin: false,
+      },
+      '/static': {
+        target: 'http://localhost:8091',
+        changeOrigin: false,
       },
       '/ws': {
         target: 'ws://localhost:8091',

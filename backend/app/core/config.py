@@ -48,6 +48,13 @@ class Settings(BaseSettings):
     models_root: str = str(Path.cwd() / "data" / "models")  # 导入的 ONNX / 预置权重
     covers_root: str = str(Path.cwd() / "data" / "covers")  # 模型卡片封面图
 
+    # ---- 静态资源（对齐 CVAT 的 STATIC_ROOT = BASE_DIR / "static"）----
+    # 目前只放 logo（LOGO_FILENAME）。由 main.py 挂到 /static，
+    # /server/about 返回绝对 URL 供前端 <img src> 直接引用
+    # （对应 CVAT: request.build_absolute_uri(storages["staticfiles"].url(LOGO_FILENAME))）。
+    static_root: str = str(Path(__file__).resolve().parent.parent / "static")
+    logo_filename: str = "logo.svg"  # CVAT: cvat/settings/base.py LOGO_FILENAME = "logo.svg"
+
     # ---- 认证 ----
     jwt_secret: str = "change-me-in-production"
     jwt_algorithm: str = "HS256"

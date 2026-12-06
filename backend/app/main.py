@@ -6,6 +6,7 @@ import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from app.api.v1.router import api_router
 from app.core.config import settings
@@ -39,6 +40,10 @@ app = FastAPI(
 )
 
 app.include_router(api_router, prefix=settings.api_prefix)
+
+# 静态资源：对应 CVAT 的 STATIC_URL = "/static/" + STATIC_ROOT（django.contrib.staticfiles 提供）。
+# 前端通过 /server/about 的 logo_url 绝对地址直接引用，故不加认证。
+app.mount("/static", StaticFiles(directory=settings.static_root), name="static")
 
 
 @app.get(f"{settings.api_prefix}/health", tags=["health"])

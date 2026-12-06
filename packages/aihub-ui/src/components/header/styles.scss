@@ -25,8 +25,7 @@
 }
 
 .cvat-logo-icon {
-    // 原来是 max-content，但 img 只有 max-width:100%，容器宽度会塌成 0（Webpack 下 logo 是固定尺寸图，不会出现）
-    width: $grid-unit-size * 16;
+    width: max-content;
     height: $grid-unit-size * 4;
     max-width: $grid-unit-size * 16;
     overflow: hidden;

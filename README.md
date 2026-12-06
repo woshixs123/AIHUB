@@ -327,6 +327,12 @@ SHARE_ROOT=\\192.168.1.10\datasets      # 或 /mnt/nas/datasets
 
 ACL：superuser 全可见；普通用户仅见 owner/assignee 相关资源（已实测）。
 
+标题栏 logo 对齐 CVAT 的做法：`STATIC_ROOT`（`backend/app/static/logo.svg`）挂在 `/static`，
+`/server/about` 返回 `http://<host>/static/logo.svg` 绝对地址（对应上游
+`build_absolute_uri(storages["staticfiles"].url(LOGO_FILENAME))`），前端 `cvat-logo.tsx` 直接塞进
+`<img src>`。更换品牌只需替换这个 svg，不用改代码。注意 dev 的 Vite 代理要保持 `changeOrigin: false`
+并代理 `/static`，否则局域网用 IP 访问时 logo 会指向 `localhost:8091`。
+
 请求的保留期严格按 CVAT 的 RQ job TTL（`app/core/request_ttl.py` 逐条移植）：
 
 | 请求类型 | 成功后保留 | 失败后保留 | CVAT 出处 |
