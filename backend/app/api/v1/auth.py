@@ -4,7 +4,9 @@
     login            → LoginViewEx（dj-rest-auth）
     register         → RegisterViewEx（受 IAM_TYPE / ACCOUNT_EMAIL_VERIFICATION 影响）
     password/change  → PasswordChangeView（dj-rest-auth，序列化器 PasswordChangeSerializerEx）
-    password/reset   → PasswordResetView（尚未实现）
+    password/reset   → PasswordResetView（同上，PasswordResetSerializerEx）
+    password/reset/confirm → PasswordResetConfirmView（同上，PasswordResetConfirmSerializerEx）
+    rules            → RulesView（返回 OPA bundle，本项目用空 tar 占位）
     account-confirm  → allauth 的邮箱确认（本项目做成 GET 即确认，同 ACCOUNT_CONFIRM_EMAIL_ON_GET）
 
 差异点：CVAT 的注册开关与邮箱验证策略是 Django settings 常量，AIHUB 改由管理后台配置
@@ -13,10 +15,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import select
 
 from app.api.deps import COOKIE_NAME, CurrentUser, DbSession
@@ -26,6 +29,7 @@ from app.core.security import (
     create_access_token,
     create_scoped_token,
     decode_scoped_token,
+    decode_token,
     hash_password,
     verify_password,
 )
@@ -33,8 +37,10 @@ from app.models import User
 from app.schemas.auth import (
     ChangePasswordRequest,
     LoginRequest,
+    PasswordResetRequest,
     RegisterRequest,
     ResendVerificationRequest,
+    ResetPasswordConfirmRequest,
     Token,
 )
 from app.schemas.user import UserOut
@@ -74,6 +80,39 @@ def _verification_link(request: Request, user: User) -> str:
     token = create_scoped_token(user.id, "email_verify", EMAIL_TOKEN_MINUTES)
     base = str(request.base_url).rstrip("/")
     return f"{base}{settings.api_prefix}/auth/email/confirm?token={token}"
+
+
+# 密码重置链接有效期：与 mailer.send_password_reset 的 expire_hours 默认值（2 小时）一致，
+# 邮件模板里的「{{expire_hours}} 小时内有效」用的也是这个值。
+# （上游 PASSWORD_RESET_TIMEOUT 是 Django 默认的 3 天 259200 秒，局域网场景收紧。）
+PASSWORD_RESET_MINUTES = 60 * 2
+
+
+def _password_fingerprint(user: User) -> str:
+    """密码哈希的短指纹，让重置链接「用过即废」。
+
+    上游 ``default_token_generator`` 把 password 与 last_login 一起算进 token，
+    所以改完密码旧链接立刻失效。这里把指纹塞进 scoped JWT 的自定义声明：
+    改密 → 哈希变 → 指纹对不上 → 旧链接作废。
+    """
+    return hashlib.sha256(user.password_hash.encode("utf-8")).hexdigest()[:16]
+
+
+def _password_reset_link(request: Request, user: User) -> str:
+    """拼重置链接，形态对齐上游：``{前端页}?uid=..&token=..``。
+
+    allauth 的邮件模板拼的是 ``{domain}/reset/{uid}/{token}``，而前端
+    ``reset-password-confirm-form.tsx:24-28`` 是从 URL 的 query 里取 ``uid``、``token``
+    再随表单回传，所以这里直接把两者放 query，省掉一次前端跳转。
+    """
+    token = create_scoped_token(
+        user.id,
+        "password_reset",
+        PASSWORD_RESET_MINUTES,
+        extra={"pfp": _password_fingerprint(user)},
+    )
+    base = str(request.base_url).rstrip("/")
+    return f"{base}/auth/password/reset/confirm?uid={user.id}&token={token}"
 
 
 @router.post(
@@ -199,6 +238,115 @@ async def change_password(
     user.password_hash = hash_password(payload.new_password1)
     await db.commit()
     return {"detail": "新密码已保存"}
+
+
+@router.post("/password/reset")
+async def request_password_reset(
+    payload: PasswordResetRequest, request: Request, db: DbSession
+) -> dict[str, str]:
+    """申请重置密码（对应 CVAT ``iam/urls.py:57`` 的 ``password/reset`` →
+    dj-rest-auth ``PasswordResetView``，序列化器 ``PasswordResetSerializerEx``）。
+
+    上游行为照搬，三条都不能改：
+      1. **不论邮箱是否存在都返回 200 与同一句话**，否则就成了账号枚举接口；
+      2. 只有「邮箱存在 + 账号未禁用」才真发信；
+      3. detail 原文 ``Password reset e-mail has been sent.``（前端不看 body，纯兼容）。
+
+    唯一的适配是错误码：SMTP 压根没配时返回 400 说清楚。配置是全局的，
+    和「这个邮箱存不存在」无关，所以不构成信息泄露；真发信失败则只记日志、仍回 200，
+    否则「发信失败」这个信号本身就暴露了邮箱已注册。
+    """
+    user = await db.scalar(select(User).where(User.email == payload.email))
+    if user is not None and user.is_active and user.email:
+        try:
+            await mailer.send_password_reset(
+                db,
+                user.email,
+                user.username,
+                _password_reset_link(request, user),
+                expire_hours=PASSWORD_RESET_MINUTES // 60,
+            )
+        except mailer.MailNotConfigured as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        except mailer.MailSendError as exc:
+            logger.warning("密码重置邮件发送失败（%s）：%s", user.email, exc)
+    return {"detail": "Password reset e-mail has been sent."}
+
+
+@router.post("/password/reset/confirm", response_model=None)
+async def confirm_password_reset(
+    payload: ResetPasswordConfirmRequest, db: DbSession
+) -> dict[str, str] | JSONResponse:
+    """用邮件里的链接设置新密码（对应 ``password/reset/confirm`` →
+    dj-rest-auth ``PasswordResetConfirmView``，序列化器 ``PasswordResetConfirmSerializerEx``）。
+
+    校验顺序与上游一致，错误体也用上游的「字段名 → 消息数组」形状
+    （``{"token": [...]}`` / ``{"new_password2": [...]}``），因为前端
+    ``cvat-core`` 的 ``generateError`` 对非 detail 对象会拼成 ``**字段**: 消息``：
+      1. token 是否有效（scope、过期、指纹都得对上，见 ``_password_fingerprint``）
+      2. uid 与 token 里的用户是否同一人
+      3. 两次新密码是否一致
+      4. 密码强度（本项目策略，同改密端点）
+    """
+    try:
+        claims = decode_token(payload.token)
+        if claims.get("scope") != "password_reset":
+            raise ValueError("令牌用途不匹配")
+        user_id = int(claims["sub"])
+        fingerprint = str(claims.get("pfp") or "")
+    except Exception:  # noqa: BLE001 过期 / 篡改 / 用途不符一律按无效链接处理
+        return JSONResponse(
+            {"token": ["链接无效或已过期，请重新申请"]},
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    user = await db.get(User, user_id)
+    if user is None or not user.is_active or str(user.id) != str(payload.uid):
+        return JSONResponse(
+            {"uid": ["链接无效或已过期，请重新申请"]},
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+    if fingerprint != _password_fingerprint(user):
+        # 密码已经被改过（或用过这条链接），上游的 token 在这种情况下同样失效
+        return JSONResponse(
+            {"token": ["链接已失效，请重新申请"]},
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if payload.new_password1 != payload.new_password2:
+        return JSONResponse(
+            {"new_password2": ["两次输入的新密码不一致"]},
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    cfg = await system_settings.load(db)
+    try:
+        validate_password(payload.new_password1, cfg["password_min_length"])
+    except ValueError as exc:
+        return JSONResponse(
+            {"new_password1": [str(exc)]},
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    user.password_hash = hash_password(payload.new_password1)
+    await db.commit()
+    return {"detail": "Password has been reset with the new password."}
+
+
+@router.get("/rules")
+async def auth_rules() -> Response:
+    """对应 CVAT ``iam/views.py:108-115`` 的 ``RulesView``。
+
+    上游把 OPA bundle 以 ``application/x-tar`` 吐给客户端，供前端在本地做权限判断
+    （``@_etag(lambda request: get_opa_bundle()[1])`` 还带了 ETag）。
+
+    本项目没有 OPA：权限判断全部写在后端各端点的依赖里（见 ``app/api/deps.py`` 的角色校验）。
+    前端也不消费这个端点——在 aihub-core / aihub-ui 里 grep ``auth/rules`` 是零引用。
+    为了让「路径存在」这条契约成立（外部脚本、老客户端探活都会打它），
+    返回一个**合法的空 tar**（1024 个零字节 = 两个结束块，任何 tar 阅读器解析为空归档），
+    而不是 404 或错误结构。
+    """
+    return Response(content=b"\x00" * 1024, media_type="application/x-tar")
 
 
 @router.get("/me", response_model=UserOut)

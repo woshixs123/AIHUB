@@ -24,6 +24,9 @@ import GlobalErrorBoundary from 'components/global-error-boundary/global-error-b
 import EmailConfirmationPage from './email-confirmation-pages/email-confirmed';
 import EmailVerificationSentPage from './email-confirmation-pages/email-verification-sent';
 import IncorrectEmailConfirmationPage from './email-confirmation-pages/incorrect-email-confirmation';
+// 密码重置两页：对应上游 cvat-app.tsx:654 与 :659 的两条路由
+import ResetPasswordPageComponent from './reset-password-page/reset-password-page';
+import ResetPasswordConfirmPageComponent from './reset-password-confirm-page/reset-password-confirm-page';
 
 import ShortcutsDialog from 'components/shortcuts-dialog/shortcuts-dialog';
 import ExportDatasetModal from 'components/export-dataset/export-dataset-modal';
@@ -561,6 +564,11 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
                             <Route exact path='/auth/email-verification-sent' component={EmailVerificationSentPage} />
                             <Route exact path='/auth/incorrect-email-confirmation' component={IncorrectEmailConfirmationPage} />
                             <Route exact path='/auth/login' component={LoginPageContainer} />
+                            {/* 密码重置：/auth/password/reset 填邮箱申请，
+                                /auth/password/reset/confirm?uid=&token= 是邮件里的落点
+                                （前端从 query 取 uid/token，见 reset-password-confirm-form.tsx）。 */}
+                            <Route exact path='/auth/password/reset' component={ResetPasswordPageComponent} />
+                            <Route exact path='/auth/password/reset/confirm' component={ResetPasswordConfirmPageComponent} />
                             <Route exact path='/auth/email-confirmation' component={EmailConfirmationPage} />
                             { routesToRender }
                             <Redirect

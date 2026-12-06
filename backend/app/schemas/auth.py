@@ -40,3 +40,22 @@ class ResendVerificationRequest(BaseModel):
 
     username: str = Field(min_length=1, max_length=64)
     password: str = Field(max_length=128)
+
+
+class PasswordResetRequest(BaseModel):
+    """申请重置密码。字段名照 dj-rest-auth 的 ``PasswordResetSerializer``（只有 email）。"""
+
+    email: str = Field(min_length=1, max_length=254)
+
+
+class ResetPasswordConfirmRequest(BaseModel):
+    """用邮件链接设置新密码。
+
+    字段名与上游 ``PasswordResetConfirmSerializerEx`` 完全一致：前端
+    ``cvat.server.resetPassword`` 发的就是 new_password1 / new_password2 / uid / token。
+    """
+
+    new_password1: str = Field(max_length=128)
+    new_password2: str = Field(max_length=128)
+    uid: str
+    token: str
