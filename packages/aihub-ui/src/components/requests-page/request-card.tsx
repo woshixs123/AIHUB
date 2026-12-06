@@ -48,6 +48,35 @@ function constructLink(request: Request): string | null {
     return null;
 }
 
+// 后端 operation.type 直接是 requests.action（autoannotate/create/import/export/train），
+// operation.format 是 subresource（dataset/annotations/backup/weights）。
+// CVAT 原版把 type 按 ':' 拆开首字母大写显示，这里换成中文名词。
+const ACTION_LABELS: Record<string, string> = {
+    autoannotate: '自动标注',
+    create: '创建',
+    import: '导入',
+    export: '导出',
+    train: '训练',
+};
+
+const SUBRESOURCE_LABELS: Record<string, string> = {
+    dataset: '数据集',
+    annotations: '标注',
+    backup: '备份',
+    weights: '权重',
+};
+
+function describeAction(type: string): string {
+    return ACTION_LABELS[type] || type;
+}
+
+function describeSubresource(format?: string): string {
+    if (!format) {
+        return '';
+    }
+    return SUBRESOURCE_LABELS[format] || format;
+}
+
 function constructName(operation: Request['operation']): string | null {
     const {
         target, jobID, taskID, projectID,
@@ -71,6 +100,9 @@ function constructTimestamps(request: Request): JSX.Element {
     const created = dayjs(request.createdDate).format('YY年M月D日 H:mm');
     const expired = dayjs(request.expiryDate).format('YY年M月D日 H:mm');
     const { operation: { type }, url } = request;
+    const ownerName = request.owner?.username || '';
+    const startedBy = `${ownerName ? `由 ${ownerName} ` : ''}于 ${started} 发起`;
+    const createdBy = `${ownerName ? `由 ${ownerName} ` : ''}于 ${created} 提交`;
 
     switch (request.status) {
         case RQStatus.FINISHED: {
@@ -79,10 +111,10 @@ function constructTimestamps(request: Request): JSX.Element {
                 return (
                     <>
                         <Row>
-                            <Text type='secondary'>{`Started by ${request.owner.username} on ${started}`}</Text>
+                            <Text type='secondary'>{startedBy}</Text>
                         </Row>
                         <Row>
-                            <Text type='secondary'>{`Expires on ${expired}`}</Text>
+                            <Text type='secondary'>{`有效期至 ${expired}`}</Text>
                         </Row>
                     </>
                 );
@@ -90,10 +122,10 @@ function constructTimestamps(request: Request): JSX.Element {
             return (
                 <>
                     <Row>
-                        <Text type='secondary'>{`Started by ${request.owner.username} on ${started}`}</Text>
+                        <Text type='secondary'>{startedBy}</Text>
                     </Row>
                     <Row>
-                        <Text type='secondary'>{`Finished on ${finished}`}</Text>
+                        <Text type='secondary'>{`于 ${finished} 完成`}</Text>
                     </Row>
                 </>
             );
@@ -101,11 +133,11 @@ function constructTimestamps(request: Request): JSX.Element {
         case RQStatus.FAILED: {
             return (request.startedDate ? (
                 <Row>
-                    <Text type='secondary'>{`Started by ${request.owner.username} on ${started}`}</Text>
+                    <Text type='secondary'>{startedBy}</Text>
                 </Row>
             ) : (
                 <Row>
-                    <Text type='secondary'>{`Enqueued by ${request.owner.username} on ${created}`}</Text>
+                    <Text type='secondary'>{createdBy}</Text>
                 </Row>
             ));
         }
@@ -113,10 +145,10 @@ function constructTimestamps(request: Request): JSX.Element {
             return (
                 <>
                     <Row>
-                        <Text type='secondary'>{`Enqueued by ${request.owner.username} on ${created}`}</Text>
+                        <Text type='secondary'>{createdBy}</Text>
                     </Row>
                     <Row>
-                        <Text type='secondary'>{`Started on ${started}`}</Text>
+                        <Text type='secondary'>{`于 ${started} 开始`}</Text>
                     </Row>
                 </>
             );
@@ -124,7 +156,7 @@ function constructTimestamps(request: Request): JSX.Element {
         default: {
             return (
                 <Row>
-                    <Text type='secondary'>{`Enqueued by ${request.owner.username} on ${created}`}</Text>
+                    <Text type='secondary'>{createdBy}</Text>
                 </Row>
             );
         }
@@ -175,7 +207,7 @@ function RequestCard(props: Readonly<Props>): JSX.Element {
                     <Row style={{ paddingBottom: [RQStatus.FAILED].includes(request.status) ? '10px' : '0' }}>
                         <Col className='cvat-requests-type' {...dimensions}>
                             <Text>
-                                {type.split(':').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ')}
+                                {describeAction(type)}
                                 {' '}
                             </Text>
                         </Col>
@@ -220,7 +252,7 @@ function RequestCard(props: Readonly<Props>): JSX.Element {
                             {operation?.format && (
                                 <Row>
                                     <Col className='cvat-format-name'>
-                                        <Text type='secondary'>{operation.format}</Text>
+                                        <Text type='secondary'>{describeSubresource(operation.format)}</Text>
                                     </Col>
                                 </Row>
                             )}

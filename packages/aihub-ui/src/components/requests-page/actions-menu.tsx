@@ -76,7 +76,7 @@ function RequestActionsComponent(props: Readonly<Props>): JSX.Element | null {
             async (request) => {
                 await dispatch(cancelRequestAsync(request));
             },
-            (request, idx, total) => `Canceling request #${request.id} (${idx + 1}/${total})`,
+            (request, idx, total) => `正在取消请求 #${request.id}（${idx + 1}/${total}）`,
         ));
     }, [requestsToAct]);
 

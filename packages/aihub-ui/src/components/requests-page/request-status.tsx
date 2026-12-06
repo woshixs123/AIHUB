@@ -66,7 +66,7 @@ function StatusMessage(props: Props): JSX.Element {
         >
             {((): JSX.Element => {
                 if (cancelled) {
-                    return statusMessage(message, 'Cancelled');
+                    return statusMessage(message, '已取消');
                 }
 
                 if (status === RQStatus.FINISHED) {
