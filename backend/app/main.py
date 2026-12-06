@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
@@ -44,6 +45,12 @@ app.include_router(api_router, prefix=settings.api_prefix)
 # 静态资源：对应 CVAT 的 STATIC_URL = "/static/" + STATIC_ROOT（django.contrib.staticfiles 提供）。
 # 前端通过 /server/about 的 logo_url 绝对地址直接引用，故不加认证。
 app.mount("/static", StaticFiles(directory=settings.static_root), name="static")
+
+# 品牌覆盖目录（管理后台上传的 logo / favicon）。目录必须先存在，
+# 否则 StaticFiles 会在启动时报 check_dir。见 api/v1/server.py 的品牌资源段。
+_branding_root = Path(settings.branding_root)
+_branding_root.mkdir(parents=True, exist_ok=True)
+app.mount("/branding", StaticFiles(directory=_branding_root), name="branding")
 
 
 @app.get(f"{settings.api_prefix}/health", tags=["health"])

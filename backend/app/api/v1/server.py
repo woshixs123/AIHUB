@@ -16,14 +16,15 @@ cvat/apps/organizations/urls.py、cvat/apps/lambda_manager/urls.py。
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from hashlib import sha1
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 
-from app.api.deps import CurrentUser, DbSession
+from app.api.deps import CurrentUser, DbSession, SuperUser
 from app.core import request_ttl
 from app.core.config import settings
 from app.models import Request as LongTask
@@ -63,17 +64,156 @@ async def health() -> dict[str, str]:
 async def about(request: Request) -> AboutOut:
     # 对应 CVAT ServerViewSet: request.build_absolute_uri(storages["staticfiles"].url(LOGO_FILENAME))
     # 即 http://<host>/static/logo.svg，前端 <img src> 直接加载（见 main.py 的 /static 挂载）。
-    logo_url = f"{str(request.base_url).rstrip('/')}/static/{settings.logo_filename}"
+    # 有管理后台上传的覆盖文件时改用 /branding/...，见本文件「品牌资源」段。
     return AboutOut(
-        name="AIHUB",
+        # CVAT 这里也是硬编码全称 "Computer Vision Annotation Tool"（views.py::about），
+        # 与其保持一致：contract 里给全称，短名只出现在图片字标上。
+        name="Artificial Intelligence Hub",
         description=(
             "AIHUB 是面向 YOLO 的图片标注与训练一体化平台，标注工作台移植自 CVAT"
             "（MIT License），新增数据集导出、模型训练与自动标注闭环。"
         ),
         version=VERSION,
-        logo_url=logo_url,
+        logo_url=_branding_url(request, "logo"),
         subtitle="图片标注 · YOLO 训练 · 自动标注",
     )
+
+
+# ---------------------------------------------------------------------------
+# 品牌资源（logo / favicon）
+#
+# CVAT 的现状：logo 是 STATIC_ROOT 下的固定文件（LOGO_FILENAME），about 返回它的绝对地址；
+# 站点图标是前端构建产物里的 favicon.ico，没有运行时替换的概念。
+#
+# AIHUB 需要「管理后台可替换」的入口（后台页面尚未实现，先把接口留出来），
+# 在不改动 about 契约的前提下做两点兼容适配：
+#   1. 覆盖文件写 data/branding/，打包默认值仍在 app/static/，解析顺序「覆盖 → 默认」，
+#      删除覆盖即恢复出厂；
+#   2. 静态 URL 追加 ?v=<内容 sha1 前 8 位>，等价 CVAT 生产环境
+#      ManifestStaticFilesStorage 给静态文件名加内容哈希的做法 —— 换图后 URL 变，
+#      浏览器不会继续用旧缓存。
+# ---------------------------------------------------------------------------
+
+BRANDING_SUFFIXES: dict[str, tuple[str, ...]] = {
+    "logo": (".svg", ".png"),
+    "favicon": (".svg", ".png", ".ico"),
+}
+_BRANDING_MEDIA = {
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".ico": "image/x-icon",
+}
+MAX_BRANDING_BYTES = 2 * 1024 * 1024
+
+
+def _branding_override(kind: str) -> Path | None:
+    """管理后台上传的覆盖文件（同一种资源只留一个后缀）。"""
+    root = Path(settings.branding_root)
+    for suffix in BRANDING_SUFFIXES[kind]:
+        path = root / f"{kind}{suffix}"
+        if path.is_file():
+            return path
+    return None
+
+
+def _resolved_branding(kind: str) -> tuple[Path, str]:
+    """返回 (文件路径, 挂载点)。覆盖优先，否则回落 app/static 里的打包默认值。"""
+    override = _branding_override(kind)
+    if override is not None:
+        return override, "branding"
+    filename = settings.logo_filename if kind == "logo" else settings.favicon_filename
+    return Path(settings.static_root) / filename, "static"
+
+
+def _branding_url(request: Request, kind: str) -> str:
+    """绝对地址 + 内容哈希，对应 build_absolute_uri(staticfiles.url(...)) 的语义。"""
+    path, mount = _resolved_branding(kind)
+    digest = sha1(path.read_bytes()).hexdigest()[:8] if path.is_file() else "missing"
+    base = str(request.base_url).rstrip("/")
+    return f"{base}/{mount}/{path.name}?v={digest}"
+
+
+async def _store_branding(kind: str, file: UploadFile) -> None:
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in BRANDING_SUFFIXES[kind]:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"{kind} 只支持 {', '.join(BRANDING_SUFFIXES[kind])}，收到的是 {suffix or '无后缀'}",
+        )
+    data = await file.read()
+    if not data:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{kind} 文件是空的")
+    if len(data) > MAX_BRANDING_BYTES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{kind} 超过 2MB，先压一下")
+    if suffix == ".svg" and b"<svg" not in data.lower():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "不是有效的 SVG 文件")
+
+    root = Path(settings.branding_root)
+    root.mkdir(parents=True, exist_ok=True)
+    name = f"{kind}{suffix}"
+    (root / name).write_bytes(data)
+    # 换格式时清掉旧文件，避免 logo.svg 与 logo.png 同时存在、命中顺序不确定
+    for old in root.glob(f"{kind}.*"):
+        if old.name != name:
+            old.unlink(missing_ok=True)
+
+
+def _clear_branding(kind: str) -> None:
+    root = Path(settings.branding_root)
+    for old in root.glob(f"{kind}.*"):
+        old.unlink(missing_ok=True)
+
+
+@router.get("/server/favicon", include_in_schema=False)
+async def favicon() -> FileResponse:
+    """站点图标（浏览器标签页）。
+
+    CVAT 由前端构建产物的 favicon.ico 提供，换图要重新构建；这里改成后端解析，
+    管理后台上传后立即生效。index.html 里写的是固定路径，所以加 no-store，
+    避免浏览器把旧图标缓存几天。
+    """
+    path, _ = _resolved_branding("favicon")
+    if not path.is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "站点图标不存在")
+    return FileResponse(
+        path,
+        media_type=_BRANDING_MEDIA.get(path.suffix.lower(), "application/octet-stream"),
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.put("/server/logo")
+async def set_logo(
+    request: Request,
+    _: SuperUser,
+    file: Annotated[UploadFile, File()],
+) -> dict[str, str]:
+    """预留接口：管理后台替换站点 logo（仅 superuser）。返回替换后的绝对地址。"""
+    await _store_branding("logo", file)
+    return {"logo_url": _branding_url(request, "logo")}
+
+
+@router.delete("/server/logo", status_code=status.HTTP_204_NO_CONTENT)
+async def reset_logo(_: SuperUser) -> None:
+    """预留接口：删除覆盖，恢复 app/static 里的出厂 logo。"""
+    _clear_branding("logo")
+
+
+@router.put("/server/favicon")
+async def set_favicon(
+    request: Request,
+    _: SuperUser,
+    file: Annotated[UploadFile, File()],
+) -> dict[str, str]:
+    """预留接口：管理后台替换站点图标（仅 superuser）。"""
+    await _store_branding("favicon", file)
+    return {"favicon_url": _branding_url(request, "favicon")}
+
+
+@router.delete("/server/favicon", status_code=status.HTTP_204_NO_CONTENT)
+async def reset_favicon(_: SuperUser) -> None:
+    """预留接口：删除覆盖，恢复 app/static 里的出厂图标。"""
+    _clear_branding("favicon")
 
 
 @router.get("/server/annotation/formats")

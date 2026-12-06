@@ -332,7 +332,8 @@ async function handle(req: any, res: any, pathname: string, query: URLSearchPara
     }
     if (pathname === '/api/server/about') {
         json(res, 200, {
-            name: 'AIHUB',
+            // 与后端一致：contract 里的 name 是全称，短名只出现在字标里
+            name: 'Artificial Intelligence Hub',
             description: 'AIHUB 标注平台（演示模式）',
             version: '2.40.0',
             ui_version: '2.40.0',

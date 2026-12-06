@@ -49,11 +49,19 @@ class Settings(BaseSettings):
     covers_root: str = str(Path.cwd() / "data" / "covers")  # 模型卡片封面图
 
     # ---- 静态资源（对齐 CVAT 的 STATIC_ROOT = BASE_DIR / "static"）----
-    # 目前只放 logo（LOGO_FILENAME）。由 main.py 挂到 /static，
+    # 放 logo（LOGO_FILENAME）与站点图标（favicon）。由 main.py 挂到 /static，
     # /server/about 返回绝对 URL 供前端 <img src> 直接引用
     # （对应 CVAT: request.build_absolute_uri(storages["staticfiles"].url(LOGO_FILENAME))）。
     static_root: str = str(Path(__file__).resolve().parent.parent / "static")
     logo_filename: str = "logo.svg"  # CVAT: cvat/settings/base.py LOGO_FILENAME = "logo.svg"
+    # 站点图标（浏览器标签页）：CVAT 里是构建产物 cvat-ui/dist/favicon.ico，没有配置项；
+    # 这里落成静态文件，交给 /api/server/favicon 解析，便于管理后台替换。
+    favicon_filename: str = "favicon.svg"
+
+    # ---- 品牌覆盖（AIHUB 新增：管理后台替换 logo / favicon）----
+    # 上传文件写到这里（不进版本库），解析顺序「覆盖 → static 默认值」。
+    # 对应 CVAT 里 LOGO_FILENAME 指向的那个静态文件，只是换成了可运行时替换。
+    branding_root: str = str(Path.cwd() / "data" / "branding")
 
     # ---- 认证 ----
     jwt_secret: str = "change-me-in-production"

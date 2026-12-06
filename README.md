@@ -330,8 +330,25 @@ ACL：superuser 全可见；普通用户仅见 owner/assignee 相关资源（已
 标题栏 logo 对齐 CVAT 的做法：`STATIC_ROOT`（`backend/app/static/logo.svg`）挂在 `/static`，
 `/server/about` 返回 `http://<host>/static/logo.svg` 绝对地址（对应上游
 `build_absolute_uri(storages["staticfiles"].url(LOGO_FILENAME))`），前端 `cvat-logo.tsx` 直接塞进
-`<img src>`。更换品牌只需替换这个 svg，不用改代码。注意 dev 的 Vite 代理要保持 `changeOrigin: false`
-并代理 `/static`，否则局域网用 IP 访问时 logo 会指向 `localhost:8091`。
+`<img src>`。注意 dev 的 Vite 代理要保持 `changeOrigin: false` 并代理 `/static`，
+否则局域网用 IP 访问时 logo 会指向 `localhost:8091`。
+
+浏览器标签页：标题按 CVAT 的写法在 `index.html` 里写全称（上游是
+`<title>Computer Vision Annotation Tool</title>`，这里是 `Artificial Intelligence Hub`），
+站点图标走 `GET /api/server/favicon`（默认 `app/static/favicon.svg`）。
+
+**品牌资源可替换（管理后台尚未实现，接口已预留）**：
+
+| 接口 | 说明 |
+|---|---|
+| `PUT /api/server/logo` | multipart `file`，`.svg` / `.png`，≤2MB，仅 superuser；写入 `backend/data/branding/` |
+| `DELETE /api/server/logo` | 删除覆盖，恢复 `app/static/logo.svg` |
+| `PUT /api/server/favicon` | multipart `file`，`.svg` / `.png` / `.ico`，≤2MB，仅 superuser |
+| `DELETE /api/server/favicon` | 删除覆盖，恢复 `app/static/favicon.svg` |
+
+解析顺序「`data/branding/` 覆盖 → `app/static/` 默认」；`about.logo_url` 与 favicon 都会带
+`?v=<内容 sha1 前 8 位>`，等价 CVAT 生产环境 `ManifestStaticFilesStorage` 给静态文件名加哈希，
+换图后 URL 变化，浏览器不会继续用旧缓存。上传的 svg 会被同源直出，仅 superuser 可写。
 
 请求的保留期严格按 CVAT 的 RQ job TTL（`app/core/request_ttl.py` 逐条移植）：
 

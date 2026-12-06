@@ -3,12 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link
-      rel="icon"
-      type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='7'%20fill='%231E63D8'/%3E%3Cpath%20d='M9%2025L16%207L23%2025H19.6L16%2014.4L12.4%2025H9Z'%20fill='%23fff'/%3E%3C/svg%3E"
+    <!-- 站点图标由后端下发（/api/server/favicon），管理后台上传即可替换，无需重新构建。
+         对齐 CVAT：标签页标题写全称（cvat-ui/src/index.html 的 <title>Computer Vision Annotation Tool</title>）。 -->
+    <link rel="icon" href="/api/server/favicon" />
+    <meta
+      name="description"
+      content="Artificial Intelligence Hub 是面向 YOLO 的图片标注与训练一体化平台，支持数据集导出、模型训练与自动标注。"
     />
-    <title>AIHUB</title>
+    <title>Artificial Intelligence Hub</title>
   </head>
   <body>
     <div id="root"></div>
