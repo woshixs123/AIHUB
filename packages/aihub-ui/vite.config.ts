@@ -17,16 +17,23 @@ import { svgComponent } from './dev/svg-component';
  * （生产环境由后端把 /admin 指到构建产物 admin.html，见 deployment 说明。）
  */
 function adminEntry(): Plugin {
+    // dev 与 preview 共用：把 /admin 重写成 /admin.html（浏览器地址栏保持干净的 /admin）。
+    // 生产环境没有这层中间件，需要由部署在前的 nginx/后端把 /admin 指到 admin.html。
+    const rewrite = (req: { url?: string }, _res: unknown, next: () => void): void => {
+        const [pathname, query] = (req.url || '').split('?');
+        if (pathname === '/admin' || pathname === '/admin/') {
+            req.url = `/admin.html${query ? `?${query}` : ''}`;
+        }
+        next();
+    };
+
     return {
         name: 'aihub-admin-entry',
         configureServer(server) {
-            server.middlewares.use((req, _res, next) => {
-                const [pathname, query] = (req.url || '').split('?');
-                if (pathname === '/admin' || pathname === '/admin/') {
-                    req.url = `/admin.html${query ? `?${query}` : ''}`;
-                }
-                next();
-            });
+            server.middlewares.use(rewrite);
+        },
+        configurePreviewServer(server) {
+            server.middlewares.use(rewrite);
         },
     };
 }
@@ -44,6 +51,15 @@ export default defineConfig({
     tailwindcss(),
   ],
   build: {
+    // 必须 esnext：上游 CVAT 的 src/utils/opencv-wrapper/opencv-wrapper.ts 结尾是
+    //   const openCVWrapper = new OpenCVWrapper();
+    //   await core.actions.register(new TrackerMILAction(openCVWrapper));
+    // 顶层 await 是上游原样代码，按「移植不改逻辑」不动它。
+    // Vite 默认 target（es2020/chrome87/safari14）不支持 TLA，esbuild 转译阶段会直接报
+    // "Top-level await is not available in the configured target environment" 并中断构建。
+    // 提到 esnext 后只做打包不降级语法；代价是放弃对 Chrome<89 / Safari<15 的语法降级，
+    // 对局域网内网部署（现代 Chromium 内核）没有实际影响。
+    target: 'esnext',
     rollupOptions: {
       input: {
         main: path.resolve(__dirname, 'index.html'),
