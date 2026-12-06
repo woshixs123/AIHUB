@@ -18,35 +18,99 @@
 
 ```
 backend/        # FastAPI 后端（uv/Python）：app/{main,core,db,models,schemas,api,services,workers}
+                #   app/cli.py 是部署与运维命令，Dockerfile 在后端目录
 packages/       # 前端（npm workspaces）：aihub-ui / aihub-core / aihub-canvas / aihub-data
-deployment/     # docker-compose / Dockerfile / nginx / init / db/aihub-schema.sql
-scripts/        # db-create.mjs（建库）
+deployment/     # nginx 配置 / db schema / docker-compose.dev.yml（仅 Redis）
+docker-compose.yml        # 全栈部署：postgres + redis + backend + nginx（一条命令）
+docker-compose.nginx.yml  # 轻量：只起 nginx，后端原生跑宿主机
+scripts/        # deploy.ps1 / deploy.sh（一键）/ aihub.ps1（命令包装）/ db-create.mjs
+.env.example    # 配置真源模板（复制为 .env）
 ```
 
-## 快速开始
+## 部署
 
-前置：uv、Node >= 22.12、本地 PostgreSQL（实测 localhost:5432 = 18.4，postgres/575718，psql 在 `D:\PostgreSQL\bin\`）。
+配置只有一个真源：**仓库根的 `.env`**。后端（`backend/app/core/config.py`）、
+`aihub` 命令、`docker compose` 都读它；`backend/.env` 仍兼容但优先级更低。
 
-### 后端（FastAPI）
+### A. Docker 全栈（推荐，一条命令，跨平台）
+
+Windows / macOS / Linux 行为一致，不需要预装 PostgreSQL / Redis / Python。
 
 ```bash
-cd backend
-cp .env.example .env            # 按需改 DATABASE_URL / DATA_ROOT / JWT_SECRET
-uv sync                         # 安装依赖 + 生成 .venv
+cp .env.example .env         # Windows: Copy-Item .env.example .env
+#   改两处：DATABASE_URL 里的口令（原生模式才用）、POSTGRES_PASSWORD、JWT_SECRET
 
-# 建库（幂等；需要 Node）+ 应用迁移（Alembic）
-cd .. && node scripts/db-create.mjs
-cd backend && uv run alembic upgrade head
-
-# 创建超级管理员（默认 admin / admin123456，详见下方「管理员账号」）
-uv run python scripts/create_admin.py
-
-# 启动（http://127.0.0.1:8091/api，OpenAPI 文档 /api/docs）
-uv run uvicorn app.main:app --reload --port 8091
-
-# 冒烟测试（注册→登录→项目/任务/标签，测完自动清理）
-uv run python scripts/smoke_test.py
+cd packages/aihub-ui && npm run build && cd ../..   # 前端产物（nginx 直接挂 dist）
+docker compose up -d --build                        # 起全部服务
 ```
+
+访问 `http://<本机IP>:${AIHUB_PUBLIC_PORT}`（默认 8080）。
+
+首个管理员：容器首次启动时 `aihub init` 自动创建，凭据取自 `.env` 的
+`AIHUB_ADMIN_USERNAME` / `AIHUB_ADMIN_PASSWORD`。**密码留空则随机生成一次**，
+用 `docker logs aihub-backend` 查看并立即保存。
+
+```bash
+docker compose logs -f backend      # 看启动日志与生成的口令
+docker compose exec backend aihub reset-password admin   # 改口令
+docker compose down                 # 停（数据在 backend/data 与两个 named volume 里）
+```
+
+几个边界，先说清楚：
+
+- **前端产物仍要手工构建**（没有前端镜像）。改了前端必须重跑 `npm run build`，nginx 挂的是 dist 目录。
+- **默认镜像不含训练能力**。torch / ultralytics / opencv 合计 2–3 GB，默认不打进镜像；
+  要训练或自动标注就 `INSTALL_TRAIN=1 docker compose up -d --build`（或写进 `.env`）。
+  标注、导出、备份、导入这些在轻量镜像里全都可用。
+- **国内拉不到 PyPI 时**在 `.env` 里设 `BUILD_HTTP_PROXY`（镜像源已内置，代理是给容器出网用的）。
+- 全栈用的是**独立的 postgres 容器**，与宿主机那套 PostgreSQL 是两个库。
+  要把现有数据搬进去：`pg_dump` 宿主机库 → `docker compose exec -T db psql` 灌进容器库，
+  否则打开会是空系统。
+
+### B. 原生运行（Windows / Linux / macOS）
+
+前置：uv、Node >= 22.12、PostgreSQL（Redis 可选）。
+
+```powershell
+# Windows 一键
+.\scripts\deploy.ps1
+
+# Linux / macOS
+./scripts/deploy.sh
+```
+
+脚本做的事（顺序与上游 `backend_entrypoint.sh` 的 `init` / `run` 对应）：
+
+1. 没有 `.env` 就从模板生成并停下，让你先填口令；
+2. 前端没有 `dist` 就 `npm run build`；
+3. `uv sync` 装后端依赖；
+4. `uv run aihub init` —— 等数据库、建目录、`alembic upgrade head`、创建首个管理员；
+5. `uv run aihub run` —— 启动 uvicorn。
+
+### C. 命令一览（`uv run aihub <命令>`）
+
+| 命令 | 作用 | 对应上游 |
+|---|---|---|
+| `aihub init` | 等数据库 → 建目录 → 迁移 → 首个管理员（幂等） | `backend_entrypoint.sh init` |
+| `aihub run` | 启动服务，`--host/--port/--workers/--reload` 可覆盖 `.env` | `run server` |
+| `aihub createsuperuser` | 单独建管理员 | `manage.py createsuperuser` |
+| `aihub reset-password <用户名>` | 重置口令，getpass 隐藏输入 | 上游只能在 Django admin 里改 |
+| `aihub doctor` | 自检：配置来源、数据库、Redis、目录、端口、账号 | 无 |
+
+Windows 上不想记前缀就用包装：`.\scripts\aihub.ps1 doctor`。
+
+### D. 端口与地址
+
+| 项 | 变量 | 默认 | 说明 |
+|---|---|---|---|
+| 后端监听 | `AIHUB_HOST` / `AIHUB_PORT` | `127.0.0.1:8091` | 对外由 nginx 反代；容器里固定 `0.0.0.0` |
+| 对外端口 | `AIHUB_PUBLIC_PORT` | `8080` | 只影响宿主机映射，容器内 nginx 恒 8080 |
+| 访问地址 | — | 用局域网 IP | nginx 层禁掉 `127.0.0.1`/`localhost`/`[::1]`，照上游 traefik 的 Host 规则 |
+
+`127.0.0.1` 被禁是刻意的：邮件里的验证/重置链接用请求 Host 拼，若允许回环访问，
+管理员本机点一下就会发出「只有本机能打开」的链接（上游靠 traefik 的
+`Host(${CVAT_HOST})` 达到同样效果）。
+
 
 ### 前端
 
@@ -63,55 +127,63 @@ AIHUB_MOCK=1 npm run dev:ui      # 后端没起时的演示数据模式（内存
 ## 管理员账号（首个账号）与权限
 
 **AIHUB 不提供"注册即管理员"的入口**：`POST /api/auth/register` 注册出来的账号一律是普通用户
-`role=user`，无法自助提权；首个超级管理员只能在部署阶段用脚本创建。
+`role=user`，无法自助提权；首个超级管理员只能在部署阶段创建。
 
-### 创建管理员
+对应上游：CVAT 装完要求手动跑
+`docker exec -it cvat_server bash -ic 'python3 ~/manage.py createsuperuser'`
+（见 `installation.md:110,194`）。AIHUB 把这一步收进 `aihub init`，语义相同——
+**交互式、没有默认口令**。
+
+### 创建首个管理员
+
+`aihub init` 的最后一步就是它：
 
 ```bash
 cd backend
-uv run python scripts/create_admin.py                    # 默认 admin / admin123456
-uv run python scripts/create_admin.py alice 'S3cure!pwd'  # 自定义用户名与口令
+uv run aihub init
 ```
 
-- 参数：`[用户名] [密码]`，省略则用 `admin` / `admin123456`。
-- 脚本幂等：用户名已存在时打印「已存在，跳过」并退出，不会覆盖口令。
-- 写入 `role=superuser`、`is_active=true`。
-- **生产部署务必修改默认口令**。在容器环境里等价于
-  `docker compose exec api python scripts/create_admin.py admin '<强口令>'`。
+三种模式，按优先级生效：
+
+| 场景 | 做法 |
+|---|---|
+| 人在终端 | 直接跑，交互输入用户名（默认 `admin`）与密码，两次确认，getpass 不回显 |
+| 无人值守（Docker / CI） | 设 `AIHUB_ADMIN_USERNAME` 与 `AIHUB_ADMIN_PASSWORD` 环境变量 |
+| 都没有且无 TTY | 生成随机强口令并**打印一次**，请立即保存 |
+
+幂等：用户名已存在时跳过，**不会覆盖已有口令**。
+
+> 旧的 `backend/scripts/create_admin.py` 已废弃（它有 `admin123456` 这种默认口令，
+> 与上游强制交互输入的做法相悖），保留仅为兼容老脚本，新部署请用 `aihub`。
 
 ### 再建一个管理员
 
-同一个脚本换个用户名即可（每个用户名独立执行一次）：
-
 ```bash
-uv run python scripts/create_admin.py ops '另外一个强口令'
+uv run aihub createsuperuser                  # 交互输入用户名与口令
+uv run aihub createsuperuser --username ops   # 指定用户名，口令仍走交互
 ```
+
+或进管理后台 `/admin` → 用户 → 新建，角色选 `superuser`。
 
 ### 忘记口令 / 重置口令
 
-**推荐**：管理员登录后进「用户」页（顶栏 → 用户），点「重置口令」直接改。
+**推荐**：管理员登录后进管理后台 `/admin` → 用户 → 「重置口令」。
 
-命令行兜底（所有账号都进不去时用，在 `backend` 目录执行）：
+所有账号都进不去时，命令行兜底：
 
 ```bash
-uv run python - <<'PY'
-import asyncio
-from sqlalchemy import update
-from app.core.security import hash_password
-from app.db.base import async_session_factory, engine
-from app.models import User
-
-async def reset(username: str, password: str) -> None:
-    async with async_session_factory() as s:
-        await s.execute(update(User).where(User.username == username)
-                        .values(password_hash=hash_password(password)))
-        await s.commit()
-        print("已重置", username)
-    await engine.dispose()
-
-asyncio.run(reset("admin", "新的强口令"))
-PY
+cd backend
+uv run aihub reset-password admin            # 交互输入新口令（getpass，不回显）
+uv run aihub reset-password admin --stdin    # 从管道读，用于脚本
+docker compose exec backend aihub reset-password admin   # 容器部署
 ```
+
+两点如实说明：
+
+- JWT 无状态，改口令**不会**让已签发的令牌立即失效，到期自然失效。
+  要立刻全部作废，换 `.env` 里的 `JWT_SECRET` 并重启所有实例。
+- 口令强度按后台的「密码最小长度」校验，且拒绝纯数字（对齐 CVAT 的
+  `AUTH_PASSWORD_VALIDATORS` 里的 MinimumLength 与 NumericPassword）。
 
 ### 默认权限
 
@@ -414,5 +486,5 @@ CVAT 里这两件事是分开的，本项目照搬：
 | 组织 / 邀请 / 分析 | 按设计不做（单租户），相关入口已从 header 移除 |
 | 管理后台 P1/P2 | 存储用量面板、请求 TTL 可视化、训练预设编辑、用户自助改密、登录失败锁定、Access Token / Webhook 管理 |
 | 自动化测试 | `backend/tests/` 为空，只有 `scripts/smoke_test.py` 冒烟 |
-| 部署镜像 | 有 `deployment/docker-compose.prod.yml`（nginx，配置照 CVAT 移植）与 `deployment/docker-compose.dev.yml`（redis）；**仍没有后端 Dockerfile**，uvicorn 目前原生跑 |
+| 部署镜像 | 根目录 `docker-compose.yml`（全栈：postgres + redis + backend + nginx，后端有 `backend/Dockerfile`，带健康检查）、`docker-compose.nginx.yml`（只起 nginx）、`deployment/docker-compose.dev.yml`（本机 Redis）。仍无前端镜像：dist 在宿主机构建后只读挂载 |
 | chunk 预取 | 翻页按 chunk 现拉 zip，未做预取或前端缓存 |
