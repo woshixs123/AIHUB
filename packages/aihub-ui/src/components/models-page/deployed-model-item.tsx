@@ -126,18 +126,18 @@ function DeployedModelItem(props: Readonly<Props>): JSX.Element {
                         {model.description || 'No description is available for this model.'}
                     </Text>
                     {
-                        !systemModel && (
+                        // 只有真正挂着用户的第三方模型才显示这行；内置模型（含本项目的
+                        // SAM2）owner 为空，弹窗里就只有描述和 Labels，和 app.cvat.ai 一致
+                        !systemModel && !!model.owner && (
                             <div className='cvat-model-info-external-meta'>
-                                {model.owner && (
-                                    <Text
-                                        type='secondary'
-                                        ellipsis={{ tooltip: `Created by ${model.owner}` }}
-                                        className='cvat-model-info-owner'
-                                    >
-                                        {`Created by ${model.owner}`}
-                                    </Text>
-                                )}
-                                {model.owner && <span />}
+                                <Text
+                                    type='secondary'
+                                    ellipsis={{ tooltip: `Created by ${model.owner}` }}
+                                    className='cvat-model-info-owner'
+                                >
+                                    {`Created by ${model.owner}`}
+                                </Text>
+                                <span />
                                 <Text type='secondary'>{`Added ${created}`}</Text>
                             </div>
                         )

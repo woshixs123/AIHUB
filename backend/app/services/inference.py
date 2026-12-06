@@ -102,7 +102,10 @@ def model_to_function(model: Model) -> dict:
         "startswith_box": False,
         "startswith_box_optional": is_interactor,
         "provider": "AIHUB",
-        "owner": {"username": "system"},
+        # CVAT 的内置模型 owner 就是 null（`models-page` 只在第三方模型上显示
+        # “Created by … / Added …”）。这里不虚构一个 system 账号，否则弹窗里会
+        # 出现 “Created by system / Added 1 天前”，与官方卡片不一致。
+        "owner": None,
         "created_date": model.created_at.isoformat() if model.created_at else None,
         "updated_date": model.updated_at.isoformat() if model.updated_at else None,
     }
