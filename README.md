@@ -336,10 +336,17 @@ ACL：superuser 全可见；普通用户仅见 owner/assignee 相关资源（已
 | 导出 `export` | 24 小时（`EXPORT_CACHE_TTL` 可覆盖） | 同左 | `default_settings.py::default_export_cache_ttl` |
 | 创建任务 `create` | 500 秒（RQ 默认） | 30 天 | `TaskCreator` 只覆写 failure_ttl |
 
-CVAT 里 job 过了 TTL 由 Redis 直接删掉，请求页就查不到；本项目由
-`app/services/request_cleanup.py` 每分钟做同样的事（删行 + 删 `output_path` 产物）。
+CVAT 里这两件事是分开的，本项目照搬：
+
+- **请求本体**：job 过了 TTL 由 Redis 直接删掉，请求页就查不到；本项目由
+  `app/services/request_cleanup.py` 每分钟做同样的事（只删行，**不动文件**）。
+- **导出产物**：由 `export_cache` 目录清理任务按「文件 mtime + `EXPORT_CACHE_TTL`」删除，
+  cron 语义为 `0 0,12 * * *`（每天 0 点、12 点各一次）。本项目见
+  `app/services/cache_cleanup.py`，逐行移植 `dataset_manager/cron.py::ExportCacheDirectoryCleaner`。
+  只清 `data/datasets/*.zip`（可重新导出的产物），同目录下的 `yolo_*/` 是数据集库实体，不删。
+
 `expiry_date = ended_at + ttl`，前端卡片据此显示「有效期至」。想放宽导出产物的寿命，
-改 `EXPORT_CACHE_TTL`（秒，默认 86400）。
+改 `EXPORT_CACHE_TTL`（秒，默认 86400）——它同时决定导出 job 的 TTL 与产物清理阈值。
 
 ## 尚未实现
 

@@ -8,7 +8,9 @@ CVAT 的请求本体就是 Redis 里的一个 RQ job：
   "Expires on"（中文界面为"有效期至"）。
 
 本项目没有 RQ / Redis，``requests`` 表就是 job 的存储，所以这里照抄同样的
-常量与公式，由 ``app/services/request_cleanup.py`` 承担"Redis 到期删除"的角色。
+常量与公式，由 ``app/services/request_cleanup.py`` 承担"Redis 到期删除"的角色
+（只删行）。导出产物文件另由 ``app/services/cache_cleanup.py`` 按
+``ExportCacheDirectoryCleaner`` 的规则（mtime + export cache ttl）清理，与上游分工一致。
 
 对照的 CVAT 源码：
 

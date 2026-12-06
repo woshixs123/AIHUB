@@ -9,7 +9,7 @@ from fastapi import FastAPI
 
 from app.api.v1.router import api_router
 from app.core.config import settings
-from app.services import request_cleanup, training
+from app.services import cache_cleanup, request_cleanup, training
 
 
 @asynccontextmanager
@@ -19,10 +19,12 @@ async def lifespan(_: FastAPI):
     training_task = asyncio.create_task(training.watch_loop())
     # 请求淘汰：等价 CVAT 里 Redis 按 TTL 删除 RQ job（见 services/request_cleanup）。
     cleanup_task = asyncio.create_task(request_cleanup.watch_loop())
+    # 导出缓存清理：等价 CVAT 的 cron "0 0,12 * * *"（见 services/cache_cleanup）。
+    cache_task = asyncio.create_task(cache_cleanup.schedule_loop())
     try:
         yield
     finally:
-        for task in (training_task, cleanup_task):
+        for task in (training_task, cleanup_task, cache_task):
             task.cancel()
             try:
                 await task
