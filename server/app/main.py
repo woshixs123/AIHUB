@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -11,11 +12,20 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api.v1.router import api_router
 from app.core.config import settings
-from app.services import cache_cleanup, request_cleanup, training
+from app.db.base import async_session_factory
+from app.services import builtin_models, cache_cleanup, request_cleanup, training
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    # 内置模型补种：库重建后 SAM2 卡片会消失（models.source='builtin' 一直没人写），
+    # 这里每次启动幂等补齐，见 services/builtin_models.py。
+    try:
+        async with async_session_factory() as db:
+            await builtin_models.ensure_builtin_models(db)
+    except Exception as exc:  # noqa: BLE001 表还没建（未执行 aihub init）时不该拦住启动
+        logging.getLogger(__name__).warning("内置模型补种跳过：%s", exc)
+
     # 训练进度守护：每 3 秒把子进程 state.json 同步到数据库，
     # 顺带发现「进程已死但状态还在 running」的任务并标记失败。
     training_task = asyncio.create_task(training.watch_loop())

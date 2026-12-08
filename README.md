@@ -412,6 +412,12 @@ ONNX 推理走 onnxruntime（`uv pip install onnxruntime`），有 CUDA 时自�
   底层权重是 Ultralytics 的 `sam2.1_t.pt`，与 CVAT 官方 SAM2 interactor 默认的
   `facebook/sam2.1-hiera-tiny` 同代（SAM 2.1）；没有封面图时按 CVAT 的空预览样式
   显示灰底大图标占位。
+- 权重放在 `server/data/models/sam2.1_t.pt`（`MODELS_ROOT`，随数据目录一起挂卷）。
+  仓库不收录权重（`server/data/` 被忽略），换机器或重建卷后执行一次：
+  `cd server && uv run python -c "from ultralytics import SAM; SAM('data/models/sam2.1_t.pt')"`
+- 服务启动时会幂等补种 `models` 表里的内置记录（`source=builtin`），所以
+  `aihub init` 重建库之后卡片不会消失；权重不在时不插入记录，
+  避免出现一张点了必报错的卡片。
 
 ### 局域网共享目录上传（server_files）
 
