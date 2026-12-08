@@ -114,11 +114,11 @@ export default function AnnotationPageComponent(props: Props): JSX.Element {
                         <span>
                             {`${job.projectId ? '项目' : '任务'} ${
                                 job.projectId || job.taskId
-                            } does not contain any labels. `}
+                            } 尚未添加标签。先`}
                             <a href={`/${job.projectId ? 'projects' : 'tasks'}/${job.projectId || job.taskId}/`}>
                                 添加
                             </a>
-                            {' the first one for editing annotation.'}
+                            {'一个标签，才能开始标注。'}
                         </span>
                     ),
                     placement: 'topRight',
