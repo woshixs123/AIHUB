@@ -542,7 +542,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                 frame,
                 occluded: false,
                 attributes: {},
-                descriptions: [`Trackable (${activeTracker?.name})`],
+                descriptions: [`可跟踪（${activeTracker?.name}）`],
             });
 
             const [clientID] = await jobInstance.annotations.put([state]);
@@ -728,10 +728,10 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                                         />
                                     </CVATTooltip>
                                 ) : (
-                                    <CVATTooltip overlay={`Enable tracking using ${activeTracker.name}`}>
+                                    <CVATTooltip overlay={`使用「${activeTracker.name}」启用跟踪`}>
                                         <EnvironmentOutlined
                                             onClick={() => {
-                                                objectState.descriptions = [`Trackable (${activeTracker.name})`];
+                                                objectState.descriptions = [`可跟踪（${activeTracker.name}）`];
                                                 objectState.keyframe = true;
                                                 objectState.save().then(() => {
                                                     this.setState({
@@ -853,7 +853,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                     try {
                         const [tracker] = trackers.filter((_tracker: MLModel) => _tracker.id === trackerID);
                         if (!tracker) {
-                            throw new Error(`Suitable tracker with ID ${trackerID} not found in tracker list`);
+                            throw new Error(`在跟踪器列表中找不到 ID 为 ${trackerID} 的跟踪器`);
                         }
 
                         const numOfObjects = trackableObjects.clientIDs.length;
@@ -901,14 +901,12 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                     try {
                         const [tracker] = trackers.filter((_tracker: MLModel) => _tracker.id === trackerID);
                         if (!tracker) {
-                            throw new Error(`Suitable tracker with ID ${trackerID} not found in tracker list`);
+                            throw new Error(`在跟踪器列表中找不到 ID 为 ${trackerID} 的跟踪器`);
                         }
 
                         const numOfObjects = trackableObjects.clientIDs.length;
                         hideMessage = message.loading({
-                            content: `${tracker.name}: ${numOfObjects} ${
-                                numOfObjects > 1 ? 'objects are' : 'object is'
-                            } being tracked..`,
+                            content: `${tracker.name}：正在跟踪 ${numOfObjects} 个对象…`,
                             duration: 0,
                             className: 'cvat-tracking-notice',
                         });
@@ -1006,7 +1004,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
 
     private async initializeOpenCV(): Promise<void> {
         if (!openCVWrapper.isInitialized) {
-            const hide = message.loading('Initializing contour utilities..', 0);
+            const hide = message.loading('正在初始化轮廓工具…', 0);
             try {
                 await openCVWrapper.initialize(() => {});
             } catch (error: any) {

@@ -123,7 +123,7 @@ function JobForm(props: Props): JSX.Element {
         onQuantityChange(currentQuantity);
     }, [form, frameSelectionMethod]);
 
-    const description = 'A representative set, 5-15% of randomly chosen frames is recommended';
+    const description = '建议随机抽取 5%–15% 的帧作为代表性样本';
 
     return (
         <Row className='cvat-create-job-form-wrapper'>

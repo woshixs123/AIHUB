@@ -40,10 +40,10 @@ export default function BulkProgress(): JSX.Element | null {
                 {remainingItemsCount > 0 ? (
                     <>
                         部分项目处理失败。您可以重试剩余操作
-                        {` ${remainingItemsCount} items.`}
+                        {` ${remainingItemsCount} 项。`}
                     </>
                 ) : (
-                    'An error occurred during the bulk operation.'
+                    '批量操作过程中发生错误。'
                 )}
                 {remainingItemsCount > 0 && (
                     <>

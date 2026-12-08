@@ -67,7 +67,7 @@ export default function ResourceFilterHOC(
         try {
             recentFilters = JSON.parse(localStorage.getItem(localStorageRecentKeyword) || '[]');
             if (!Array.isArray(recentFilters) || recentFilters.some((item: any) => typeof item !== 'string')) {
-                throw new Error('Wrong filters value stored');
+                throw new Error('本地存储中的筛选条件有误');
             }
         } catch (_: any) {
             // nothing to do

@@ -109,7 +109,7 @@ function LabelsListComponent(): JSX.Element {
                 }
 
                 message.destroy();
-                message.success(`Default label has been changed to "${label.name}"`);
+                message.success(`默认标签已切换为「${label.name}」`);
             }
         }
     };

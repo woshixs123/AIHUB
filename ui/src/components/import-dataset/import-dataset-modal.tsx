@@ -386,12 +386,12 @@ function ImportDatasetModal(props: StateToProps): JSX.Element {
                     if (!selectedLoader) {
                         message.warning('请先选择格式', 3);
                     } else if (isDataset() && !['application/zip', 'application/x-zip-compressed'].includes(_file.type)) {
-                        message.error('Only ZIP archive is supported for import a dataset');
+                        message.error('导入数据集只支持 ZIP 压缩包');
                     } else if (isAnnotation() &&
                                 !selectedLoader.format.toLowerCase().split(', ').includes(_file.name.split('.')[_file.name.split('.').length - 1])) {
                         message.error(
-                            `For ${selectedLoader.name} format only files with ` +
-                                `${selectedLoader.format.toLowerCase()} extension can be used`,
+                            `${selectedLoader.name} 格式只接受扩展名为 ` +
+                                `${selectedLoader.format.toLowerCase()} 的文件`,
                         );
                     } else {
                         dispatch(reducerActions.setFile(_file));

@@ -11,7 +11,7 @@ export async function fetchTask(id: number): Promise<Task> {
     try {
         [taskInstance] = await core.tasks.get({ id });
     } catch (error: unknown) {
-        throw new Error('The task was not found on the server');
+        throw new Error('服务器上找不到该任务');
     }
     return taskInstance;
 }

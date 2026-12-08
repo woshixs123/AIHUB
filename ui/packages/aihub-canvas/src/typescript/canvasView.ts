@@ -556,13 +556,13 @@ export class CanvasViewImpl implements CanvasView, Listener {
                 const excludedIds = selfIntersectingIndices.map((idx) => objects[idx].clientID).join(', ');
                 this.onWarning(
                     `${selfIntersectingIndices.length} 个自相交多边形已从合并中排除 ` +
-                    `(ID: ${excludedIds}).`,
+                    `（ID：${excludedIds}）。`,
                     '合并操作',
                 );
             }
 
             if (validObjects.length < 2) {
-                throw new Error('Cannot join: not enough valid polygons (need at least 2 non-self-intersecting polygons)');
+                throw new Error('无法合并：有效多边形不足（至少需要 2 个不自相交的多边形）');
             }
 
             // Convert CVAT polygon format to martinez format
@@ -591,12 +591,12 @@ export class CanvasViewImpl implements CanvasView, Listener {
             for (let i = 1; i < polygons.length; i += 1) {
                 result = martinez.union(result, polygons[i]);
                 if (!result) {
-                    throw new Error('Union operation failed - polygons may be invalid');
+                    throw new Error('合并失败，多边形可能无效');
                 }
             }
 
             if (!result || result.length === 0) {
-                throw new Error('Union operation resulted in empty polygon');
+                throw new Error('合并结果为空多边形');
             }
 
             validateUnionResult(result);
@@ -2082,9 +2082,9 @@ export class CanvasViewImpl implements CanvasView, Listener {
                     canvasContext.textAlign = 'center';
                     canvasContext.lineWidth = fontSize / 20;
                     canvasContext.strokeStyle = 'white';
-                    canvasContext.strokeText('IMAGE REMOVED', width / 2, height / 2);
+                    canvasContext.strokeText('图像已删除', width / 2, height / 2);
                     canvasContext.fillStyle = 'black';
-                    canvasContext.fillText('IMAGE REMOVED', width / 2, height / 2);
+                    canvasContext.fillText('图像已删除', width / 2, height / 2);
                 } else if (this.background.classList.contains('cvat_canvas_removed_image')) {
                     this.background.classList.remove('cvat_canvas_removed_image');
                 }

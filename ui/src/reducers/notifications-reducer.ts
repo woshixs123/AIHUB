@@ -563,8 +563,8 @@ export default function (state = defaultState, action: AnyAction): Notifications
                         ...state.errors.exporting,
                         dataset: {
                             message:
-                                'Could not export dataset for the ' +
-                                `[${instanceType} ${instance.id}](/${instanceType}s/${instance.id})`,
+                                `无法导出${instanceType === 'project' ? '项目' : '任务'} ` +
+                                `[#${instance.id}](/${instanceType}s/${instance.id}) 的数据集`,
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -610,7 +610,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                         ...state.errors.exporting,
                         backup: {
                             message:
-                                `Could not export the ${instanceType} №${instance.id}`,
+                                `无法导出${instanceType === 'project' ? '项目' : '任务'} #${instance.id} 的备份`,
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -622,12 +622,12 @@ export default function (state = defaultState, action: AnyAction): Notifications
             const {
                 instance, instanceType, target,
             } = action.payload;
-            let description = `Backup for the ${instanceType} ${instance.id} is finished. `;
+            let description = `${instanceType === 'project' ? '项目' : '任务'} #${instance.id} 的备份已完成。`;
             if (target === StorageLocation.LOCAL) {
-                description += 'You can [download it here](/requests).';
+                description += '可在[请求页](/requests)下载。';
             } else if (target === StorageLocation.CLOUD_STORAGE) {
                 description =
-                    `Backup for the ${instanceType} ${instance.id} has been uploaded to cloud storage.`;
+                    `${instanceType === 'project' ? '项目' : '任务'} #${instance.id} 的备份已上传到云存储。`;
             }
             return {
                 ...state,
@@ -697,8 +697,8 @@ export default function (state = defaultState, action: AnyAction): Notifications
         }
         case ImportActionTypes.IMPORT_BACKUP_SUCCESS: {
             const { instanceId, instanceType } = action.payload;
-            const description = `The ${instanceType} has been restored successfully.
-                Click [here](/${instanceType}s/${instanceId}) to open`;
+            const description = `${instanceType === 'project' ? '项目' : '任务'}已恢复成功。
+                点击[这里](/${instanceType}s/${instanceId})打开`;
             return {
                 ...state,
                 messages: {
@@ -724,7 +724,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                         ...state.errors.importing,
                         backup: {
                             message:
-                                `Could not restore ${instanceType} backup.`,
+                                `无法恢复${instanceType === 'project' ? '项目' : '任务'}备份。`,
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -768,10 +768,10 @@ export default function (state = defaultState, action: AnyAction): Notifications
         }
         case TasksActionTypes.UPDATE_TASK_FAILED: {
             const { taskId, error, updateType } = action.payload;
-            let message = `Could not update the [task #${taskId}](/tasks/${taskId})`;
+            let message = `无法更新[任务 #${taskId}](/tasks/${taskId})`;
 
             if (updateType === ResourceUpdateTypes.UPDATE_ORGANIZATION) {
-                message = `Could not transfer the [task #${taskId}](/tasks/${taskId}) to the new workspace`;
+                message = `无法把[任务 #${taskId}](/tasks/${taskId})转移到新的工作空间`;
             }
 
             return {
@@ -796,9 +796,9 @@ export default function (state = defaultState, action: AnyAction): Notifications
             const instanceType = getInstanceType(instance);
             if (instanceType === 'job') {
                 message =
-                    `Consensus [job #${instance.id}](/tasks/${instance.taskId}/jobs/${instance.id}) has been merged`;
+                    `[作业 #${instance.id}](/tasks/${instance.taskId}/jobs/${instance.id}) 的一致性副本已合并`;
             } else if (instanceType === 'task') {
-                message = `Consensus jobs in the [task #${instance.id}](/tasks/${instance.id}) have been merged`;
+                message = `[任务 #${instance.id}](/tasks/${instance.id}) 中的一致性作业已合并`;
             }
             return {
                 ...state,
@@ -819,9 +819,9 @@ export default function (state = defaultState, action: AnyAction): Notifications
             const instanceType = getInstanceType(instance);
             if (instanceType === 'job') {
                 message =
-                    `Could not merge the [job #${instance.id}](/tasks/${instance.taskId}/jobs/${instance.id})`;
+                    `无法合并[作业 #${instance.id}](/tasks/${instance.taskId}/jobs/${instance.id})`;
             } else if (instanceType === 'task') {
-                message = `Could not merge the [task #${instance.id}](/tasks/${instance.id})`;
+                message = `无法合并[任务 #${instance.id}](/tasks/${instance.id})`;
             }
             return {
                 ...state,
@@ -909,10 +909,10 @@ export default function (state = defaultState, action: AnyAction): Notifications
         }
         case ProjectsActionTypes.UPDATE_PROJECT_FAILED: {
             const { projectId, error, updateType } = action.payload;
-            let message = `Could not update the [project #${projectId}](/projects/${projectId})`;
+            let message = `无法更新[项目 #${projectId}](/projects/${projectId})`;
 
             if (updateType === ResourceUpdateTypes.UPDATE_ORGANIZATION) {
-                message = `Could not transfer the [project #${projectId}](/projects/${projectId}) to the new workspace`;
+                message = `无法把[项目 #${projectId}](/projects/${projectId})转移到新的工作空间`;
             }
 
             return {
@@ -1300,7 +1300,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                         ...state.errors.annotation,
                         uploadAnnotations: {
                             message:
-                                `Could not upload annotations for the [job ${jobID}](/tasks/${taskID}/jobs/${jobID})`,
+                                `无法为[作业 ${jobID}](/tasks/${taskID}/jobs/${jobID})上传标注`,
                             reason: error.toString(),
                             className: 'cvat-notification-notice-upload-annotations-fail',
                         },
@@ -1722,7 +1722,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                         ...state.errors.cloudStorages,
                         deleting: {
                             message:
-                                `Could not delete cloud storage ${cloudStorageID}`,
+                                `无法删除云存储 ${cloudStorageID}`,
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-delete-cloud-storage-failed',

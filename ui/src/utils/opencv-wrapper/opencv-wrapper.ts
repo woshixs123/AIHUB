@@ -37,7 +37,7 @@ export class OpenCVWrapper {
 
     private getCVInterface(): OpenCVInterface {
         if (!this.cvInterface) {
-            throw new Error('OpenCV is not initialized. Please call initialize() method first.');
+            throw new Error('OpenCV 尚未初始化，请先调用 initialize()。');
         }
         return this.cvInterface;
     }
@@ -80,7 +80,7 @@ export class OpenCVWrapper {
             const response = await fetch(config.OPENCV_PATH, { cache: 'no-store' });
 
             if (!response.ok) {
-                throw new Error(`Could not fetch data from the server: ${response.status} ${response.statusText}`);
+                throw new Error(`从服务器获取数据失败：${response.status} ${response.statusText}`);
             }
 
             const contentLengthHeader = response.headers.get('Content-Length');
@@ -243,7 +243,7 @@ export class OpenCVWrapper {
             try {
                 await this.initialize(() => {});
             } catch (error: any) {
-                throw new Error('Could not initialize OpenCV');
+                throw new Error('OpenCV 初始化失败');
             }
         }
 

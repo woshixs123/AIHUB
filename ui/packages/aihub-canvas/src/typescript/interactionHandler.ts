@@ -249,7 +249,7 @@ export class InteractionHandlerImpl implements InteractionHandler {
             type: 'list',
             content: [
                 ...textPrompts,
-                'Hold <Mouse Wheel> to drag the image',
+                '按住<鼠标滚轮>拖动图像',
             ],
             className: 'cvat-canvas-notification-list-shortcuts',
         }], 'interaction');

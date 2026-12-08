@@ -790,7 +790,7 @@ export async function getContextImage(
 ): Promise<Record<string, ImageBitmap>> {
     if (!(jobID in frameDataCache)) {
         throw new Error(
-            'Frame data was not initialized for this job. Try first requesting any frame.',
+            '该作业的帧数据尚未初始化，请先请求任意一帧。',
         );
     }
 

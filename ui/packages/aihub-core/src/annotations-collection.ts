@@ -388,7 +388,7 @@ export default class Collection {
                 }
             } else {
                 throw new ArgumentError(
-                    'Trying to merge unknown object type. Only shapes and tracks are expected.',
+                    '尝试合并未知类型的对象，只支持形状与轨迹。',
                 );
             }
 
@@ -474,7 +474,7 @@ export default class Collection {
 
             if (state.shapeType === ShapeType.MASK) {
                 throw new ArgumentError(
-                    'Merging for masks is not supported',
+                    '不支持合并掩码',
                 );
             }
             return object;
@@ -1105,7 +1105,7 @@ export default class Collection {
                 }
 
                 if (state.shapeType === 'mask' && state.points.length < 6) {
-                    throw new ArgumentError('Could not create empty mask');
+                    throw new ArgumentError('无法创建空掩码');
                 }
 
                 if (state.objectType === 'shape') {

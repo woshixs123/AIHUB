@@ -52,7 +52,7 @@ export class PolySimplify extends BaseShapesAction {
         const { onProgress, cancelled } = input;
 
         if (!this.#worker) {
-            throw new Error('Worker not initialized');
+            throw new Error('Worker 尚未初始化');
         }
 
         if (!input.collection.shapes.length) {
@@ -71,14 +71,14 @@ export class PolySimplify extends BaseShapesAction {
                 return;
             }
 
-            onProgress('Simplifying polygons', 0);
+            onProgress('正在简化多边形', 0);
 
             this.#worker!.onmessage = (event: MessageEvent<WorkerResponse>) => {
                 const result = event.data;
                 if (result.error) {
                     reject(new Error(result.error));
                 } else if (result.shapes) {
-                    onProgress('Simplifying polygons', 100);
+                    onProgress('正在简化多边形', 100);
 
                     const simplifiedShapes = result.shapes.map((simplifiedShape) => {
                         const originalShape = input.collection.shapes.find(
@@ -132,7 +132,7 @@ export class PolySimplify extends BaseShapesAction {
     }
 
     public get name(): string {
-        return 'Simplify polygons and polylines';
+        return '简化多边形与折线';
     }
 
     public get parameters(): ActionParameters | null {
@@ -146,38 +146,38 @@ export class PolySimplify extends BaseShapesAction {
                     content: {
                         columns: [
                             {
-                                title: 'Distance',
+                                title: '距离阈值',
                                 dataIndex: 'distance',
                                 key: 'distance',
                             },
                             {
-                                title: 'Detail',
+                                title: '保留细节',
                                 dataIndex: 'detail',
                                 key: 'detail',
                             },
                             {
-                                title: 'Reduction',
+                                title: '点数压缩',
                                 dataIndex: 'reduction',
                                 key: 'reduction',
                             },
                             {
-                                title: 'Use Case',
+                                title: '适用场景',
                                 dataIndex: 'useCase',
                                 key: 'useCase',
                             },
                         ],
                         data: [
                             {
-                                distance: '0.5', detail: 'High detail', reduction: '~10%', useCase: 'Precise imaging',
+                                distance: '0.5', detail: '高细节', reduction: '约 10%', useCase: '精细成像',
                             },
                             {
-                                distance: '1.0', detail: 'Balanced', reduction: '~30-50%', useCase: 'General annotations',
+                                distance: '1.0', detail: '均衡', reduction: '约 30-50%', useCase: '常规标注',
                             },
                             {
-                                distance: '2.0', detail: 'Simplified', reduction: '~60-80%', useCase: 'High optimization',
+                                distance: '2.0', detail: '简化', reduction: '约 60-80%', useCase: '大幅优化',
                             },
                             {
-                                distance: '5.0+', detail: 'Very simple', reduction: '~90%', useCase: 'Rough shapes',
+                                distance: '5.0+', detail: '极简', reduction: '约 90%', useCase: '粗略轮廓',
                             },
                         ],
                     },

@@ -60,7 +60,7 @@ export class PropagateShapes extends BaseCollectionAction {
     }
 
     public get name(): string {
-        return 'Propagate shapes';
+        return '传播形状';
     }
 
     public get parameters(): ActionParameters | null {

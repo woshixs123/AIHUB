@@ -45,7 +45,7 @@ function CreateJobPage(): JSX.Element {
         } else {
             notification.error({
                 message: '无法从服务器获取请求的任务',
-                description: `Requested task id "${id}" is not valid`,
+                description: `请求的任务 id "${id}" 无效`,
             });
             setFetchingTask(false);
         }

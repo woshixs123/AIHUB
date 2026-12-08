@@ -83,7 +83,7 @@ function MakeCopyItem(props: ItemProps): JSX.Element {
     const { toolProps } = props;
     const { copyShortcut, pasteShortcut, copy } = toolProps;
     return (
-        <CVATTooltip title={`${copyShortcut} and ${pasteShortcut}`}>
+        <CVATTooltip title={`复制 ${copyShortcut}，粘贴 ${pasteShortcut}`}>
             <Button
                 className='cvat-object-item-menu-make-copy'
                 type='link'

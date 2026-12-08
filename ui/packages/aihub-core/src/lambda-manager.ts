@@ -199,7 +199,7 @@ class LambdaManager {
                         .forEach((update) => update(
                             RQStatus.UNKNOWN,
                             0,
-                            `Could not get a status of the request ${requestID}. ${error.toString()}`,
+                            `无法获取请求 ${requestID} 的状态。${error.toString()}`,
                         ));
                 }
             }).finally(() => {

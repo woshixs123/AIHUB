@@ -84,7 +84,7 @@ if ((self as any).importScripts) {
                     postMessage({} as WorkerResponse);
                 })
                 .catch((error: unknown) => {
-                    const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+                    const errorMessage = error instanceof Error ? error.message : '未知错误';
                     postMessage({
                         error: `Could not initialize OpenCV in worker: ${errorMessage}`,
                     } as WorkerResponse);
@@ -105,7 +105,7 @@ if ((self as any).importScripts) {
                     shapes: simplifiedShapes,
                 } as WorkerResponse);
             } catch (error: unknown) {
-                const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+                const errorMessage = error instanceof Error ? error.message : '未知错误';
                 postMessage({
                     error: `Error during simplification: ${errorMessage}`,
                 } as WorkerResponse);

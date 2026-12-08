@@ -151,7 +151,7 @@ function DetectorRunner(props: Props): JSX.Element {
                         <div>
                             <Tag>模型规格</Tag>
                             <ArrowRightOutlined />
-                            <Tag>CVAT Spec</Tag>
+                            <Tag>平台标注规范</Tag>
                         </div>
                     </div>
                     <LabelsMapperComponent

@@ -129,7 +129,7 @@ class RequestsManager {
                                 .forEach((update) => update(new Request({
                                     ...request.toJSON(),
                                     status: RQStatus.FAILED,
-                                    message: `Could not get a status of the request ${requestID}. ${error.toString()}`,
+                                    message: `无法获取请求 ${requestID} 的状态。${error.toString()}`,
                                 })));
                         }
 

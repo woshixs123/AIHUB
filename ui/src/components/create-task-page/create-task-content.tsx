@@ -126,7 +126,7 @@ function checkFiles(files: RemoteFile[], type: SupportedShareTypes, baseError: s
     if (erroredFiles.length !== 0) {
         const unsupportedTypes = receiveExtensions(erroredFiles);
         const extensionList = Array.from(new Set(unsupportedTypes));
-        return extensionList.length ? `${baseError} Found unsupported types: ${extensionList.join(', ')}. ` : baseError;
+        return extensionList.length ? `${baseError} 存在不支持的文件类型：${extensionList.join('、')}。` : baseError;
     }
     return '';
 }
@@ -384,7 +384,7 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
                 }
             }
         } catch (err) {
-            uploadFileErrorMessage = `We can't process it. ${err}`;
+            uploadFileErrorMessage = `无法处理：${err}`;
         }
 
         this.setState({
@@ -482,8 +482,8 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
                                 _resolve();
                                 notification.info({
                                     message: '任务参数已自动更新',
-                                    description: '排序方法已更新为蜜罐' +
-                                        ' quality method only supports RANDOM sorting',
+                                    description: '排序方法已更新为“蜜罐”，' +
+                                        '该质量检测方式只支持随机排序（RANDOM）',
                                 });
                             });
                         } else {
@@ -508,7 +508,7 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
                             ) : advanced.targetStorage,
                         });
                     }).catch((error: Error): void => {
-                        throw new Error(`Couldn't fetch the project ${projectId} ${error.toString()}`);
+                        throw new Error(`获取项目 ${projectId} 失败：${error.toString()}`);
                     });
                 }
 
@@ -663,9 +663,9 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
                 notification.info({
                     message: '任务已创建',
                     description:
-                        `Completed: ${countCompleted}, failed: ${countFailed},${countCancelled ?
-                            ` cancelled: ${countCancelled},` :
-                            ''} total: ${countAll}, `,
+                        `已完成 ${countCompleted} 个，失败 ${countFailed} 个，${countCancelled ?
+                            `已取消 ${countCancelled} 个，` :
+                            ''}共 ${countAll} 个`,
                     className: 'cvat-notification-create-task-success',
                 });
             });

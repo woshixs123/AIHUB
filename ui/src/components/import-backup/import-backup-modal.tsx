@@ -72,7 +72,7 @@ function ImportBackupModal(): JSX.Element {
                 fileList={file ? [file] : ([] as any[])}
                 beforeUpload={(_file: RcFile): boolean => {
                     if (!['application/zip', 'application/x-zip-compressed'].includes(_file.type)) {
-                        message.error('Only ZIP archive is supported');
+                        message.error('只支持 ZIP 压缩包');
                     } else {
                         setFile(_file);
                     }
@@ -174,7 +174,7 @@ function ImportBackupModal(): JSX.Element {
             >
                 <SourceStorageField
                     instanceId={null}
-                    storageDescription='Specify source storage with backup'
+                    storageDescription='指定备份所在的源存储'
                     locationValue={selectedSourceStorage.location}
                     onChangeStorage={(value: StorageData) => setSelectedSourceStorage(new Storage(value))}
                     onChangeLocationValue={(value: StorageLocation) => {

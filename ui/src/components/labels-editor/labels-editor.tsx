@@ -161,7 +161,7 @@ export default class LabelsEditor extends React.PureComponent<LabelsEditorProps,
             modal.confirm({
                 className: 'cvat-modal-delete-label',
                 icon: <ExclamationCircleOutlined />,
-                title: `Do you want to delete "${label.name}" label?`,
+                title: `确定要删除标签「${label.name}」吗？`,
                 content: '此操作不可撤销。与该标签关联的所有标注将被删除。',
                 type: 'warning',
                 okButtonProps: { type: 'primary', danger: true },

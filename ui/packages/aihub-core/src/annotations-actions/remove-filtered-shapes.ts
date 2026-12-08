@@ -32,7 +32,7 @@ export class RemoveFilteredShapes extends BaseShapesAction {
     }
 
     public get name(): string {
-        return 'Remove filtered shapes';
+        return '删除筛选出的形状';
     }
 
     public get parameters(): ActionParameters | null {

@@ -95,7 +95,7 @@ function ResourceCard(props: Readonly<Props>): JSX.Element {
                     {typeof id !== 'undefined' && (
                         <div
                             className={`cvat-resource-card-id ${idClassName}`.trim()}
-                            title={`ID: ${id}`}
+                            title={`ID：${id}`}
                         >
                             {`ID: ${id}`}
                         </div>

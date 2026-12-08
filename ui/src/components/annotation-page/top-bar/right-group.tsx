@@ -85,7 +85,7 @@ function RightGroup(props: Props): JSX.Element {
                 try {
                     seenGuides = JSON.parse(localStorage.getItem('seenGuides') || '[]');
                     if (!Array.isArray(seenGuides) || seenGuides.some((el) => !Number.isInteger(el))) {
-                        throw new Error('Wrong structure stored in local storage');
+                        throw new Error('本地存储中保存的结构有误');
                     }
                 } catch (error: unknown) {
                     seenGuides = [];

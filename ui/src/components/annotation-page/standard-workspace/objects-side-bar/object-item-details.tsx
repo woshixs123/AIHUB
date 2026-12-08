@@ -142,7 +142,7 @@ function ItemAttributesComponent(props: Props): JSX.Element | null {
                                 {Object.keys(sizeParams).map((key) => (
                                     <Col key={key}>
                                         <Text type='secondary'>
-                                            {`${key.charAt(0).toUpperCase()}:`}
+                                            {`${{ width: '宽', height: '高', length: '长' }[key as keyof SizeParams] ?? key}:`}
                                         </Text>
                                         <InputNumber
                                             value={sizeParams[key as keyof SizeParams] || ''}

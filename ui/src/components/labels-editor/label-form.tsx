@@ -240,7 +240,7 @@ export default class LabelForm extends React.Component<Props> {
 
             for (const value of values) {
                 if (!patterns.validateAttributeValue.pattern.test(value)) {
-                    return Promise.reject(new Error(`Invalid attribute value: "${value}"`));
+                    return Promise.reject(new Error(`属性值无效："${value}"`));
                 }
             }
 
@@ -344,7 +344,7 @@ export default class LabelForm extends React.Component<Props> {
 
             for (const number of numbers) {
                 if (Number.isNaN(number)) {
-                    return Promise.reject(new Error(`"${number}" is not a number`));
+                    return Promise.reject(new Error(`"${number}" 不是数字`));
                 }
             }
 
@@ -585,7 +585,7 @@ export default class LabelForm extends React.Component<Props> {
 
     private renderSaveButton(): JSX.Element {
         const { label } = this.props;
-        const tooltipTitle = label ? 'Save the label and return' : 'Save the label and create one more';
+        const tooltipTitle = label ? '保存标签并返回' : '保存标签并再创建一个';
         const buttonText = label ? '完成' : '继续';
 
         return (

@@ -234,7 +234,7 @@ export function importDataset(
     const allowedFileExtensionsList = allowedFileExtensions.join(', ');
     if (typeof file === 'string' && !(allowedFileExtensions.some((ext) => file.toLowerCase().endsWith(ext)))) {
         throw new ArgumentError(
-            `File must be file instance with one of the following extensions: ${allowedFileExtensionsList}`,
+            `文件扩展名必须是以下之一：${allowedFileExtensionsList}`,
         );
     }
     const allowedMimeTypes = [
@@ -244,7 +244,7 @@ export function importDataset(
     ];
     if (file instanceof File && !(allowedMimeTypes.includes(file.type))) {
         throw new ArgumentError(
-            `File must be file instance with one of the following extensions: ${allowedFileExtensionsList}`,
+            `文件扩展名必须是以下之一：${allowedFileExtensionsList}`,
         );
     }
 

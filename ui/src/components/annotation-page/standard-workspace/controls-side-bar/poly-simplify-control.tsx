@@ -58,7 +58,7 @@ function PolySimplifyControl(props: Props): React.ReactPortal | null {
 
     const ensureInitialized = useCallback(async (): Promise<void> => {
         if (!openCVWrapper.isInitialized) {
-            const hide = message.loading('Initializing contour utilities..', 0);
+            const hide = message.loading('正在初始化轮廓工具…', 0);
             try {
                 await openCVWrapper.initialize(() => {
                     hide();

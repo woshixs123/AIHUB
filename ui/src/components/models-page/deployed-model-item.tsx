@@ -123,7 +123,7 @@ function DeployedModelItem(props: Readonly<Props>): JSX.Element {
                 </div>
                 <div className='cvat-model-info-content'>
                     <Text className='cvat-model-info-description'>
-                        {model.description || 'No description is available for this model.'}
+                        {model.description || '该模型暂无描述。'}
                     </Text>
                     {
                         // 只有真正挂着用户的第三方模型才显示这行；内置模型（含本项目的
@@ -132,13 +132,13 @@ function DeployedModelItem(props: Readonly<Props>): JSX.Element {
                             <div className='cvat-model-info-external-meta'>
                                 <Text
                                     type='secondary'
-                                    ellipsis={{ tooltip: `Created by ${model.owner}` }}
+                                    ellipsis={{ tooltip: `创建者：${model.owner}` }}
                                     className='cvat-model-info-owner'
                                 >
-                                    {`Created by ${model.owner}`}
+                                    {`创建者：${model.owner}`}
                                 </Text>
                                 <span />
-                                <Text type='secondary'>{`Added ${created}`}</Text>
+                                <Text type='secondary'>{`添加于 ${created}`}</Text>
                             </div>
                         )
                     }

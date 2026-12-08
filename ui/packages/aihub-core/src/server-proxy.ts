@@ -228,14 +228,14 @@ function generateError(errorData: AxiosError): ServerError {
             if (typeof errorData.response.data === 'object') {
                 if ('rq_id' in errorData.response.data) {
                     return new ServerError(
-                        `A request with this identifier is already being processed (${errorData.response.data.rq_id})`,
+                        `此标识符对应的请求正在处理中（${errorData.response.data.rq_id}）`,
                         errorData.response.status,
                     );
                 }
 
                 const generalFields = ['non_field_errors', 'detail', 'message'];
                 const generalFieldsHelpers = {
-                    'Invalid token.': 'Not authenticated request, try to login again',
+                    'Invalid token.': '请求未认证，请重新登录',
                 };
 
                 for (const field of generalFields) {
@@ -1251,7 +1251,7 @@ async function createTask(
     onUpdate({
         status: RQStatus.UNKNOWN,
         progress: 0,
-        message: 'CVAT is creating your task',
+        message: '正在创建任务',
     });
 
     try {
@@ -1265,7 +1265,7 @@ async function createTask(
     onUpdate({
         status: RQStatus.UNKNOWN,
         progress: 0,
-        message: 'CVAT is uploading task data to the server',
+        message: '正在上传任务数据到服务器',
     });
 
     async function bulkUpload(taskId, files) {
@@ -1289,7 +1289,7 @@ async function createTask(
             onUpdate({
                 status: RQStatus.UNKNOWN,
                 progress: percentage,
-                message: 'CVAT is uploading task data to the server',
+                message: '正在上传任务数据到服务器',
             });
             await Axios.post(`${backendAPI}/tasks/${taskId}/data`, taskData, {
                 ...params,
@@ -1317,7 +1317,7 @@ async function createTask(
                 onUpdate({
                     status: RQStatus.UNKNOWN,
                     progress: percentage,
-                    message: 'CVAT is uploading task data to the server',
+                    message: '正在上传任务数据到服务器',
                 });
             },
             chunkSize,

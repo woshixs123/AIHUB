@@ -97,7 +97,7 @@ export default (state: ImportState = defaultState, action: ImportActions): Impor
             if (activitiesField === 'projects') {
                 updatedActivity = {
                     ...updatedActivity,
-                    status: 'The file is being uploaded to the server',
+                    status: '正在上传文件到服务器',
                     progress: defaultProgress,
                 };
                 return {

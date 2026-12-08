@@ -20,19 +20,19 @@ export const isInteger = ({ min, max, filter }: {
 
     const intValue = +value;
     if (Number.isNaN(intValue) || !Number.isInteger(intValue)) {
-        return Promise.reject(new Error('Value must be a positive integer'));
+        return Promise.reject(new Error('必须是正整数'));
     }
 
     if (typeof min !== 'undefined' && intValue < min) {
-        return Promise.reject(new Error(`Value must be more than ${min}`));
+        return Promise.reject(new Error(`必须大于 ${min}`));
     }
 
     if (typeof max !== 'undefined' && intValue > max) {
-        return Promise.reject(new Error(`Value must be less than ${max}`));
+        return Promise.reject(new Error(`必须小于 ${max}`));
     }
 
     if (filter && !filter(intValue)) {
-        return Promise.reject(new Error(`Value can not be equal to ${intValue}`));
+        return Promise.reject(new Error(`不能等于 ${intValue}`));
     }
 
     return Promise.resolve();

@@ -5,7 +5,7 @@
 export async function toClipboard(text: string): Promise<boolean> {
     const fallback = (): boolean => {
         // eslint-disable-next-line
-        window.prompt('Browser Clipboard API not allowed, please copy manually', text);
+        window.prompt('浏览器不允许访问剪贴板，请手动复制', text);
         return false;
     };
 

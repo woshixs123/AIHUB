@@ -540,11 +540,11 @@ export function propagateObjectAsync(from: number, to: number): ThunkAction {
         try {
             const objectState = objectStates.find((_state: any) => _state.clientID === activatedStateID);
             if (!objectState) {
-                throw new Error('There is not an activated object state to be propagated');
+                throw new Error('没有已激活的对象可用于传播');
             }
 
             if (!sessionInstance) {
-                throw new Error('SessionInstance is not defined, propagation is not possible');
+                throw new Error('SessionInstance 未定义，无法传播');
             }
 
             const states = cvat.utils.propagateShapes<ObjectState>([objectState], from, to, frameNumbers);
@@ -585,7 +585,7 @@ export function removeObjectAsync(objectState: ObjectState, force: boolean): Thu
                     },
                 });
             } else {
-                throw new Error('Could not remove the locked object');
+                throw new Error('无法删除已锁定的对象');
             }
         } catch (error) {
             dispatch({
@@ -765,7 +765,7 @@ export function changeFrameAsync(
 
         try {
             if (toFrame < job.startFrame || toFrame > job.stopFrame) {
-                throw Error(`Required frame ${toFrame} is out of the current job`);
+                throw Error(`帧 ${toFrame} 不在当前作业范围内`);
             }
 
             if (toFrame === frame && !forceUpdate) {
@@ -1023,7 +1023,7 @@ export function getJobAsync({
             });
 
             if (!Number.isInteger(taskID) || !Number.isInteger(jobID)) {
-                throw new Error('Requested resource id is not valid');
+                throw new Error('请求的资源 id 无效');
             }
 
             const start = Date.now();
@@ -1617,7 +1617,7 @@ export function repeatDrawShapeAsync(): ThunkAction {
 
         const [activeLabel] = labels.filter((label: any) => label.id === activeLabelID);
         if (!activeLabel) {
-            throw new Error(`Label with ID ${activeLabelID}, was not found`);
+            throw new Error(`找不到 ID 为 ${activeLabelID} 的标签`);
         }
 
         if (activeObjectType === ObjectType.TAG) {

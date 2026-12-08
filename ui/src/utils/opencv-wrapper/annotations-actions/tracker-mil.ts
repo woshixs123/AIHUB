@@ -64,7 +64,7 @@ export default class OpenCVTrackerMIL extends BaseCollectionAction {
         }
 
         if (number >= this.#targetFrame) {
-            throw new Error('OpenCV tracking backward is not supported');
+            throw new Error('当前 OpenCV 构建不支持向后跟踪');
         }
 
         const frameNumbers = this.#instance instanceof Job ?

@@ -590,8 +590,8 @@ export function validateUnionResult(result: martinez.Geometry): void {
     for (const polygon of result) {
         if (polygon.length > 1) {
             throw new Error(
-                'Cannot join these polygons: the operation would create a shape with holes, ' +
-                'which is not supported by CVAT. Please select different polygons or use the mask tool.',
+                '无法合并这些多边形：合并结果会带有孔洞（洞），' +
+                '本平台不支持这种形状。请换一组多边形，或改用掩码工具。',
             );
         }
     }

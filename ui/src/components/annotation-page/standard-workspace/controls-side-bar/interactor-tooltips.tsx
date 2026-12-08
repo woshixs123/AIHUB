@@ -18,7 +18,7 @@ function InteractorTooltips(props: Props): JSX.Element {
     const {
         name, gif, message, withNegativePoints,
     } = props;
-    const UNKNOWN_MESSAGE = 'Selected interactor does not have a help message';
+    const UNKNOWN_MESSAGE = '所选交互器没有帮助信息';
     const desc = message || UNKNOWN_MESSAGE;
     return (
         <div className='cvat-interactor-tip-container'>

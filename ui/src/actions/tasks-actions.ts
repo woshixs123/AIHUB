@@ -302,12 +302,12 @@ ThunkAction {
                     let helperMessage = '';
                     if (!message) {
                         if ([RQStatus.QUEUED, RQStatus.STARTED].includes(status)) {
-                            message = 'CVAT queued the task to import';
-                            helperMessage = 'You may close the window.';
+                            message = '已排队导入任务';
+                            helperMessage = '可以关闭此窗口。';
                         } else if (status === RQStatus.FAILED) {
-                            message = 'Images processing failed';
+                            message = '图像处理失败';
                         } else if (status === RQStatus.FINISHED) {
-                            message = 'Task creation finished';
+                            message = '任务创建完成';
                         } else {
                             message = '收到未知状态';
                         }

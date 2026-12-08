@@ -626,7 +626,7 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
                         child.setAttribute('data-label-name', elementLabel.name);
                     } else {
                         throw new Error(
-                            `Element ${elementID} does not refer to any label`,
+                            `元素 ${elementID} 没有对应的标签`,
                         );
                     }
                 }
@@ -638,7 +638,7 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
                     const node2 = svg.querySelector(`[data-node-to="${dataNodeTo}"]`);
                     if (!node1 || !node2) {
                         throw new Error(
-                            `Edge's nodeFrom ${dataNodeFrom} or nodeTo ${dataNodeTo} do not to refer to any node`,
+                            `连线（edge）的 nodeFrom ${dataNodeFrom} 或 nodeTo ${dataNodeTo} 没有对应的节点`,
                         );
                     }
                 }
@@ -651,8 +651,8 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
 
         if (elements !== sublabels.length) {
             throw new Error(
-                `Skeleton configurator state is not consistent. Number of sublabels ${sublabels.length} ` +
-                `differs from number of elements ${elements}`,
+                `骨架配置器的状态不一致：子标签数量 ${sublabels.length} ` +
+                `与元素数量 ${elements} 不相等`,
             );
         }
 
@@ -738,7 +738,7 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
                                 if (!['image/jpeg', 'image/png'].includes(file.type)) {
                                     notification.error({
                                         message:
-                                            `File must be a JPEG or PNG image. Detected mime type is "${file.type}"`,
+                                            `文件必须是 JPEG 或 PNG 图片，检测到的类型是 "${file.type}"`,
                                     });
                                 }
                                 this.setState({ image: file }, () => {

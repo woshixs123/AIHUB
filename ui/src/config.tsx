@@ -23,8 +23,8 @@ const DATASET_MANIFEST_GUIDE_URL = 'https://docs.cvat.ai/docs/manual/advanced/da
 const CANVAS_BACKGROUND_COLORS = ['#ffffff', '#f1f1f1', '#e5e5e5', '#d8d8d8', '#CCCCCC', '#B3B3B3', '#999999'];
 const NEW_LABEL_COLOR = '#b3b3b3';
 const LATEST_COMMENTS_SHOWN_QUICK_ISSUE = 3;
-const QUICK_ISSUE_INCORRECT_POSITION_TEXT = 'Wrong position';
-const QUICK_ISSUE_INCORRECT_ATTRIBUTE_TEXT = 'Wrong attribute';
+const QUICK_ISSUE_INCORRECT_POSITION_TEXT = '位置错误';
+const QUICK_ISSUE_INCORRECT_ATTRIBUTE_TEXT = '属性错误';
 const DEFAULT_PROJECT_SUBSETS = ['训练', '测试', '验证'];
 const CANVAS_WORKSPACE_ROWS = 12;
 const CANVAS_WORKSPACE_COLS = 12;
@@ -124,7 +124,7 @@ const RESET_NOTIFICATIONS_PATHS = {
         '/auth',
     ],
 };
-const BUCKET_CONTENT_KEY = 'All files';
+const BUCKET_CONTENT_KEY = '全部文件';
 
 const NUMERIC_VALUE_CLAMP_THRESHOLD = 5000;
 const OPENCV_PATH = '/assets/opencv_4.8.0.js';
@@ -142,15 +142,11 @@ const PAID_PLACEHOLDER_CONFIG = {
     url: 'https://www.cvat.ai/pricing/cloud',
     features: {
         qualityControl:
-        'The Quality Control feature enables effortless evaluation of annotation quality by creating' +
-        ' a Ground Truth job that works as benchmark. CVAT automatically compares all task-related jobs' +
-        ' to this benchmark, calculating annotation precision to ensure high-quality results.',
+        '质量控制功能会创建一个作为基准（benchmark）的真实标注（Ground Truth）作业，' +
+        '并自动把所有相关作业与基准比较、计算标注精度，从而轻松评估标注质量。',
         analyticsReport:
-        'The Analytics Report feature provides comprehensive insights into your resource, including key metrics like' +
-        ' object statistics, working time, and annotation speed. It allows you to filter data by time period,' +
-        ' subresource, or user, offering a clear view of performance trends. Additionally, it presents historical' +
-        ' job data within the resource, along with detailed charts to visualize the information.' +
-        ' This feature is perfect for those seeking in-depth analysis and better resource management.',
+        '分析报表功能汇总对象的统计、工时与标注速度等关键指标，支持按时间段、子资源或用户筛选，' +
+        '直观呈现效率趋势，并以图表展示资源内的历史作业数据。',
     },
 };
 

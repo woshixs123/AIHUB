@@ -56,7 +56,7 @@ function ApiTokenForm({
     };
 
     const initialValues = {
-        name: token?.name || (tokenCount === 0 ? 'New token' : `New token ${tokenCount + 1}`),
+        name: token?.name || (tokenCount === 0 ? '新令牌' : `新令牌 ${tokenCount + 1}`),
         expirationDate: getInitialExpirationDate(),
         isReadOnly: token?.readOnly || false,
     };
@@ -87,7 +87,7 @@ function ApiTokenForm({
                 className='cvat-api-token-form-expiration-date'
                 label='过期日期'
                 name='expirationDate'
-                help='Leave this field empty if you do not want token to expire'
+                help='留空则此令牌永不过期'
             >
                 <DatePicker
                     style={{ width: '100%' }}
