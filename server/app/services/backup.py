@@ -32,6 +32,19 @@
    属性名字，使备份包脱离原数据库自解释（导入到另一套库不会撞 id）。
 3. **lightweight 参数照收但不改变产物**。上游只在 ``storage=CLOUD_STORAGE`` 时
    才用 lightweight 省略媒体；本项目只有本地存储，等价于上游的 LOCAL 分支。
+4. **备份格式按上游契约实现**。``task.json`` / ``data`` / ``job`` 的字段白名单直接
+   照搬 ``_prepare_task_meta`` / ``_prepare_data_meta`` / ``_prepare_job_meta``
+   （``_TASK_META_FIELDS`` 等常量），``segment_size`` 缺失时用上游
+   ``_calculate_segment_size`` 从 jobs 反推，custom segments 用
+   ``_parse_segment_frames``。因此 CVAT v2.59.1 起的项目/任务备份（``Version.V1``
+   同样是 ``"1.0"``）可以直接导入，导入顺序也与 ``_ImporterBase._import_task`` 一致。
+
+   唯一无法照搬的是媒体：上游把 ``data/`` 原样拷回 ``raw/`` 后**重跑一遍上传流程**
+   （chunk 生成、manifest 索引），本项目没有 chunk 存储，改为按 ``data/manifest.jsonl``
+   的顺序直接落成 ``Asset``（``_collect_media`` / ``_plan_media`` / ``_land_media``）。
+   manifest 是上游帧序的唯一真源：它在上传时就按 ``frame_filter`` 采样生成，删除帧
+   只写 ``deleted_frames``、不改 manifest 也不删原图，所以「按 manifest 顺序顺排」
+   就是正确帧号，不需要为删除帧做折帧。
 """
 
 from __future__ import annotations
@@ -39,10 +52,12 @@ from __future__ import annotations
 import io
 import json
 import re
+import tarfile
 import zipfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from typing import Any
 
 from PIL import Image
 from sqlalchemy import select
@@ -73,6 +88,12 @@ ANNOTATIONS_FILENAME = "annotations.json"
 DATA_DIRNAME = "data"
 TASK_DIRNAME_TEMPLATE = "task_{}"
 
+# ``_ProjectBackupBase.ANNOTATION_GUIDE_FILENAME``（本项目没有对应表，只用于提示）
+ANNOTATION_GUIDE_FILENAME = "annotation_guide.md"
+
+# ``_TaskBackupBase.MEDIA_MANIFEST_FILENAME``：上游帧序的真源
+MEDIA_MANIFEST_FILENAME = "manifest.jsonl"
+
 # 项目备份里任务子目录，例如 "task_0/"
 _TASK_SUBDIR_RE = re.compile(r"^task_(\d+)/")
 
@@ -99,6 +120,280 @@ class ImportResult:
     shapes: int
     labels: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# 上游格式契约：字段白名单、分段推算、媒体清单
+#
+# 这几段是从 ``cvat/apps/engine/backup.py``（v2.84.1）原样搬过来的纯逻辑，
+# 作用只有一个：让「什么样的备份算合法」由上游定义，而不是由本项目的数据模型定义。
+# ---------------------------------------------------------------------------
+
+# ``_TaskBackupBase._prepare_task_meta`` 的 allowed_fields
+_TASK_META_FIELDS = frozenset({"name", "bug_tracker", "status", "subset", "labels"})
+
+# ``_TaskBackupBase._prepare_data_meta`` 的 allowed_fields
+_DATA_META_FIELDS = frozenset(
+    {
+        "chunk_size",
+        "image_quality",
+        "start_frame",
+        "stop_frame",
+        "frame_filter",
+        "chunk_type",
+        "storage_method",
+        "storage",
+        "sorting_method",
+        "deleted_frames",
+        "custom_segments",
+        "job_file_mapping",
+        "validation_layout",
+    }
+)
+
+# ``_TaskBackupBase._prepare_job_meta`` 的 allowed_fields
+_JOB_META_FIELDS = frozenset({"status", "type"})
+
+_IMAGE_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"})
+_ARCHIVE_SUFFIXES = (".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".tbz2", ".zip", ".tar")
+
+# 上游能把它们当媒体，本项目的数据模型表达不了：明确拒收，别静默导成空任务
+_UNSUPPORTED_SUFFIXES = frozenset(
+    {".mp4", ".avi", ".mkv", ".mov", ".webm", ".m4v", ".mp3", ".wav", ".pcd", ".rar", ".7z", ".pdf"}
+)
+
+# 需要子标签（skeleton）或三维（cuboid）才能表达的标签类型
+_UNSUPPORTED_LABEL_TYPES = frozenset({"skeleton", "cuboid"})
+
+_VIDEO_SUFFIXES = frozenset({".mp4", ".avi", ".mkv", ".mov", ".webm", ".m4v"})
+
+
+def _prepare_meta(allowed_fields: frozenset[str], meta: dict) -> dict:
+    """上游 ``_BackupBase._prepare_meta``：裁掉白名单之外的字段。
+
+    上游是「DRF serializer 整流 → 按白名单裁剪」；本项目没有 serializer，入参就是 zip
+    里的原始 dict，所以直接按 key 裁剪，效果等价。就地修改并返回同一个 dict。
+    """
+    for key in list(meta.keys()):
+        if key not in allowed_fields:
+            meta.pop(key)
+    return meta
+
+
+def _calculate_segment_size(jobs: list[dict]) -> tuple[int, int]:
+    """上游 ``_ImporterBase._calculate_segment_size``。
+
+    上游把 ``segment_size`` / ``overlap`` 从 ``task.json`` 里裁掉了（不在
+    ``_prepare_task_meta`` 白名单内），导入时靠第一个标注作业的区间反推。
+    """
+    annotation_jobs = [job for job in jobs if job.get("type", "annotation") == "annotation"]
+    if not annotation_jobs:
+        raise BackupError("备份包的 jobs 里没有标注作业，无法推算 segment_size")
+
+    first = annotation_jobs[0]
+    segment_size = int(first["stop_frame"]) - int(first["start_frame"]) + 1
+    overlap = (
+        0
+        if len(annotation_jobs) == 1
+        else int(first["stop_frame"]) - int(annotation_jobs[1]["start_frame"]) + 1
+    )
+    return max(segment_size, 0), max(overlap, 0)
+
+
+def _parse_segment_frames(jobs: list[dict]) -> list[list[str]]:
+    """上游 ``_ImporterBase._parse_segment_frames``：custom segments 的 job → files。"""
+    segments: list[list[str]] = []
+    for index, segment in enumerate(jobs):
+        start = int(segment["start_frame"])
+        stop = int(segment["stop_frame"])
+        size = stop - start + 1
+        frames = segment.get("frames") or []
+        if frames:
+            if not set(frames).issubset(range(start, stop + 1)):
+                raise BackupError(f"备份里第 {index + 1} 个作业的 frames 超出 start/stop 区间")
+            size = len(set(frames))
+        files = segment.get("files")
+        if not files:
+            raise BackupError(
+                "备份使用了自定义分段（custom_segments），但作业缺少 files 字段，无法确定帧顺序"
+            )
+        if len(files) != size:
+            raise BackupError(f"备份里第 {index + 1} 个作业的文件数与帧数不一致")
+        segments.append([str(name) for name in files])
+    return segments
+
+
+def _suffix_of(name: str) -> str:
+    lower = name.lower()
+    for suffix in _ARCHIVE_SUFFIXES:
+        if lower.endswith(suffix):
+            return suffix
+    return PurePosixPath(lower).suffix
+
+
+def _manifest_entries(zf: zipfile.ZipFile, subdir: str) -> list[dict]:
+    """读 ``data/manifest.jsonl``，按上游 ``ImageManifestManager`` 的格式。
+
+    文件是 JSON Lines：前两行是 ``{"version": "1.1"}`` / ``{"type": "images"}``
+    （``BASE_INFORMATION = {"version": 1, "type": 2}``），之后每行一帧，
+    ``full_name = name + extension``。这里按「有没有 name/extension」判定数据行，
+    比按行数跳过更稳（上游自己也有过滤后的 manifest）。
+    """
+    path = f"{subdir}{DATA_DIRNAME}/{MEDIA_MANIFEST_FILENAME}"
+    try:
+        raw = zf.read(path)
+    except KeyError:
+        return []
+
+    entries: list[dict] = []
+    for line in raw.decode("utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            item = json.loads(line)
+        except ValueError as exc:
+            raise BackupError(f"{path} 不是合法的 JSON Lines") from exc
+        if not isinstance(item, dict) or "name" not in item or "extension" not in item:
+            continue
+        entries.append(item)
+    return entries
+
+
+def _extract_archive(raw: bytes, suffix: str) -> dict[str, bytes]:
+    """把内嵌压缩包里的图片解到内存（上游支持 zip/rar/7z/pdf，这里只有 zip/tar）。"""
+    members: dict[str, bytes] = {}
+    try:
+        if suffix == ".zip":
+            with zipfile.ZipFile(io.BytesIO(raw)) as inner:
+                for info in inner.infolist():
+                    if info.is_dir():
+                        continue
+                    members[info.filename.replace("\\", "/")] = inner.read(info)
+        else:
+            with tarfile.open(fileobj=io.BytesIO(raw), mode="r:*") as inner:
+                for member in inner.getmembers():
+                    if not member.isfile():
+                        continue
+                    handle = inner.extractfile(member)
+                    if handle is not None:
+                        members[member.name.replace("\\", "/")] = handle.read()
+    except Exception:  # noqa: BLE001 包坏了就当没有，交给 manifest 报缺失
+        return {}
+    return {name: data for name, data in members.items() if _suffix_of(name) in _IMAGE_SUFFIXES}
+
+
+def _collect_media(zf: zipfile.ZipFile, subdir: str) -> tuple[dict[str, bytes], list[str]]:
+    """把 ``data/`` 里的图片收进内存池，key 是相对 ``data/`` 的路径。
+
+    上游 LOCAL 备份的 ``data/`` 是 ``raw/`` 的镜像，三种可能都有：散图（最常见）、
+    当初上传的压缩包（``images.zip``）、以及 ``related_images/``。散图直取，压缩包
+    就地解开（内层 key 记成 ``包名!/成员``），关联图/说明文件忽略。
+    """
+    prefix = f"{subdir}{DATA_DIRNAME}/"
+    pool: dict[str, bytes] = {}
+    ignored: list[str] = []
+
+    for name in zf.namelist():
+        if name.endswith("/") or not name.startswith(prefix):
+            continue
+        rel = name[len(prefix) :].lstrip("/")
+        if rel == MEDIA_MANIFEST_FILENAME or "/related_images/" in f"/{rel}":
+            continue
+
+        suffix = _suffix_of(rel)
+        if suffix in _IMAGE_SUFFIXES:
+            pool[rel] = zf.read(name)
+        elif suffix in _ARCHIVE_SUFFIXES:
+            for member, data in _extract_archive(zf.read(name), suffix).items():
+                pool[f"{rel}!/{member}"] = data
+        elif suffix in _UNSUPPORTED_SUFFIXES:
+            ignored.append(f"{rel}（{suffix} 暂不支持）")
+        else:
+            ignored.append(f"{rel}（非图片）")
+
+    return pool, ignored
+
+
+def _plan_media(
+    entries: list[dict],
+    pool: dict[str, bytes],
+    fallback_order: list[str],
+) -> tuple[list[tuple[str, bytes]], list[str]]:
+    """给出「按什么顺序落帧」：有 manifest 就按 manifest，否则按 job files / 自然序。
+
+    这是导入正确性的关键：上游的帧号是 manifest 顺序（上传时按 ``sorting_method``
+    排好、按 ``frame_filter`` 采样），文件名本身不一定有序，自然序会错位。
+    """
+    plan: list[tuple[str, bytes]] = []
+    missing: list[str] = []
+
+    if entries:
+        by_basename: dict[str, str] = {}
+        for key in pool:
+            by_basename.setdefault(PurePosixPath(key.split("!/")[-1]).name, key)
+
+        for entry in entries:
+            full = f"{entry.get('name', '')}{entry.get('extension', '')}".lstrip("/")
+            key = full if full in pool else by_basename.get(PurePosixPath(full).name)
+            data = pool.pop(key, None) if key else None
+            if data is None:
+                missing.append(full or "（manifest 条目缺少 name）")
+                continue
+            plan.append((PurePosixPath(full).name or key, data))
+        return plan, missing
+
+    ordered = [name for name in fallback_order if name in pool]
+    ordered += sorted((name for name in pool if name not in ordered), key=_natural_key)
+    for name in ordered:
+        data = pool.pop(name, None)
+        if data is not None:
+            plan.append((PurePosixPath(name).name, data))
+    return plan, missing
+
+
+def _land_media(
+    db: AsyncSession, task: Task, plan: list[tuple[str, bytes]]
+) -> tuple[int, list[str]]:
+    """按计划顺序把图片落进内容寻址存储并登记 ``Asset``，帧号从 0 连续编号。"""
+    frame = 0
+    skipped: list[str] = []
+    used: set[str] = set()
+
+    for name, data in plan:
+        try:
+            image = Image.open(io.BytesIO(data))
+            width, height = image.size
+            ext = (image.format or "jpeg").lower()
+        except Exception:  # noqa: BLE001 损坏文件跳过，不让整包失败
+            skipped.append(f"{name}（不是可解码的图片）")
+            continue
+
+        rel_path, sha256 = storage.save_image(data, ext)
+
+        asset_name = name or f"frame_{frame:06d}.jpg"
+        if asset_name in used:
+            # 同任务内重名：加帧号前缀保证唯一（上游 Image.path 也是按帧唯一）
+            stem, dot, suffix = asset_name.rpartition(".")
+            asset_name = f"{frame:06d}_{stem}.{suffix}" if dot else f"{frame:06d}_{asset_name}"
+        used.add(asset_name)
+
+        db.add(
+            Asset(
+                task_id=task.id,
+                frame=frame,
+                name=asset_name[:1024],
+                rel_path=rel_path,
+                sha256=sha256,
+                size=len(data),
+                width=width,
+                height=height,
+                mime=f"image/{ext}",
+            )
+        )
+        frame += 1
+
+    return frame, skipped
 
 
 # ---------------------------------------------------------------------------
@@ -438,7 +733,8 @@ def _coerce(value: str | None, allowed: set[str], default: str) -> str:
     return value if value in allowed else default
 
 
-def _read_json(zf: zipfile.ZipFile, path: str, *, required: bool) -> dict:
+def _read_json(zf: zipfile.ZipFile, path: str, *, required: bool) -> Any:
+    """读 zip 内的 JSON。返回类型不固定：``annotations.json`` 上游写的是数组。"""
     try:
         raw = zf.read(path)
     except KeyError as exc:
@@ -495,11 +791,15 @@ async def _create_labels(
     task_id: int | None = None,
     reuse: dict[str, int] | None = None,
     allow_create: bool = True,
+    skipped: list[str] | None = None,
 ) -> dict[str, int]:
     """``_ImporterBase._create_labels``：返回 ``{label 名: 新 id}``。
 
     项目导入时传 ``reuse``（项目标签映射）并关闭 ``allow_create``，
     与上游一样要求任务只能使用项目里已存在的标签。
+
+    ``skeleton`` / ``cuboid`` 这两类标签上游可以建，本项目没有子标签表和三维支持，
+    建出来只会变成 ``any`` 并让引用它的形状全部错位，所以直接跳过并记录说明。
     """
     name_map: dict[str, int] = dict(reuse or {})
 
@@ -508,12 +808,18 @@ async def _create_labels(
         if not name or name in name_map or not allow_create:
             continue
 
+        raw_type = str(item.get("type") or "").strip() or "any"
+        if raw_type in _UNSUPPORTED_LABEL_TYPES:
+            if skipped is not None:
+                skipped.append(f"标签「{name}」（{raw_type}，本系统不支持），已跳过")
+            continue
+
         label = Label(
             project_id=project_id,
             task_id=task_id,
             name=name[:64],
             color=str(item.get("color") or "")[:8],
-            type=_coerce(item.get("type"), _LABEL_TYPES, "any"),
+            type=_coerce(raw_type, _LABEL_TYPES, "any"),
         )
         db.add(label)
         await db.flush()
@@ -551,77 +857,102 @@ def _attributes_dict(payload: list[dict] | None) -> dict[str, str]:
     return result
 
 
-def _import_media(
-    db: AsyncSession, task: Task, zf: zipfile.ZipFile, subdir: str, names: list[str]
-) -> tuple[int, list[str]]:
-    """把 ``data/`` 里的图片落进内容寻址存储并登记 Asset，返回 (帧数, 跳过列表)。"""
-    frame = 0
-    skipped: list[str] = []
-    for name in names:
-        try:
-            data = zf.read(f"{subdir}{DATA_DIRNAME}/{name}")
-        except KeyError:
-            skipped.append(f"{name}（包内缺失）")
-            continue
-        try:
-            image = Image.open(io.BytesIO(data))
-            width, height = image.size
-            ext = (image.format or "jpg").lower()
-        except Exception:
-            skipped.append(f"{name}（不是图片）")
-            continue
+def _job_stage(item: dict) -> str:
+    """作业阶段。上游备份里没有 ``stage``（被 ``_prepare_job_meta`` 裁掉了），
+    只能从 ``status`` 保守推断：只有 validation 状态才进验收前的验证阶段。"""
+    stage = str(item.get("stage") or "").strip()
+    if stage in _JOB_STAGES:
+        return stage
+    return "validation" if str(item.get("status") or "").strip() == "validation" else "annotation"
 
-        rel_path, sha256 = storage.save_image(data, ext)
-        db.add(
-            Asset(
-                task_id=task.id,
-                frame=frame,
-                name=name,
-                rel_path=rel_path,
-                sha256=sha256,
-                size=len(data),
-                width=width,
-                height=height,
-                mime=f"image/{ext}",
-            )
-        )
-        frame += 1
-    return frame, skipped
+
+def _job_state(item: dict, has_work: bool) -> str:
+    """作业状态。
+
+    本项目导出的备份里有 ``state``（new/in progress/...），直接用。
+    上游的 ``status`` 是派生字段，取值 ``annotation`` / ``validation`` / ``completed``，
+    与本项目的 ``state`` 值域不同，需要映射：completed 才算完成，其余按有没有标注
+    区分「未开始」和「进行中」。
+    """
+    state = str(item.get("state") or "").strip()
+    if state in _JOB_STATES:
+        return state
+
+    status = str(item.get("status") or "").strip()
+    if status == "completed":
+        return "completed"
+    if status == "validation" or has_work:
+        return "in progress"
+    return "new"
+
+
+def _annotation_payloads(annotations: Any) -> list[dict]:
+    """``annotations.json`` 的容器有两种：本项目写对象（job 序号 → 数据），上游写数组。
+
+    上游 ``_write_annotations`` 用 ``rapidjson.dump(generator, f)`` 流式写出，实测结果是
+    ``[{"tags":..., "shapes":...}, {...}]``，顺序与 ``task.json`` 的 jobs 一致。
+    """
+    if isinstance(annotations, list):
+        return [item if isinstance(item, dict) else {} for item in annotations]
+    if isinstance(annotations, dict):
+        keys = sorted(annotations, key=lambda key: int(key) if str(key).isdigit() else 0)
+        return [annotations[key] if isinstance(annotations[key], dict) else {} for key in keys]
+    if not annotations:
+        return []
+    raise BackupError("annotations.json 结构无法识别（既不是数组也不是对象）")
 
 
 def _import_annotations(
     db: AsyncSession,
-    jobs: list[Job],
-    annotations: dict,
+    jobs: list[Job | None],
+    payloads: list[dict],
     label_ids: dict[str, int],
+    frames: int,
 ) -> tuple[int, list[str]]:
     """``TaskImporter._create_annotations`` 的简化版：按 job 顺序逐条落库。
 
-    上游走 ``dm.task.put_job_data`` 的整包替换，本项目一个 job 的标注量有限，
-    直接逐条 INSERT 即可；label 名字找不到（项目里没有该标签）时跳过该对象。
+    上游把每个 job 的 LabeledDataSerializer 数据整包 ``put_job_data`` 替换；本项目
+    一个 job 的标注量有限，直接逐条 INSERT 即可。以下情况跳过该对象并记说明：
+    标签名找不到（项目里没有该标签）、帧号越界（备份的 manifest 与标注帧数不一致）、
+    ``tracks``（视频轨道）与 ``elements``（骨架子形状）本系统表达不了。
+
+    ``jobs`` 与 ``payloads`` 都必须与 ``task.json`` 的 jobs 等长且顺序一致，
+    GT 作业位置传 ``None`` 占位，避免与 annotations 数组错位。
     """
     count = 0
     skipped: list[str] = []
 
-    keys = sorted(annotations.keys(), key=lambda key: int(key) if str(key).isdigit() else 0)
+    for job, payload in zip(jobs, payloads, strict=False):
+        if job is None:
+            continue
 
-    for job, key in zip(jobs, keys, strict=False):
-        payload = annotations.get(key) or {}
+        for track in payload.get("tracks") or []:
+            if isinstance(track, dict):
+                skipped.append(
+                    f"视频轨道「{track.get('label') or ''}」（本系统只支持逐帧标注）"
+                )
 
         for shape in payload.get("shapes") or []:
             label_name = str(shape.get("label") or "")
             label_id = label_ids.get(label_name)
             shape_type = _coerce(shape.get("type"), _SHAPE_TYPES, "")
+            frame = int(shape.get("frame") or 0)
             if label_id is None or not shape_type:
-                skipped.append(f"帧 {shape.get('frame')} 的 {shape_type or '未知类型'}（标签缺失）")
+                skipped.append(f"帧 {frame} 的 {shape_type or '未知类型'}（标签缺失）")
                 continue
+            if frame < 0 or (frames and frame >= frames):
+                skipped.append(f"帧 {frame} 的 {shape_type}（超出 {frames} 帧范围）")
+                continue
+            if shape.get("elements"):
+                skipped.append(f"帧 {frame} 的 {shape_type} 子形状（骨架/子标签不支持）")
+
             group = shape.get("group")
             db.add(
                 LabeledShape(
                     job_id=job.id,
                     label_id=label_id,
                     type=shape_type,
-                    frame=int(shape.get("frame") or 0),
+                    frame=frame,
                     group_id=int(group) if group else None,
                     source=_coerce(shape.get("source"), _SOURCES, "manual"),
                     points=list(shape.get("points") or []),
@@ -638,15 +969,20 @@ def _import_annotations(
         for tag in payload.get("tags") or []:
             label_name = str(tag.get("label") or "")
             label_id = label_ids.get(label_name)
+            frame = int(tag.get("frame") or 0)
             if label_id is None:
-                skipped.append(f"帧 {tag.get('frame')} 的图级标签（标签缺失）")
+                skipped.append(f"帧 {frame} 的图级标签（标签缺失）")
                 continue
+            if frame < 0 or (frames and frame >= frames):
+                skipped.append(f"帧 {frame} 的图级标签（超出 {frames} 帧范围）")
+                continue
+
             group = tag.get("group")
             db.add(
                 LabeledTag(
                     job_id=job.id,
                     label_id=label_id,
-                    frame=int(tag.get("frame") or 0),
+                    frame=frame,
                     group_id=int(group) if group else None,
                     source=_coerce(tag.get("source"), _SOURCES, "manual"),
                     attributes=_attributes_dict(tag.get("attributes")),
@@ -655,6 +991,7 @@ def _import_annotations(
             count += 1
 
     return count, skipped
+
 
 
 async def import_task(
@@ -667,83 +1004,150 @@ async def import_task(
     label_ids: dict[str, int] | None = None,
     allow_create_labels: bool = True,
 ) -> ImportResult:
-    """``TaskImporter.import_task``：从 ``task.json + annotations.json + data/`` 还原任务。"""
+    """``TaskImporter.import_task``：从 ``task.json + annotations.json + data/`` 还原任务。
+
+    读取顺序照搬上游 ``_ImporterBase._import_task``：先按白名单裁剪 ``task.json`` 与
+    ``data``，再定 segment_size（custom segments 走 ``_parse_segment_frames``，否则
+    ``_calculate_segment_size``），然后建标签、落媒体、建作业、写标注。
+
+    与上游唯一的实现差异在媒体这一步：上游把 ``data/`` 拷回 ``raw/`` 后重跑上传流程
+    （重新生成 chunk 与索引），本项目没有 chunk 存储，改为按 ``data/manifest.jsonl``
+    的顺序直接落成 ``Asset``。
+    """
     with zipfile.ZipFile(archive) as zf:
         manifest = _read_json(zf, f"{subdir}{TASK_MANIFEST_FILENAME}", required=True)
         _check_version(manifest, filename=f"{subdir}{TASK_MANIFEST_FILENAME}")
 
         annotations = _read_json(zf, f"{subdir}{ANNOTATIONS_FILENAME}", required=False)
-        jobs_payload: list[dict] = manifest.get("jobs") or []
-        data_payload: dict = manifest.get("data") or {}
+        jobs_payload: list[dict] = [
+            job for job in (manifest.get("jobs") or []) if isinstance(job, dict)
+        ]
 
-        names = _ordered_media_names(zf, subdir, jobs_payload)
+        # ``_prepare_task_meta`` / ``_prepare_data_meta``：白名单之外的一律裁掉
+        task_payload = _prepare_meta(_TASK_META_FIELDS, dict(manifest))
+        data_payload = _prepare_meta(_DATA_META_FIELDS, dict(manifest.get("data") or {}))
+
+        name = str(task_payload.get("name") or "imported task")
+        chunk_type = str(data_payload.get("chunk_type") or "").lower()
+        entries = _manifest_entries(zf, subdir)
+        pool, ignored = _collect_media(zf, subdir)
+
+        extensions = {str(entry.get("extension") or "").lower() for entry in entries}
+        if chunk_type == "video" or extensions & _VIDEO_SUFFIXES:
+            raise BackupError(
+                f"任务「{name}」是视频任务（chunk_type={chunk_type or 'video'}），"
+                "本系统只支持图片任务；请先在 CVAT 里切成图片帧再备份"
+            )
+        if ".pcd" in extensions:
+            raise BackupError(f"任务「{name}」是三维点云任务，本系统只支持二维图片")
+
+        plan, missing = _plan_media(
+            entries, pool, _ordered_media_names(zf, subdir, jobs_payload)
+        )
+        if not plan:
+            raise BackupError(
+                f"任务「{name}」的备份里没有可导入的图片"
+                f"（{len(ignored) + len(missing)} 项无法识别，可能是压缩包内格式不受支持）"
+            )
+
+        # segment_size / overlap：本项目导出的备份带原始值；上游把它们裁掉了，按 jobs 反推
+        custom_segments = bool(data_payload.get("custom_segments"))
+        segment_size = 0
+        overlap: int | None = None
+        if manifest.get("segment_size") is not None:
+            segment_size = int(manifest.get("segment_size") or 0)
+            raw_overlap = manifest.get("overlap")
+            overlap = int(raw_overlap) if raw_overlap not in (None, "") else None
+        elif custom_segments and jobs_payload:
+            # 自定义分段：只校验 files 与帧数是否对得上，帧顺序本身由 manifest 决定
+            _parse_segment_frames(
+                [job for job in jobs_payload if job.get("type", "annotation") == "annotation"]
+            )
+        elif jobs_payload:
+            segment_size, computed_overlap = _calculate_segment_size(jobs_payload)
+            overlap = computed_overlap or None
 
         task = Task(
             project_id=project_id,
-            name=str(manifest.get("name") or "imported task")[:256],
+            name=name[:256],
             owner_id=owner_id,
-            subset=str(manifest.get("subset") or "")[:64],
-            status=_coerce(manifest.get("status"), {"annotation", "validation", "completed"}, "annotation"),
-            bug_tracker=str(manifest.get("bug_tracker") or "")[:2000],
+            subset=str(task_payload.get("subset") or "")[:64],
+            status=_coerce(
+                task_payload.get("status"),
+                {"annotation", "validation", "completed"},
+                "annotation",
+            ),
+            bug_tracker=str(task_payload.get("bug_tracker") or "")[:2000],
             image_quality=int(data_payload.get("image_quality") or 50),
             sorting_method=_coerce(
                 data_payload.get("sorting_method"),
                 {"lexicographical", "natural", "predefined", "random"},
                 "lexicographical",
             ),
-            segment_size=int(manifest.get("segment_size") or 0),
-            overlap=manifest.get("overlap"),
+            segment_size=segment_size,
+            overlap=overlap,
         )
         db.add(task)
         await db.flush()
 
+        skipped: list[str] = list(ignored)
+        skipped.extend(f"{item}（manifest 里有、包里没有）" for item in missing)
+
         label_map = await _create_labels(
             db,
-            manifest.get("labels") or [],
+            task_payload.get("labels") or [],
             task_id=task.id if project_id is None else None,
             reuse=label_ids,
             allow_create=allow_create_labels,
+            skipped=skipped,
         )
 
-        frames, skipped = _import_media(db, task, zf, subdir, names)
+        frames, media_skipped = _land_media(db, task, plan)
+        skipped.extend(media_skipped)
 
-    # 建作业：按备份里的 jobs 恢复阶段/状态；没有 jobs 字段就建一个覆盖全部帧的作业
+    # 建作业：与 annotations 数组严格同序；GT 作业本系统表达不了，用 None 占位保持对齐
+    payloads = _annotation_payloads(annotations)
+    job_slots: list[Job | None] = []
+
     if jobs_payload:
-        for item in jobs_payload:
+        for index, item in enumerate(jobs_payload):
+            if _coerce(item.get("type"), {"annotation", "ground_truth"}, "annotation") != "annotation":
+                skipped.append(f"第 {index + 1} 个 GT 作业（需要帧列表，本系统暂不支持），已跳过")
+                job_slots.append(None)
+                continue
+
             start = max(int(item.get("start_frame") or 0), 0)
             stop = int(item.get("stop_frame") or 0)
             if frames:
                 stop = min(stop, frames - 1)
                 start = min(start, stop)
-            db.add(
-                Job(
-                    task_id=task.id,
-                    start_frame=start,
-                    stop_frame=max(stop, 0),
-                    stage=_coerce(item.get("stage"), _JOB_STAGES, "annotation"),
-                    # 上游导入后 stage/state 由 initialize_task 按默认值重建；
-                    # 本项目直接把备份里的值写回，避免还原后作业阶段丢失。
-                    state=_coerce(item.get("state") or item.get("status"), _JOB_STATES, "new"),
-                    type=_coerce(item.get("type"), {"annotation", "ground_truth"}, "annotation"),
-                    assignee_id=None,
-                )
-            )
-    else:
-        db.add(
-            Job(
+
+            payload = payloads[index] if index < len(payloads) else {}
+            job = Job(
                 task_id=task.id,
-                start_frame=0,
-                stop_frame=max(frames - 1, 0),
+                start_frame=start,
+                stop_frame=max(stop, 0),
+                stage=_job_stage(item),
+                state=_job_state(item, bool(payload.get("shapes") or payload.get("tags"))),
+                type="annotation",
                 assignee_id=None,
             )
+            db.add(job)
+            job_slots.append(job)
+    else:
+        job = Job(
+            task_id=task.id,
+            start_frame=0,
+            stop_frame=max(frames - 1, 0),
+            state=_job_state({}, bool(payloads)),
+            assignee_id=None,
         )
+        db.add(job)
+        job_slots.append(job)
 
     await db.flush()
-    created_jobs = list(
-        await db.scalars(select(Job).where(Job.task_id == task.id).order_by(Job.id))
-    )
 
-    shapes, shape_skipped = _import_annotations(db, created_jobs, annotations, label_map)
+    shapes, shape_skipped = _import_annotations(db, job_slots, payloads, label_map, frames)
     skipped.extend(shape_skipped)
 
     task.size = frames
@@ -763,6 +1167,7 @@ async def import_task(
 
 async def import_project(db: AsyncSession, *, owner_id: int, archive: Path) -> ImportResult:
     """``ProjectImporter.import_project``：项目元数据 + 每个 ``task_<n>/`` 子目录。"""
+    skipped: list[str] = []
     with zipfile.ZipFile(archive) as zf:
         manifest = _read_json(zf, PROJECT_MANIFEST_FILENAME, required=True)
         _check_version(manifest, filename=PROJECT_MANIFEST_FILENAME)
@@ -777,8 +1182,12 @@ async def import_project(db: AsyncSession, *, owner_id: int, archive: Path) -> I
         await db.flush()
 
         project_labels = await _create_labels(
-            db, manifest.get("labels") or [], project_id=project.id
+            db, manifest.get("labels") or [], project_id=project.id, skipped=skipped
         )
+
+        # 上游项目备份还可能带标注指引（annotation_guide.md + assets/），本项目没有对应表
+        if any(name.startswith(ANNOTATION_GUIDE_FILENAME) for name in zf.namelist()):
+            skipped.append("项目标注指引（本系统不保存 annotation guide）")
 
         subdirs = sorted(
             {
@@ -791,7 +1200,6 @@ async def import_project(db: AsyncSession, *, owner_id: int, archive: Path) -> I
 
     frames = 0
     shapes = 0
-    skipped: list[str] = []
     for subdir in subdirs:
         result = await import_task(
             db,
