@@ -20,10 +20,13 @@ dependencies = [
     "numpy>=2.4.6",
 ]
 
-# 训练相关依赖体积大（torch CUDA 轮子 2.8GB+），默认不装，需要训练时再装：
-#   uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
-#   uv pip install ultralytics
-# 这里的 extras 只是把版本约束记下来，方便 uv pip install -e ".[train]" 时对齐。
+# 训练相关依赖体积大（torch CUDA 轮子 2.8GB+），默认不装，要训练时再装：
+#   uv sync --extra train
+#
+# torch / torchvision 的来源由文件末尾的 [[tool.uv.index]] + [tool.uv.sources] 指定为
+# CUDA 13.0 轮子（download.pytorch.org/whl/cu130）。那两个 index 是 explicit 的，
+# 只对显式 source 的包生效，不影响其余依赖走 PyPI / 清华镜像。
+# 不装 train extra 时 torch 不在依赖集里，那两段配置不会被访问。
 [project.optional-dependencies]
 train = [
     "torch>=2.7",
@@ -33,6 +36,11 @@ train = [
     # training.py 用 psutil 采内存占用。两者体积可接受，归到训练这组一起装。
     "opencv-python-headless>=4.9",
     "psutil>=5.9",
+    # models_api.py 的 ALLOWED_SUFFIXES 允许上传 .onnx，而 ultralytics 加载 .onnx 走
+    # nn/backends/onnx.py（onnxruntime.InferenceSession）。缺它会「上传成功、推理报
+    # ModuleNotFoundError」，所以必须跟训练这组一起装。onnx 包本身只用于导出，本项目
+    # 没有导出功能，不装。
+    "onnxruntime>=1.20",
 ]
 
 [dependency-groups]
@@ -66,3 +74,28 @@ ignore = ["E501"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+
+# ---------------------------------------------------------------- 训练依赖的源
+#
+# PyPI 上的 torch 在 Windows 是 CPU-only 轮子（Linux 才是 CUDA 版）。也就是说
+# 从 PyPI 装出来的 torch 永远是 +cpu，torch.cuda.is_available() 恒为 False，
+# sam.py 的 device 选择与 trainings.py 的 /device 接口就永远走 CPU 分支。
+# 要真正用上显卡，必须把 torch / torchvision 指到 PyTorch 官方的 CUDA 索引。
+#
+# 钉 cu130 的理由：
+#   1. 本机是 RTX 5060 Laptop（Blackwell / sm_120），需要 CUDA 12.8+ 编译的轮子；
+#   2. cu130 是当前官方索引里版本最新的一档（torch 2.14.x），cu128 停在 2.11
+#      已经落后一个 minor；
+#   3. 驱动 610.88 支持 CUDA 13.x。
+#
+# explicit = true：该索引只在被 [tool.uv.sources] 显式引用时才参与解析，
+# 其余依赖照旧走 UV_DEFAULT_INDEX（容器里是清华镜像），不会因为多了这两行
+# 就把整棵依赖树都去 PyTorch 官网上找一遍。
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu130" }]
+torchvision = [{ index = "pytorch-cu130" }]

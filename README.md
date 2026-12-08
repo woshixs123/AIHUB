@@ -73,8 +73,10 @@ docker compose down                 # 停（数据在 server/data 与 aihub-db-d
 
 - **两个自建镜像**：`server`（Python + uv + FastAPI）与 `ui`（node 构建 → nginx 托管）。
   改了前端或后端都要 `docker compose up -d --build` 重建对应镜像，不再手工构建 dist。
-- **默认镜像不含训练能力**。torch / ultralytics / opencv 合计 2–3 GB，默认不打进镜像；
-  要训练或自动标注就 `INSTALL_TRAIN=1 docker compose up -d --build`（或写进 `.env`）。
+- **默认镜像不含训练能力**。CUDA 版 torch / ultralytics / opencv / onnxruntime 合计 3–4 GB，
+  默认不打进镜像；要训练或自动标注就 `INSTALL_TRAIN=1 docker compose up -d --build`
+  （或写进 `.env`）。注意 torch 走 `download.pytorch.org`，不受内置镜像源影响，这一步会明显变慢；
+  容器里要用上显卡还得给 compose 配 nvidia runtime，否则装了也是 CPU 模式。
   标注、导出、备份、导入这些在默认镜像里全都可用。
 - **国内拉不到 PyPI 时**在 `.env` 里设 `BUILD_HTTP_PROXY`（镜像源已内置，代理是给容器出网用的）。
 - 全栈用的是**独立的 postgres 容器**，与宿主机那套 PostgreSQL 是两个库。
@@ -296,23 +298,30 @@ API 侧每 3 秒同步进数据库，所以训练不会占用 Web 进程、也�
 
 ```bash
 cd server
-# GPU（推荐）：RTX 50 系（sm_120）必须用 CUDA 12.8 轮子
-uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
-uv pip install ultralytics
+uv sync --extra train
 ```
 
-CPU 环境把第一条换成 `uv pip install torch torchvision`（体积小很多，速度慢）。
+一条命令装齐 torch / torchvision / ultralytics / opencv / psutil / onnxruntime。
 
-> 本机实测：`download.pytorch.org` 的 torch 轮子有 2.86GB，走 `uv pip install`
-> 时曾卡在下载阶段近一小时（进程 CPU 占用接近 0）。如果遇到同样情况，直接
-> 下载轮子再离线装，几十秒就能装完：
->
-> ```bash
-> curl -L -C - -o torch.whl "https://download.pytorch.org/whl/cu128/torch-2.9.1%2Bcu128-cp311-cp311-win_amd64.whl"
-> curl -L -o tv.whl "https://download.pytorch.org/whl/cu128/torchvision-0.24.1%2Bcu128-cp311-cp311-win_amd64.whl"
-> uv pip install --no-index torch.whl tv.whl   # 先装这两个，-deps 由 ultralytics 补
-> uv pip install ultralytics
-> ```
+- **torch 是 CUDA 版，不是 PyPI 的 CPU 版。** `pyproject.toml` 末尾用
+  `[[tool.uv.index]]`（`pytorch-cu130`，`explicit = true`）+ `[tool.uv.sources]`
+  把 torch / torchvision 钉到 `download.pytorch.org/whl/cu130`。原因：PyPI 上
+  **Windows 的 torch 恒为 `+cpu`**，装完 `torch.cuda.is_available()` 是 False，
+  显卡完全用不上——`sam.py` 的 device 选择和训练都会退回 CPU。
+- 首次安装要下约 1.9 GB（实测 11 分钟）；之后有 uv 缓存，重装只要十几秒。
+- **不要再用 `uv pip install torch --index-url ...` 单独装**：下次 `uv sync`
+  会按 `uv.lock` 把它改回去。要换 CUDA 版本就改 pyproject 里的 index url，再 `uv lock`。
+- **无 NVIDIA 卡的机器**：把 `[tool.uv.sources]` 下那两行注释掉再 `uv lock`，
+  否则照样会拉 1.9 GB CUDA 轮子。
+- 验证是否生效：`GET /api/trainings/presets` 返回的 `gpu.cuda` / `gpu.device_name`。
+  本机实测 `{"cuda": true, "device_name": "NVIDIA GeForce RTX 5060 Laptop GPU"}`。
+
+> 如果卡在下载阶段（进度不动、CPU 占用接近 0），改成离线装：
+> 用 curl 把 `torch-2.14.1+cu130-cp312-cp312-win_amd64.whl` 与对应的 torchvision
+> 轮子下到本地，`uv pip install --no-index --find-links . torch torchvision`，
+> 再 `uv sync --extra train` 补齐其余包。轮子名可在
+> `https://download.pytorch.org/whl/cu130/torch/` 索引页里搜 `cp312.*win_amd64`。
+
 
 ### 使用
 
