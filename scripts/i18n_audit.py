@@ -9,7 +9,7 @@ AIHUB 前端没有引入 i18n 框架（CVAT 原版靠 t('...') + JSON 词表，
   python scripts/i18n_audit.py --area annotation  # 只看标注页
 
 判定规则（尽量低误报）：
-  1. 只看 packages/aihub-ui/src 下的 .tsx/.ts
+  1. 只看 ui/src 下的 .tsx/.ts
   2. 命中 UI 文案常见位置：title/overlay/label/content/placeholder/
      okText/cancelText/description/message.xxx('...')/JSX 文本节点
   3. 字符串里必须有连续 2 个以上 ASCII 字母，且不含中文

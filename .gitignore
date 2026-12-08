@@ -6,10 +6,8 @@ node_modules/
 dist/
 build/
 *.tsbuildinfo
-# 只构建管理后台入口时的临时产物（见 packages/aihub-ui/vite.admin.config.ts）
-.admin-build/
 
-# vite 依赖预构建缓存（见 packages/aihub-ui/vite.config.ts cacheDir）
+# vite 依赖预构建缓存（见 ui/vite.config.ts cacheDir）
 .cache/
 
 # env
@@ -28,8 +26,6 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 
-# rustfs dev data (bind mount fallback)
-.rustfs-data/
 
 # python / uv
 .venv/
@@ -38,10 +34,10 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
-backend/data/
+server/data/
 
 # 局域网共享目录默认位置（SHARE_ROOT，运行时数据不入库）
-backend/share/
+server/share/
 
 # 预训练权重（首次训练时由 Ultralytics 自动下载，体积大不入库）
 *.pt

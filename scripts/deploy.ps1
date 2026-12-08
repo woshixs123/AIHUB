@@ -1,6 +1,6 @@
-# AIHUB 一键部署（Windows PowerShell，原生运行）
+﻿# AIHUB 一键部署（Windows PowerShell，原生运行）
 #
-# 适用于：把本项目直接跑在这台 Windows 机器上，用本机 PostgreSQL / Redis。
+# 适用于：把本项目直接跑在这台 Windows 机器上，用本机 PostgreSQL。
 # 想要「一条命令起全部、不装 PostgreSQL」请走 Docker：
 #   docker compose up -d --build          # 全栈
 #
@@ -25,8 +25,8 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$backendDir = Join-Path $repoRoot 'backend'
-$uiDir = Join-Path $repoRoot 'packages\aihub-ui'
+$serverDir = Join-Path $repoRoot 'server'
+$uiDir = Join-Path $repoRoot 'ui'
 
 function Require-Command([string] $Name, [string] $Hint) {
     if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {
@@ -66,7 +66,7 @@ if (-not $SkipBuild) {
 
 # ---- 3. 后端依赖 ----
 Write-Host '同步后端依赖…' -ForegroundColor Cyan
-Push-Location $backendDir
+Push-Location $serverDir
 try {
     & uv sync
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

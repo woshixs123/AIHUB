@@ -1,7 +1,7 @@
-# AIHUB 命令包装（Windows PowerShell）
+﻿# AIHUB 命令包装（Windows PowerShell）
 #
 # 作用只有一件事：让你在任意目录都能用 `aihub` 的子命令，
-# 不必记 `cd backend; uv run aihub ...`。真正的逻辑全在 backend/app/cli.py 里，
+# 不必记 `cd server; uv run aihub ...`。真正的逻辑全在 server/app/cli.py 里，
 # 这里不重复实现任何一步——Windows / Linux / macOS / 容器跑的是同一份代码。
 #
 # 用法：
@@ -23,14 +23,14 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$backendDir = Join-Path $repoRoot 'backend'
+$serverDir = Join-Path $repoRoot 'server'
 
 if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
     Write-Host '找不到 uv。安装：powershell -c "irm https://astral.sh/uv/install.ps1 | iex"' -ForegroundColor Red
     exit 1
 }
 
-Push-Location $backendDir
+Push-Location $serverDir
 try {
     & uv run aihub @Arguments
     exit $LASTEXITCODE

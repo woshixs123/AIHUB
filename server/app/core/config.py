@@ -1,0 +1,131 @@
+"""AIHUB 后端配置（pydantic-settings）。
+
+配置真源是**仓库根目录的 .env**；``server/.env`` 保留兼容（后读的文件优先级更低）。
+所有配置项也都可直接用环境变量覆盖，容器部署即走环境变量。
+
+路径一律基于 ``__file__`` 推导，不用 ``Path.cwd()``：这样从 server/、仓库根、
+Docker 容器（WORKDIR=/app）任何一处启动，数据都落在同一个物理位置。
+（CVAT 同理：settings/base.py 的 BASE_DIR 由 __file__ 推导，不受启动目录影响。）
+"""
+
+from __future__ import annotations
+
+import os
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# server/ 与仓库根，供路径默认值与 CLI 复用。
+#
+# 为什么允许环境变量覆盖：容器里用 `uv sync --no-editable` 把 app 装成 wheel 进
+# site-packages，此时 __file__ 指向 /app/.venv/lib/python3.11/site-packages/app/…，
+# 往上推得到的是虚拟环境目录，而不是 /app。所以镜像里显式设 AIHUB_BACKEND_DIR=/app。
+# 本地开发是 editable 安装，__file__ 就在源码里，推导结果天然正确。
+BACKEND_DIR = Path(
+    os.environ.get("AIHUB_BACKEND_DIR") or Path(__file__).resolve().parent.parent.parent
+)
+PROJECT_ROOT = BACKEND_DIR.parent
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        # 元组按顺序读取、后者覆盖前者：根 .env 是真源，server/.env 作兼容兜底。
+        env_file=(BACKEND_DIR / ".env", PROJECT_ROOT / ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # ---- 应用 ----
+    app_name: str = "AIHUB"
+    api_prefix: str = "/api"
+    debug: bool = False
+
+    # ---- 监听地址（对应 CVAT 的 uvicorn 启动参数；上游写死在 supervisord）----
+    # 默认 0.0.0.0：本项目的部署形态是「nginx 在前、后端在后」，
+    # 原生 Windows/Linux 上 nginx 从另一处（容器或本机另一个进程）访问 8091，
+    # 绑回环会连不上，所以默认放开所有网卡。8091 不对公网开放靠防火墙与 nginx 层控制。
+    # 想收回回环：把 .env 的 AIHUB_HOST 改回 127.0.0.1（容器里也一样，Dockerfile 已设 0.0.0.0）。
+    aihub_host: str = "0.0.0.0"
+    aihub_port: int = 8091
+    aihub_workers: int = 1
+
+    # ---- 数据库（PostgreSQL）----
+    database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/aihub_dev"
+
+    # ---- 本地图片存储（局域网：图片单份、内容寻址去重）----
+    # 物理布局：{data_root}/images/{sha256[:2]}/{sha256}.{ext}
+    data_root: str = str(BACKEND_DIR / "data")
+
+    # ---- 局域网共享目录（对齐 CVAT 的 SHARE_ROOT）----
+    # 建任务时可直接选服务器/共享盘上已有的图片，不必先经浏览器逐张上传。
+    # 后端只读取该目录内的文件，所有路径都做 resolve + 前缀校验，防目录穿越。
+    # 目录不存在时按「未启用」处理：/server/share 返回空列表。
+    share_root: str = str(BACKEND_DIR / "share")
+
+    # ---- 请求生命周期（对齐 CVAT 的 EXPORT_CACHE_TTL，单位秒）----
+    # CVAT: cvat/apps/engine/default_settings.py default_export_cache_ttl = 60 * 60 * 24
+    # 环境变量 EXPORT_CACHE_TTL 可覆盖（CVAT 对应 CVAT_EXPORT_CACHE_TTL）。
+    export_cache_ttl: int = 60 * 60 * 24
+
+    # ---- 数据集 / 训练产物 ----
+    datasets_root: str = str(BACKEND_DIR / "data" / "datasets")  # YOLO 导出（仅 txt）
+    training_root: str = str(BACKEND_DIR / "data" / "runs")  # 训练产物（weights/日志）
+    models_root: str = str(BACKEND_DIR / "data" / "models")  # 导入的 ONNX / 预置权重
+    covers_root: str = str(BACKEND_DIR / "data" / "covers")  # 模型卡片封面图
+
+    # ---- 静态资源（对齐 CVAT 的 STATIC_ROOT = BASE_DIR / "static"）----
+    # 放 logo（LOGO_FILENAME）与站点图标（favicon）。由 main.py 挂到 /static，
+    # /server/about 返回绝对 URL 供前端 <img src> 直接引用
+    # （对应 CVAT: request.build_absolute_uri(storages["staticfiles"].url(LOGO_FILENAME))）。
+    static_root: str = str(Path(__file__).resolve().parent.parent / "static")
+    logo_filename: str = "logo.svg"  # CVAT: cvat/settings/base.py LOGO_FILENAME = "logo.svg"
+    # 站点图标（浏览器标签页）：CVAT 里是构建产物 cvat-ui/dist/favicon.ico，没有配置项；
+    # 这里落成静态文件，交给 /api/server/favicon 解析，便于管理后台替换。
+    favicon_filename: str = "favicon.svg"
+
+    # ---- 品牌覆盖（AIHUB 新增：管理后台替换 logo / favicon）----
+    # 上传文件写到这里（不进版本库），解析顺序「覆盖 → static 默认值」。
+    # 对应 CVAT 里 LOGO_FILENAME 指向的那个静态文件，只是换成了可运行时替换。
+    branding_root: str = str(BACKEND_DIR / "data" / "branding")
+
+    # ---- 认证 ----
+    jwt_secret: str = "change-me-in-production"
+    jwt_algorithm: str = "HS256"
+    jwt_expires_minutes: int = 60 * 24 * 7  # 7 天
+    # 是否允许自助注册。关闭后 /api/auth/register 返回 403，前端登录页也不再
+    # 显示「注册账号」入口（cvat-ui 按 OpenAPI schema 里有没有该路由来判断）。
+    allow_registration: bool = True
+
+    @field_validator(
+        "data_root",
+        "share_root",
+        "datasets_root",
+        "training_root",
+        "models_root",
+        "covers_root",
+        "branding_root",
+    )
+    @classmethod
+    def _resolve_relative_path(cls, value: str) -> str:
+        """相对路径按 server/ 解析，而不是按进程 cwd。
+
+        ``.env.example`` 里写的是 ``DATA_ROOT=./data``。若直接交给 Path，从仓库根
+        或容器里启动就会指向不同目录，图片会被写到两个地方。这里统一钉到 server/，
+        与改动前的默认值（server/data）保持一致。
+        """
+        path = Path(value).expanduser()
+        return str(path if path.is_absolute() else (BACKEND_DIR / path).resolve())
+
+    @property
+    def images_root(self) -> Path:
+        return Path(self.data_root) / "images"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()

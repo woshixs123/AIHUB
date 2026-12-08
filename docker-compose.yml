@@ -1,4 +1,4 @@
-# AIHUB 全栈部署：postgres + redis + backend + nginx
+# AIHUB 全栈部署：postgres + server + ui（两个自建镜像 + 一个官方镜像）
 #
 # 一条命令起完整系统（跨平台，Windows / macOS / Linux 行为一致）：
 #
@@ -6,31 +6,41 @@
 #   cp .env.example .env        # Windows: Copy-Item .env.example .env
 #   #   填 POSTGRES_PASSWORD / JWT_SECRET 两处 CHANGE_ME
 #
-#   # 2. 构建前端产物（nginx 直接挂 dist，没有前端镜像）
-#   cd packages/aihub-ui && npm run build
-#
-#   # 3. 起全部服务（必须在仓库根执行，compose 才读得到根 .env）
+#   # 2. 起全部服务（必须在仓库根执行，compose 才读得到根 .env）
 #   docker compose up -d --build
 #
-#   # 4. 访问 http://<本机IP>:${AIHUB_PUBLIC_PORT}（默认 8080）
+#   # 3. 访问 http://<本机IP>:${AIHUB_PUBLIC_PORT}（默认 8080）
+#
+# 镜像划分（Dockerfile 都在仓库根，与上游 CVAT 的命名一致）
+# --------
+#   db      postgres:18.4-alpine（官方镜像，无 Dockerfile）
+#   server  Dockerfile.server    （Python 3.12 + uv + FastAPI，监听 8091）
+#   ui      Dockerfile.ui        （node 构建 → nginx-unprivileged，内含 dist 与 nginx 配置）
+#
+# 两个镜像的构建上下文都是仓库根（npm workspaces 与 deploy/nginx 都在根），
+# 排除规则见根 .dockerignore。
 #
 # 与上游 CVAT 的关系
 # ------------------
 # 上游是 traefik 在最前面做 Host + PathPrefix 分流，cvat_ui 与 cvat_server 两个
 # 容器各自暴露端口，uvicorn 走 unix socket。这里把 traefik 的分流规则落进
-# nginx 的 location（见 deployment/nginx/conf.d/aihub.conf），并让 backend 用普通 TCP
-# 监听 8091 供同网络的 nginx 反代——差异与理由都写在那个文件里。
+# nginx 的 location（见 deploy/nginx/conf.d/aihub.conf），并让 server 用普通 TCP
+# 监听 8091 供同网络的 ui 反代——差异与理由都写在那个文件里。
 #
-# 只想起 nginx（后端仍在宿主机原生跑）时，用 docker-compose.nginx.yml。
+# 这是唯一的 Docker 部署方式（没有「只起 nginx」的轻量变体）。
+# 不想用 Docker 时走 Windows / Linux 原生：宿主机 PostgreSQL + `aihub run`
+# 监听 0.0.0.0:8091，再由原生 nginx 做静态托管与反代（scripts/nginx-windows.ps1）。
 
 name: aihub
 
 services:
   # ---------------------------------------------------------------- PostgreSQL
-  # 默认 postgres:16-alpine（稳定、镜像体积小）。想跟本机 18.4 对齐可改成
-  # postgres:18-alpine，但**不能跨大版本复用旧数据目录**，换版本要连 volume 一起重建。
+  # 钉 18.4-alpine：与开发机实测的 PostgreSQL 18.4 完全同版本，避免「本地 18 能跑、
+  # 容器 16 报错」的语法/行为差异。**不能跨大版本复用旧数据目录**：
+  # 若之前用 16 起过并想保留数据，需先 dump 再 restore，或直接重建 volume。
+  # 升级 patch 时同步改本行与 docs/依赖版本清单.md。
   db:
-    image: postgres:16-alpine
+    image: postgres:18.4-alpine
     container_name: aihub-db
     restart: always
     environment:
@@ -46,32 +56,16 @@ services:
       timeout: 5s
       retries: 12
       start_period: 10s
-    # 刻意不发布端口：只有同网络的 backend 需要它。要进去调试用
+    # 刻意不发布端口：只有同网络的 server 需要它。要进去调试用
     #   docker compose exec db psql -U aihub -d aihub
 
-  # ---------------------------------------------------------------- Redis
-  # 任务队列（训练/导入导出的进度）。反代与业务都不可用它也能起，只影响进度刷新。
-  redis:
-    image: redis:7.4-alpine
-    # 名字与 deployment/docker-compose.dev.yml 里的 aihub-redis 区分开：
-    # 那个是本机开发基础设施，两者可以同时存在而不抢名字。服务名仍是 redis。
-    container_name: aihub-cache
-    restart: always
-    command: ["redis-server", "--appendonly", "yes"]
-    volumes:
-      - aihub-redis-data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 12
-
   # ---------------------------------------------------------------- 后端
-  backend:
+  server:
     build:
-      # 构建上下文是 backend/（不是仓库根）：镜像里不需要前端与 node_modules
-      context: ./backend
-      dockerfile: Dockerfile
+      # 上下文是仓库根（与 Dockerfile.server 同级），Dockerfile 里只 COPY server/。
+      # 排除规则见根 .dockerignore：node_modules、ui/dist、.venv、server/data 都不进上下文。
+      context: .
+      dockerfile: Dockerfile.server
       # 构建期代理：只在容器拉不到 PyPI 时需要（国内常见）。
       # 空值表示直连；填法见根 .env 的 BUILD_HTTP_PROXY。
       args:
@@ -82,48 +76,47 @@ services:
       extra_hosts:
         # 让构建阶段的 host.docker.internal 可解析（Linux 上默认没有）
         - "host.docker.internal:host-gateway"
-    container_name: aihub-backend
+    container_name: aihub-server
     restart: always
     environment:
       # 容器里一律走服务名，不用 localhost。宿主机那份 DATABASE_URL 不参与。
       DATABASE_URL: >-
         postgresql+asyncpg://${POSTGRES_USER:-aihub}:${POSTGRES_PASSWORD:?}@db:5432/${POSTGRES_DB:-aihub}
-      REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET:?请在根 .env 里设置 JWT_SECRET}
       JWT_EXPIRES_MINUTES: ${JWT_EXPIRES_MINUTES:-10080}
       ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
       # 首次启动由 `aihub init` 读取；用户名不给就用 admin，
-      # 密码不给则由 CLI 生成随机强口令并打印到容器日志一次（docker logs aihub-backend）。
+      # 密码不给则由 CLI 生成随机强口令并打印到容器日志一次（docker logs aihub-server）。
       AIHUB_ADMIN_USERNAME: ${AIHUB_ADMIN_USERNAME:-admin}
       AIHUB_ADMIN_PASSWORD: ${AIHUB_ADMIN_PASSWORD:-}
     volumes:
-      # 数据落地在仓库旁的 backend/data，与原生部署完全同一份路径，备份=拷目录。
+      # 数据落地在仓库旁的 server/data，与原生部署完全同一份路径，备份=拷目录。
       # 不用 named volume 是有意为之：用户能直接看到图片/导出/权重在哪。
-      - ./backend/data:/app/data
-      - ./backend/share:/app/share
+      - ./server/data:/app/data
+      - ./server/share:/app/share
     depends_on:
       db:
         condition: service_healthy
-      redis:
-        condition: service_healthy
     # 健康检查写在 Dockerfile 里（HEALTHCHECK），这里不再重复，
-    # nginx 的 depends_on: service_healthy 会等它转为 healthy。
+    # ui 的 depends_on: service_healthy 会等它转为 healthy。
 
-  # ---------------------------------------------------------------- 前端
-  nginx:
-    # 与上游 Dockerfile.ui 同款镜像（非 root，容器内监听 8080）
-    image: nginxinc/nginx-unprivileged:alpine
-    container_name: aihub-nginx
+  # ---------------------------------------------------------------- 前端（自带 nginx）
+  ui:
+    build:
+      # 上下文是仓库根：npm workspaces 要在根安装，ui/packages/* 与 package-lock.json
+      # 都在根，context 设成 ./ui 拿不到。排除项见根 .dockerignore。
+      context: .
+      dockerfile: Dockerfile.ui
+      args:
+        HTTP_PROXY: ${BUILD_HTTP_PROXY:-}
+        HTTPS_PROXY: ${BUILD_HTTP_PROXY:-}
+    container_name: aihub-ui
     restart: always
     ports:
       # 对外端口由根 .env 的 AIHUB_PUBLIC_PORT 决定，容器内恒 8080
       - "${AIHUB_PUBLIC_PORT:-8080}:8080"
-    volumes:
-      - ./deployment/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./deployment/nginx/conf.d:/etc/nginx/conf.d:ro
-      - ./packages/aihub-ui/dist:/usr/share/nginx/html:ro
     depends_on:
-      backend:
+      server:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O- http://127.0.0.1:8080/ >/dev/null 2>&1 || exit 1"]
@@ -134,4 +127,3 @@ services:
 
 volumes:
   aihub-db-data:
-  aihub-redis-data:

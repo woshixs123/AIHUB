@@ -1,0 +1,46 @@
+# 两个镜像共用「仓库根」作为构建上下文（Dockerfile.server / Dockerfile.ui 都在根，
+# 与上游 CVAT 的 docker-compose 一致）。这里统一排除两类东西：
+#   1) 与构建无关的仓库资产（.git/ docs/ scripts/ README）；
+#   2) 会在别处生成的产物与运行时数据（node_modules、dist、.venv、server/data）。
+# 注意不能排除 deploy/ —— Dockerfile.ui 要 COPY deploy/nginx 进来。
+# 各镜像只 COPY 自己那部分（server/ 或 ui/ 与 deploy/nginx）。
+
+.git/
+.gitignore
+.workbuddy/
+README.md
+docs/
+scripts/
+
+# ---- 前端 ----
+node_modules/
+ui/node_modules/
+ui/packages/*/node_modules/
+.cache/
+**/dist/
+
+# ---- 后端 ----
+# 虚拟环境由镜像内 uv sync 重建，不能拷宿主机的（平台不同，wheel 不通用）
+.venv/
+server/.venv/
+**/__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+
+# 运行时数据（由 compose 的 volume 提供，不进镜像）
+server/data/
+server/share/
+server/logs/
+
+# 本地配置（密钥、数据库口令）；容器里走环境变量
+server/.env
+server/.env.local
+
+# 训练权重 / 模型导出
+*.pt
+*.onnx

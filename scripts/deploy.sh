@@ -2,7 +2,7 @@
 # AIHUB 一键部署（Linux / macOS，原生运行）
 #
 # 逻辑与 scripts/deploy.ps1 完全一致，只是 shell 语法不同。真正的动作都在
-# backend/app/cli.py（`uv run aihub ...`）里，脚本只做串联。
+# server/app/cli.py（`uv run aihub ...`）里，脚本只做串联。
 #
 # 用法：
 #   ./scripts/deploy.sh                 # 首次部署
@@ -16,8 +16,8 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BACKEND_DIR="$REPO_ROOT/backend"
-UI_DIR="$REPO_ROOT/packages/aihub-ui"
+SERVER_DIR="$REPO_ROOT/server"
+UI_DIR="$REPO_ROOT/ui"
 
 SKIP_BUILD=0
 SKIP_INIT=0
@@ -61,12 +61,12 @@ fi
 
 # ---- 3. 后端依赖 ----
 echo "同步后端依赖…"
-(cd "$BACKEND_DIR" && uv sync)
+(cd "$SERVER_DIR" && uv sync)
 
 # ---- 4. 初始化 ----
 if [[ "$SKIP_INIT" -eq 0 ]]; then
     echo "初始化：检查依赖 → 建目录 → 迁移 → 首个管理员"
-    (cd "$BACKEND_DIR" && uv run aihub init)
+    (cd "$SERVER_DIR" && uv run aihub init)
 fi
 
 # ---- 5. 启动 ----
@@ -74,4 +74,4 @@ run_args=(run)
 [[ -n "$LISTEN_HOST" ]] && run_args+=(--host "$LISTEN_HOST")
 [[ -n "$PORT" ]] && run_args+=(--port "$PORT")
 echo "启动：uv run aihub ${run_args[*]}"
-cd "$BACKEND_DIR" && exec uv run aihub "${run_args[@]}"
+cd "$SERVER_DIR" && exec uv run aihub "${run_args[@]}"

@@ -2,19 +2,19 @@
   "name": "aihub",
   "version": "0.1.0",
   "private": true,
-  "description": "AIHUB - 图片标注 + YOLO 训练一体化平台（仿 CVAT，前端 monorepo）",
+  "packageManager": "npm@11.20.0",
+  "description": "AIHUB - 图片标注 + YOLO 训练一体化平台（仿 CVAT，server + ui）",
   "engines": {
     "node": ">=22.12.0"
   },
   "workspaces": [
-    "packages/*"
+    "ui",
+    "ui/packages/*"
   ],
   "scripts": {
-    "dev:ui": "npm run dev -w packages/aihub-ui",
-    "build": "npm run build -w packages/aihub-core && npm run build -w packages/aihub-canvas && npm run build -w packages/aihub-data && npm run build -w packages/aihub-ui",
-    "typecheck": "npm run typecheck -ws --if-present",
-    "infra:up": "docker compose -f deployment/docker-compose.dev.yml up -d",
-    "infra:down": "docker compose -f deployment/docker-compose.dev.yml down"
+    "dev:ui": "npm run dev -w aihub-ui",
+    "build": "npm run build -w aihub-data && npm run build -w aihub-core && npm run build -w aihub-canvas && npm run build -w aihub-ui",
+    "typecheck": "npm run typecheck -ws --if-present"
   },
   "allowScripts": {
     "esbuild@0.25.12": true

@@ -1,7 +1,7 @@
 # AIHUB
 
 图片标注 + YOLO 训练一体化平台，标注界面 1:1 仿造 CVAT（v2.64.0，MIT）。
-架构设计见 [AIHUB-架构设计.md](./AIHUB-架构设计.md)，数据库设计见 [数据库设计.md](./数据库设计.md)。
+架构设计见 [docs/AIHUB-架构设计.md](./docs/AIHUB-架构设计.md)，数据库设计见 [docs/数据库设计.md](./docs/数据库设计.md)，依赖版本见 [docs/依赖版本清单.md](./docs/依赖版本清单.md)。
 
 ## 技术栈
 
@@ -17,66 +17,79 @@
 ## Monorepo 布局
 
 ```
-backend/        # FastAPI 后端（uv/Python）：app/{main,core,db,models,schemas,api,services,workers}
-                #   app/cli.py 是部署与运维命令，Dockerfile 在后端目录
-packages/       # 前端（npm workspaces）：aihub-ui / aihub-core / aihub-canvas / aihub-data
-deployment/     # nginx 配置 / db schema / docker-compose.dev.yml（仅 Redis）
-docker-compose.yml        # 全栈部署：postgres + redis + backend + nginx（一条命令）
-docker-compose.nginx.yml  # 轻量：只起 nginx，后端原生跑宿主机
-scripts/        # deploy.ps1 / deploy.sh（一键）/ aihub.ps1（命令包装）/ db-create.mjs
-.env.example    # 配置真源模板（复制为 .env）
+server/        # FastAPI 后端（uv/Python）：app/{main,core,db,models,schemas,api,services,workers}
+                #   app/cli.py 是部署与运维命令（init / run / doctor …）
+ui/            # 前端应用（Vite + React）：src / dev / public，两个入口 index.html + admin.html
+                #   ui/packages/ 是内部库（npm workspaces）：aihub-core / aihub-canvas / aihub-data
+deploy/        # 部署资产：nginx 配置（容器与 Windows 共用）、db schema
+docs/          # 架构设计 / 数据库设计 / 依赖版本清单
+scripts/       # deploy.ps1 / deploy.sh（一键）/ aihub.ps1（命令包装）/ nginx-windows.ps1 / db-create.mjs
+Dockerfile.server         # 后端镜像（上下文=仓库根，与 CVAT 的 Dockerfile 位置对齐）
+Dockerfile.ui             # 前端镜像（node 构建 → 内置 nginx，上下文=仓库根）
+docker-compose.yml        # 唯一的 Docker 部署方式：postgres + server + ui
+.env.example   # 配置真源模板（复制为 .env）
 ```
 
 ## 部署
 
-配置只有一个真源：**仓库根的 `.env`**。后端（`backend/app/core/config.py`）、
-`aihub` 命令、`docker compose` 都读它；`backend/.env` 仍兼容但优先级更低。
+配置只有一个真源：**仓库根的 `.env`**。后端（`server/app/core/config.py`）、
+`aihub` 命令、`docker compose` 都读它。`server/.env` 是可选的兼容文件，
+不存在也能跑（示例见 `server/.env.example`）。
 
-### A. Docker 全栈（推荐，一条命令，跨平台）
+部署只有**两种形态，二选一**，不做混合：
 
-Windows / macOS / Linux 行为一致，不需要预装 PostgreSQL / Redis / Python。
+| 形态 | 需要什么 | 起什么 |
+|---|---|---|
+| **A 全 Docker** | 只装 Docker Desktop | `db` + `server` + `ui` 三个容器，宿主不装 PG/Python/Node |
+| **B 全 Windows（原生）** | 本机 PostgreSQL + uv + Node，nginx 官方 zip | 后端 uvicorn 8091 + 原生 nginx 8080 托管静态并反代 |
+
+> 之前的 `docker-compose.nginx.yml`（只起 nginx、后端在宿主机）已删除：
+> 那种"一半容器一半原生"的混合形态会导致数据库、路径、编码三套环境并存，出问题最难查。
+
+### A. 全 Docker（推荐，一条命令，跨平台）
+
+Windows / macOS / Linux 行为一致，不需要预装 PostgreSQL / Python。
 
 ```bash
 cp .env.example .env         # Windows: Copy-Item .env.example .env
-#   改两处：DATABASE_URL 里的口令（原生模式才用）、POSTGRES_PASSWORD、JWT_SECRET
+#   改两处：POSTGRES_PASSWORD、JWT_SECRET
 
-cd packages/aihub-ui && npm run build && cd ../..   # 前端产物（nginx 直接挂 dist）
-docker compose up -d --build                        # 起全部服务
+docker compose up -d --build                        # 起全部服务（前端在 ui 镜像里构建）
 ```
 
 访问 `http://<本机IP>:${AIHUB_PUBLIC_PORT}`（默认 8080）。
 
 首个管理员：容器首次启动时 `aihub init` 自动创建，凭据取自 `.env` 的
 `AIHUB_ADMIN_USERNAME` / `AIHUB_ADMIN_PASSWORD`。**密码留空则随机生成一次**，
-用 `docker logs aihub-backend` 查看并立即保存。
+用 `docker logs aihub-server` 查看并立即保存。
 
 ```bash
-docker compose logs -f backend      # 看启动日志与生成的口令
-docker compose exec backend aihub reset-password admin   # 改口令
-docker compose down                 # 停（数据在 backend/data 与两个 named volume 里）
+docker compose logs -f server      # 看启动日志与生成的口令
+docker compose exec server aihub reset-password admin   # 改口令
+docker compose down                 # 停（数据在 server/data 与 aihub-db-data 卷里）
 ```
 
 几个边界，先说清楚：
 
-- **前端产物仍要手工构建**（没有前端镜像）。改了前端必须重跑 `npm run build`，nginx 挂的是 dist 目录。
+- **两个自建镜像**：`server`（Python + uv + FastAPI）与 `ui`（node 构建 → nginx 托管）。
+  改了前端或后端都要 `docker compose up -d --build` 重建对应镜像，不再手工构建 dist。
 - **默认镜像不含训练能力**。torch / ultralytics / opencv 合计 2–3 GB，默认不打进镜像；
   要训练或自动标注就 `INSTALL_TRAIN=1 docker compose up -d --build`（或写进 `.env`）。
-  标注、导出、备份、导入这些在轻量镜像里全都可用。
+  标注、导出、备份、导入这些在默认镜像里全都可用。
 - **国内拉不到 PyPI 时**在 `.env` 里设 `BUILD_HTTP_PROXY`（镜像源已内置，代理是给容器出网用的）。
 - 全栈用的是**独立的 postgres 容器**，与宿主机那套 PostgreSQL 是两个库。
   要把现有数据搬进去：`pg_dump` 宿主机库 → `docker compose exec -T db psql` 灌进容器库，
   否则打开会是空系统。
 
-### B. 原生运行（Windows / Linux / macOS）
+### B. 全 Windows（原生，不装 Docker）
 
-前置：uv、Node >= 22.12、PostgreSQL（Redis 可选）。
+前置：本机 PostgreSQL、uv、Node >= 22.12、nginx 官方 zip（如 `nginx-1.30.8.zip`）。
+
+**1）后端与前端产物**
 
 ```powershell
-# Windows 一键
-.\scripts\deploy.ps1
-
-# Linux / macOS
-./scripts/deploy.sh
+.\scripts\deploy.ps1          # Windows 一键：装依赖 → 建 dist → init → run
+./scripts/deploy.sh           # Linux / macOS 对应脚本
 ```
 
 脚本做的事（顺序与上游 `backend_entrypoint.sh` 的 `init` / `run` 对应）：
@@ -85,7 +98,27 @@ docker compose down                 # 停（数据在 backend/data 与两个 nam
 2. 前端没有 `dist` 就 `npm run build`；
 3. `uv sync` 装后端依赖；
 4. `uv run aihub init` —— 等数据库、建目录、`alembic upgrade head`、创建首个管理员；
-5. `uv run aihub run` —— 启动 uvicorn。
+5. `uv run aihub run` —— 启动 uvicorn（监听 `.env` 的 `AIHUB_HOST`，默认 `0.0.0.0:8091`）。
+
+**2）nginx：由环境变量指定安装位置，不写死目录**
+
+```powershell
+# 解压一次即可，目录随你放（这里以 D 盘为例）
+Expand-Archive $HOME\Downloads\nginx-1.30.8.zip D:\     # 得到 D:\nginx-1.30.8\nginx.exe
+setx NGINX_HOME "D:\nginx-1.30.8"                       # 永久生效（新开的终端才读得到）
+#   只对当前终端生效则用： $env:NGINX_HOME = 'D:\nginx-1.30.8'
+
+.\scripts\nginx-windows.ps1        # 读 NGINX_HOME：装配置 + 跑 nginx -t 校验（不启动进程）
+cd $env:NGINX_HOME; .\nginx.exe    # 启动 → http://<局域网IP>:8080
+```
+
+脚本只做三件事：把 `deploy\nginx\windows\nginx.conf` 装到 `$NGINX_HOME\conf\nginx.conf`；
+把 `deploy\nginx\conf.d\aihub.conf` 拷到 `conf\conf.d\`，并把 `root` 换成 `ui\dist` 的绝对路径、
+`upstream` 换成 `127.0.0.1:8091`；跑一次 `nginx -t`。它不启动、不停止进程。
+
+- 要临时换一个 nginx 目录：`.\scripts\nginx-windows.ps1 -NginxHome E:\tools\nginx`（覆盖环境变量）。
+- 本机自测想用 localhost 访问就加 `-AllowLoopback`（默认按站点规则拦掉回环地址）。
+- 后端已默认监听 `0.0.0.0:8091`，无需再传 `--host`；8091 不对公网开放靠防火墙控制。
 
 ### C. 命令一览（`uv run aihub <命令>`）
 
@@ -95,7 +128,7 @@ docker compose down                 # 停（数据在 backend/data 与两个 nam
 | `aihub run` | 启动服务，`--host/--port/--workers/--reload` 可覆盖 `.env` | `run server` |
 | `aihub createsuperuser` | 单独建管理员 | `manage.py createsuperuser` |
 | `aihub reset-password <用户名>` | 重置口令，getpass 隐藏输入 | 上游只能在 Django admin 里改 |
-| `aihub doctor` | 自检：配置来源、数据库、Redis、目录、端口、账号 | 无 |
+| `aihub doctor` | 自检：配置来源、数据库、目录、端口、账号 | 无 |
 
 Windows 上不想记前缀就用包装：`.\scripts\aihub.ps1 doctor`。
 
@@ -103,8 +136,8 @@ Windows 上不想记前缀就用包装：`.\scripts\aihub.ps1 doctor`。
 
 | 项 | 变量 | 默认 | 说明 |
 |---|---|---|---|
-| 后端监听 | `AIHUB_HOST` / `AIHUB_PORT` | `127.0.0.1:8091` | 对外由 nginx 反代；容器里固定 `0.0.0.0` |
-| 对外端口 | `AIHUB_PUBLIC_PORT` | `8080` | 只影响宿主机映射，容器内 nginx 恒 8080 |
+| 后端监听 | `AIHUB_HOST` / `AIHUB_PORT` | `0.0.0.0:8091` | nginx 在本机另一处访问它，绑回环会连不上；8091 不对公网开放靠防火墙 |
+| 对外端口 | `AIHUB_PUBLIC_PORT` | `8080` | Docker 只影响宿主机映射，容器内 nginx 恒 8080；原生 nginx 直接用站点配置的 8080 |
 | 访问地址 | — | 用局域网 IP | nginx 层禁掉 `127.0.0.1`/`localhost`/`[::1]`，照上游 traefik 的 Host 规则 |
 
 `127.0.0.1` 被禁是刻意的：邮件里的验证/重置链接用请求 Host 拼，若允许回环访问，
@@ -122,7 +155,7 @@ AIHUB_MOCK=1 npm run dev:ui      # 后端没起时的演示数据模式（内存
 
 前端启动链路严格按 CVAT 契约请求后端（`server/health`、`server/about`、`schema`、
 `user-agreements`、`organizations`、`requests`、`lambda/functions` 等），
-这些端点由 `backend/app/api/v1/server.py` 实现，因此**默认不再走 mock**。
+这些端点由 `server/app/api/v1/server.py` 实现，因此**默认不再走 mock**。
 
 ## 管理员账号（首个账号）与权限
 
@@ -139,7 +172,7 @@ AIHUB_MOCK=1 npm run dev:ui      # 后端没起时的演示数据模式（内存
 `aihub init` 的最后一步就是它：
 
 ```bash
-cd backend
+cd server
 uv run aihub init
 ```
 
@@ -153,7 +186,7 @@ uv run aihub init
 
 幂等：用户名已存在时跳过，**不会覆盖已有口令**。
 
-> 旧的 `backend/scripts/create_admin.py` 已废弃（它有 `admin123456` 这种默认口令，
+> 旧的 `server/scripts/create_admin.py` 已废弃（它有 `admin123456` 这种默认口令，
 > 与上游强制交互输入的做法相悖），保留仅为兼容老脚本，新部署请用 `aihub`。
 
 ### 再建一个管理员
@@ -172,10 +205,10 @@ uv run aihub createsuperuser --username ops   # 指定用户名，口令仍走�
 所有账号都进不去时，命令行兜底：
 
 ```bash
-cd backend
+cd server
 uv run aihub reset-password admin            # 交互输入新口令（getpass，不回显）
 uv run aihub reset-password admin --stdin    # 从管道读，用于脚本
-docker compose exec backend aihub reset-password admin   # 容器部署
+docker compose exec server aihub reset-password admin   # 容器部署
 ```
 
 两点如实说明：
@@ -196,7 +229,7 @@ docker compose exec backend aihub reset-password admin   # 容器部署
 
 ### 关闭自助注册
 
-局域网内一般希望账号由管理员统一开，可在 `backend/.env`（或环境变量）中设置：
+局域网内一般希望账号由管理员统一开，可在 `server/.env`（或环境变量）中设置：
 
 ```bash
 ALLOW_REGISTRATION=false
@@ -220,7 +253,7 @@ ALLOW_REGISTRATION=false
 口令规则由管理后台的「密码最小长度」决定（默认 8，对齐 CVAT 的
 `DEFAULT_MIN_PASSWORD_LENGTH`），并拒绝纯数字（对齐 `NumericPasswordValidator`）。
 
-可见性由 `backend/app/services/access.py` 统一判定，作业一级按
+可见性由 `server/app/services/access.py` 统一判定，作业一级按
 「负责人/复核人 → 任务负责人 → 项目负责人」三层兜底，数据端点（`data/meta`、`data/chunk`）
 同样受该规则保护。
 
@@ -262,7 +295,7 @@ API 侧每 3 秒同步进数据库，所以训练不会占用 Web 进程、也�
 ### 安装训练依赖
 
 ```bash
-cd backend
+cd server
 # GPU（推荐）：RTX 50 系（sm_120）必须用 CUDA 12.8 轮子
 uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
 uv pip install ultralytics
@@ -328,7 +361,7 @@ CPU 环境把第一条换成 `uv pip install torch torchvision`（体积小很�
 ### 导入自己的模型
 
 「训练」页右上角 **导入模型**，选 `.onnx` 或 `.pt` 即可（训练产物和外部导出的权重都行）。
-后端会把文件存到 `MODELS_ROOT`（默认 `backend/data/models/`），并从权重元数据里读出
+后端会把文件存到 `MODELS_ROOT`（默认 `server/data/models/`），并从权重元数据里读出
 类别名——Ultralytics 导出 ONNX 时会把 `names` 写进 metadata，所以映射表能直接用。
 导入后立刻出现在自动标注的模型下拉里，无需重启。
 
@@ -358,7 +391,7 @@ curl -X PUT http://127.0.0.1:8091/api/models/7/cover \
 curl -X DELETE http://127.0.0.1:8091/api/models/7/cover   # 清掉，退回空占位
 ```
 
-封面文件落在 `COVERS_ROOT`（默认 `backend/data/covers/`），数据库里只存文件名
+封面文件落在 `COVERS_ROOT`（默认 `server/data/covers/`），数据库里只存文件名
 （`{model_id}.{ext}`），所以库和盘分开搬家也不会串路径。
 
 ONNX 推理走 onnxruntime（`uv pip install onnxruntime`），有 CUDA 时自动用
@@ -373,7 +406,7 @@ ONNX 推理走 onnxruntime（`uv pip install onnxruntime`），有 CUDA 时自�
 跟踪和 CVAT 一样**跑在浏览器端**，不是模型、也不注册 lambda 函数：
 
 - 用 opencv.js 的 TrackerMIL（CPU），在「OpenCV」工具的 Tracking 页签里对选中框逐帧跟踪，
-  实现见 `packages/aihub-ui/src/utils/opencv-wrapper/annotations-actions/tracker-mil.ts`；
+  实现见 `ui/src/utils/opencv-wrapper/annotations-actions/tracker-mil.ts`；
 - 因此模型页只列真正的模型（当前就一个 SAM2），和 CVAT Online 的 `/models` 一致。
   卡片名沿用官方的 **Segment Anything 2.0**（provider 仍标 AIHUB，不冒充 cvat），
   底层权重是 Ultralytics 的 `sam2.1_t.pt`，与 CVAT 官方 SAM2 interactor 默认的
@@ -385,7 +418,7 @@ ONNX 推理走 onnxruntime（`uv pip install onnxruntime`），有 CUDA 时自�
 数据已经在共享盘 / NAS 上时，不必再经浏览器上传一遍（对齐 CVAT 的 `SHARE_ROOT`）：
 
 ```bash
-# backend/.env
+# server/.env
 SHARE_ROOT=\\192.168.1.10\datasets      # 或 /mnt/nas/datasets
 ```
 
@@ -401,10 +434,10 @@ SHARE_ROOT=\\192.168.1.10\datasets      # 或 /mnt/nas/datasets
 
 ## 数据库与迁移
 
-- 唯一事实来源：`backend/app/models/*.py`（SQLAlchemy 2.0 async，17 张业务表）。
+- 唯一事实来源：`server/app/models/*.py`（SQLAlchemy 2.0 async，17 张业务表）。
 - 最近迁移：`7c1a2f4b9d31`（requests.output_path）、`3f8c1d2a6b04`（training_runs 的 project_id/message/时间戳）。
 - 迁移：`uv run alembic revision --autogenerate` 生成、`uv run alembic upgrade head` 应用（已应用到 aihub_dev）。
-- DDL 基线：`deployment/db/aihub-schema.sql`（由 `backend/scripts/gen_ddl.py` 生成，与 ORM 一致）。
+- DDL 基线：`deploy/db/aihub-schema.sql`（由 `server/scripts/gen_ddl.py` 生成，与 ORM 一致）。
 
 ## 已实现 API（v1，前缀 /api）
 
@@ -431,7 +464,7 @@ SHARE_ROOT=\\192.168.1.10\datasets      # 或 /mnt/nas/datasets
 
 ACL：superuser 全可见；普通用户仅见 owner/assignee 相关资源（已实测）。
 
-标题栏 logo 对齐 CVAT 的做法：`STATIC_ROOT`（`backend/app/static/logo.svg`）挂在 `/static`，
+标题栏 logo 对齐 CVAT 的做法：`STATIC_ROOT`（`server/app/static/logo.svg`）挂在 `/static`，
 `/server/about` 返回 `http://<host>/static/logo.svg` 绝对地址（对应上游
 `build_absolute_uri(storages["staticfiles"].url(LOGO_FILENAME))`），前端 `cvat-logo.tsx` 直接塞进
 `<img src>`。注意 dev 的 Vite 代理要保持 `changeOrigin: false` 并代理 `/static`，
@@ -445,7 +478,7 @@ ACL：superuser 全可见；普通用户仅见 owner/assignee 相关资源（已
 
 | 接口 | 说明 |
 |---|---|
-| `PUT /api/server/logo` | multipart `file`，`.svg` / `.png`，≤2MB，仅 superuser；写入 `backend/data/branding/` |
+| `PUT /api/server/logo` | multipart `file`，`.svg` / `.png`，≤2MB，仅 superuser；写入 `server/data/branding/` |
 | `DELETE /api/server/logo` | 删除覆盖，恢复 `app/static/logo.svg` |
 | `PUT /api/server/favicon` | multipart `file`，`.svg` / `.png` / `.ico`，≤2MB，仅 superuser |
 | `DELETE /api/server/favicon` | 删除覆盖，恢复 `app/static/favicon.svg` |
@@ -485,6 +518,6 @@ CVAT 里这两件事是分开的，本项目照搬：
 | Webhook / 事件 / API Token | 保持空桩：`models/webhook.py` 有表无端点，`POST /events` 收下即丢，`/auth/access_tokens` 返回空分页 |
 | 组织 / 邀请 / 分析 | 按设计不做（单租户），相关入口已从 header 移除 |
 | 管理后台 P1/P2 | 存储用量面板、请求 TTL 可视化、训练预设编辑、用户自助改密、登录失败锁定、Access Token / Webhook 管理 |
-| 自动化测试 | `backend/tests/` 为空，只有 `scripts/smoke_test.py` 冒烟 |
-| 部署镜像 | 根目录 `docker-compose.yml`（全栈：postgres + redis + backend + nginx，后端有 `backend/Dockerfile`，带健康检查）、`docker-compose.nginx.yml`（只起 nginx）、`deployment/docker-compose.dev.yml`（本机 Redis）。仍无前端镜像：dist 在宿主机构建后只读挂载 |
+| 自动化测试 | 尚无自动化测试用例，只有 `server/scripts/smoke_test.py` 冒烟脚本 |
+| 部署镜像 | `docker-compose.yml` 三个服务：`db`（官方 postgres）、`server`（仓库根 `Dockerfile.server`，带健康检查）、`ui`（仓库根 `Dockerfile.ui`，node 构建 → 内置 nginx）；两者构建上下文都是仓库根。原生 Windows 走 `deploy/nginx` + `scripts/nginx-windows.ps1`（`NGINX_HOME` 指定目录） |
 | chunk 预取 | 翻页按 chunk 现拉 zip，未做预取或前端缓存 |
