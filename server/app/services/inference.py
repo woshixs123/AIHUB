@@ -180,11 +180,20 @@ def _predict_frame(model_path: str, image_path: str, conf: float) -> list[dict]:
     """在线程池里跑：返回 [{class_name, confidence, x1..y2}]。"""
     from ultralytics import YOLO
 
+    from app.services.gpu import GpuUnavailable, require_cuda
+
+    # 强制 CUDA：不传 device 时 ultralytics 会自己挑，没有卡就静默用 CPU。
+    # 这里先要一个确定的设备，拿不到直接让整单失败（见 app/services/gpu.py）。
+    try:
+        device = require_cuda()
+    except GpuUnavailable as exc:
+        raise InferenceError(str(exc)) from exc
+
     model = _MODEL_CACHE.get(model_path)
     if model is None:
-        model = YOLO(model_path, task="detect")
+        model = YOLO(model_path, task="detect").to(device)
         _MODEL_CACHE[model_path] = model
-    results = model.predict(image_path, conf=conf, verbose=False)
+    results = model.predict(image_path, conf=conf, device=device, verbose=False)
     out: list[dict] = []
     for result in results:
         names = result.names or {}
@@ -253,6 +262,15 @@ async def start_annotation(
     if task is None:
         raise InferenceError("任务不存在")
     model = await resolve_function(db, fun_id)
+
+    # 前置拦一道：没有 GPU 就别建请求行了，否则用户会看到「排队中 → 每帧推理失败」
+    # 这种半失败状态。真正的设备检查在 _predict_frame 里还会再做一次。
+    from app.services.gpu import GpuUnavailable, require_cuda
+
+    try:
+        require_cuda()
+    except GpuUnavailable as exc:
+        raise InferenceError(str(exc)) from exc
 
     running = await db.scalar(
         select(Request).where(

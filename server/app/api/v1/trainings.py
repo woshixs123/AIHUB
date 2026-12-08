@@ -24,6 +24,8 @@ class TrainRequest(BaseModel):
     epochs: int = Field(default=50, ge=1, le=1000)
     imgsz: int = Field(default=640, ge=64, le=2048)
     batch: int = Field(default=8, ge=1, le=512)
+    # 保留这个字段只为兼容旧前端/旧脚本：服务端一律强制 GPU（device="0"），
+    # 传 "" 或 "cpu" 都不会改变实际设备，见 app/services/gpu.py。
     device: str = Field(default="", max_length=32)
 
 
@@ -76,16 +78,15 @@ async def presets(_: CurrentUser) -> dict:
 
 
 def _gpu_hint() -> dict:
-    """给前端一个轻量提示：有没有 CUDA 可用，避免用户盲选 device。"""
-    try:
-        import torch
+    """给前端一个轻量提示：有没有 CUDA 可用。
 
-        return {
-            "cuda": bool(torch.cuda.is_available()),
-            "device_name": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "",
-        }
-    except Exception:  # noqa: BLE001 没装 torch 时只是提示缺失
-        return {"cuda": False, "device_name": ""}
+    本项目只允许 GPU（见 app/services/gpu.py），前端据 cuda 字段直接禁用
+    「新建训练」按钮，而不是让用户提交后再吃一个 400。这里只查询不抛异常，
+    否则页面上的训练列表也会打不开。
+    """
+    from app.services.gpu import cuda_name, is_cuda_available
+
+    return {"cuda": is_cuda_available(), "device_name": cuda_name()}
 
 
 @router.get("")

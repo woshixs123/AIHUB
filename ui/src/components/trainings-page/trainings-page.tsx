@@ -150,7 +150,8 @@ function TrainingsPage(): JSX.Element {
                     epochs: form.epochs,
                     imgsz: form.imgsz,
                     batch: form.batch,
-                    device: gpu.cuda ? '0' : '',
+                    // 平台只允许 GPU：设备固定 0，不再按有没有卡切换成 ''
+                    device: '0',
                 },
             });
             message.success('训练已提交，进度会自动刷新');
@@ -160,7 +161,7 @@ function TrainingsPage(): JSX.Element {
         } catch (error) {
             message.error(`提交失败：${(error as Error).message}`);
         }
-    }, [form, gpu.cuda, fetchRuns]);
+    }, [form, fetchRuns]);
 
     const act = useCallback(async (url: string, okText: string) => {
         try {
@@ -367,14 +368,22 @@ function TrainingsPage(): JSX.Element {
             <div className='cvat-trainings-page-header'>
                 <Space size={12}>
                     <Title level={3}>训练</Title>
-                    <Text type='secondary'>
-                        {gpu.cuda ? `GPU：${gpu.device_name}` : '未检测到可用 CUDA，将用 CPU 训练'}
+                    <Text type={gpu.cuda ? 'secondary' : 'danger'}>
+                        {gpu.cuda
+                            ? `GPU：${gpu.device_name}`
+                            : '未检测到可用 CUDA，训练不可用（本平台不提供 CPU 训练）'}
                     </Text>
                 </Space>
                 <Space>
                     <Button onClick={() => fetchRuns()} loading={loading}>刷新</Button>
                     <Button onClick={() => setImportOpen(true)}>导入模型</Button>
-                    <Button type='primary' onClick={() => setCreateOpen(true)}>新建训练</Button>
+                    <Button
+                        type='primary'
+                        disabled={!gpu.cuda}
+                        onClick={() => setCreateOpen(true)}
+                    >
+                        新建训练
+                    </Button>
                 </Space>
             </div>
 

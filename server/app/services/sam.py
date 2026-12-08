@@ -83,10 +83,17 @@ class _Engine:
         import torch
         from ultralytics import SAM
 
+        from app.services.gpu import GpuUnavailable, require_cuda
+
         self.weights = weights
         self.torch = torch
         self.model = SAM(weights)
-        self.device = "cuda" if torch.cuda.is_available() else "cpu"
+        # 强制 CUDA：本项目不做 CPU 兜底（见 app/services/gpu.py 的说明）。
+        # 拿不到卡就抛 SamError，接口层转 400，而不是悄悄退回 CPU 让用户等 7 秒。
+        try:
+            self.device = require_cuda()
+        except GpuUnavailable as exc:
+            raise SamError(str(exc)) from exc
         self.model.to(self.device)
         self.frames: OrderedDict[Any, tuple[dict, tuple[int, int]]] = OrderedDict()
         self.lock = threading.Lock()

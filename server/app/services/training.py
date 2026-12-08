@@ -102,6 +102,15 @@ async def create_run(
     user: User,
     params: TrainParams,
 ) -> TrainingRun:
+    # 强制 CUDA：本项目不做 CPU 兜底（见 app/services/gpu.py）。
+    # 放在最前面，是因为建 run → 导出数据集都是重活，没卡时不该白做一遍。
+    from app.services.gpu import GpuUnavailable, require_cuda
+
+    try:
+        require_cuda()
+    except GpuUnavailable as exc:
+        raise TrainingError(str(exc)) from exc
+
     active = await db.scalar(
         select(TrainingRun).where(
             TrainingRun.project_id == project.id,
@@ -124,7 +133,8 @@ async def create_run(
             "epochs": params.epochs,
             "imgsz": params.imgsz,
             "batch": params.batch,
-            "device": params.device,
+            # 不走 params.device：平台只允许 GPU，这里落库也固定成 0 便于审计
+            "device": "0",
         },
         status="queued",
         progress=0,
@@ -152,7 +162,9 @@ async def create_run(
         "epochs": params.epochs,
         "imgsz": params.imgsz,
         "batch": params.batch,
-        "device": params.device,
+        # 强制 GPU（见 app/services/gpu.py）：历史 run 的 config.json 里可能是 "" 或
+        # "cpu"，子进程那边也会再兜一次，这里写死避免新 run 再产生 CPU 记录。
+        "device": "0",
         "run_dir": str(directory),
         "seed": 0,
         # Windows 上每轮都要重建 dataloader 进程，小数据集用 0（主进程加载）反而快；

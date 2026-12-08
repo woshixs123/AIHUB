@@ -160,5 +160,5 @@ AIHUB/
 1. **复刻 UI 的最优策略**：CVAT 是 MIT，`cvat-ui/core/canvas` 的 TS 代码可近乎原样搬入 `packages/`（保留版权声明），API 层换成 FastAPI 后端；先按 CVAT OpenAPI 对齐 REST 端点。
 2. **本地单份存储**：局域网场景去掉 S3 复杂度，内容寻址（sha256）保证"图片只有一份"，导出仅 txt、训练用硬链接，磁盘不膨胀。
 3. **后端选 FastAPI 而非 Django**：与前端 React 解耦的纯 API 服务；Python 侧统一承载"训练 + 推理"（Ultralytics 生态原生 Python），不再需要 Node/Python 双后端。
-4. **训练与推理内聚在 `app/workers` + `app/services`**：单进程可跑通（CPU 慢），需要 GPU 时再拆分独立训练容器。
+4. **训练与推理内聚在 `app/workers` + `app/services`，但只允许 GPU**：不提供 CPU 兜底，拿不到 CUDA 时推理/训练直接报错（`app/services/gpu.py`）。CPU 上 SAM2 编码要 7s、YOLO 训练慢十几倍，静默降级表现出来是"页面卡住"，比直接失败更难排查。部署前必须确认 `torch.cuda.is_available()` 为 True。
 5. **许可合规**：保留 CVAT MIT 版权声明；Ultralytics YOLO 为 AGPL-3.0，训练侧为服务端自用需自行评估；SAM2（Apache 2.0）。

@@ -40,6 +40,19 @@ def _metric(metrics: dict, *keys: str) -> float | None:
     return None
 
 
+def _pick_device(config: dict) -> str:
+    """只允许 CUDA 设备号，不提供 CPU 兜底（见 app/services/gpu.py）。
+
+    ultralytics 的 `device=None` 会自己挑，没卡时静默落回 CPU —— 那是本项目
+    明确不要的路径。历史 run 的 config.json 里可能写着 "" / "cpu" / "-1"，
+    一律覆盖成 "0"；显式的 "0" 或 "0,1" 这种 CUDA 写法保留。
+    """
+    raw = str(config.get("device") or "").strip()
+    if raw and raw.lower() not in ("cpu", "-1", "none"):
+        return raw
+    return "0"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True)
@@ -148,7 +161,7 @@ def main() -> int:
             epochs=epochs,
             imgsz=int(config.get("imgsz") or 640),
             batch=int(config.get("batch") or 8),
-            device=config.get("device") or None,
+            device=_pick_device(config),
             project=str(run_dir),
             name="train",
             exist_ok=True,
