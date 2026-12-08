@@ -15,6 +15,9 @@ class RegisterRequest(BaseModel):
     # 长度由管理后台的 password_min_length 决定，见 app/core/password.py
     password: str = Field(max_length=128)
     email: str | None = None
+    # 姓名对应 CVAT 的 first_name / last_name；中文习惯「先姓后名」，录入顺序由前端决定
+    last_name: str = Field(default="", max_length=64)
+    first_name: str = Field(default="", max_length=64)
 
 
 class Token(BaseModel):

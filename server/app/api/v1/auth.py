@@ -191,6 +191,8 @@ async def register(
         password_hash=hash_password(payload.password),
         role="user",  # 注册账号固定普通用户
         is_email_verified=verification != "mandatory",
+        last_name=payload.last_name.strip(),
+        first_name=payload.first_name.strip(),
     )
     db.add(user)
     await db.commit()

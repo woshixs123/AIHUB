@@ -68,18 +68,18 @@ function UserInfoCard(): JSX.Element {
                 <Row gutter={16}>
                     <Col span={12}>
                         <Form.Item
-                            label='名'
-                            name='firstName'
-                            rules={validationRules.firstName}
+                            label='姓'
+                            name='lastName'
+                            rules={validationRules.lastName}
                         >
                             <Input />
                         </Form.Item>
                     </Col>
                     <Col span={12}>
                         <Form.Item
-                            label='姓'
-                            name='lastName'
-                            rules={validationRules.lastName}
+                            label='名'
+                            name='firstName'
+                            rules={validationRules.firstName}
                         >
                             <Input />
                         </Form.Item>

@@ -24,21 +24,14 @@ class UserOut(BaseModel):
     is_active: bool = True
     is_email_verified: bool = True
     date_joined: datetime = Field(validation_alias="created_at")
+    # 中文习惯先姓后名；DB 列沿用 CVAT 的 last_name / first_name 命名。
+    last_name: str = ""
+    first_name: str = ""
 
     @computed_field
     @property
     def url(self) -> str:
         return f"/api/users/{self.id}"
-
-    @computed_field
-    @property
-    def first_name(self) -> str:
-        return ""
-
-    @computed_field
-    @property
-    def last_name(self) -> str:
-        return ""
 
     @computed_field
     @property
@@ -84,3 +77,6 @@ class UserUpdate(BaseModel):
     is_active: bool | None = None
     role: Literal["user", "superuser"] | None = None
     password: str | None = Field(default=None, max_length=128)
+    # 姓名：中文习惯先姓后名，列名沿用 CVAT 的 last_name / first_name
+    last_name: str | None = Field(default=None, max_length=64)
+    first_name: str | None = Field(default=None, max_length=64)

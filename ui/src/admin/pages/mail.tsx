@@ -16,7 +16,6 @@ import { Button } from '@admin/components/ui/button';
 import {
     Card,
     CardContent,
-    CardDescription,
     CardHeader,
     CardTitle,
 } from '@admin/components/ui/card';
@@ -187,10 +186,6 @@ export default function MailPage({ overview, onChanged }: MailPageProps) {
             <Card>
                 <CardHeader>
                     <CardTitle>系统邮箱</CardTitle>
-                    <CardDescription>
-                        QQ / 163 / 126 等邮箱的「授权码」在网页版邮箱设置里开启 SMTP 服务后生成，
-                        不是登录密码。
-                    </CardDescription>
                 </CardHeader>
                 <CardContent className='flex flex-col gap-5'>
                     <div className='grid gap-5 md:grid-cols-2'>
@@ -241,11 +236,7 @@ export default function MailPage({ overview, onChanged }: MailPageProps) {
                             <Badge variant='outline'>{SECURITY_LABEL[resolved.security] || resolved.security}</Badge>
                             <span className='text-muted-foreground'>登录账号 {resolved.username}</span>
                         </div>
-                    ) : (
-                        <p className='text-sm text-muted-foreground'>
-                            填写邮箱地址后会在这里显示自动识别的服务器。
-                        </p>
-                    )}
+                    ) : null}
 
                     <div>
                         <Button variant='ghost' size='sm' onClick={() => setAdvancedOpen(!advancedOpen)}>
@@ -318,7 +309,6 @@ export default function MailPage({ overview, onChanged }: MailPageProps) {
             <Card>
                 <CardHeader>
                     <CardTitle>测试发信</CardTitle>
-                    <CardDescription>保存配置后先发一封测试邮件，确认授权码与网络都通。</CardDescription>
                 </CardHeader>
                 <CardContent>
                     <div className='flex flex-col gap-2 sm:flex-row'>
@@ -411,9 +401,6 @@ function TemplateSection({ templates, onReload }: { templates: MailTemplate[]; o
         <Card>
             <CardHeader>
                 <CardTitle>邮件模板</CardTitle>
-                <CardDescription>
-                    正文是 HTML，支持 {'{{变量}}'} 插值；改完点保存即生效，可先预览再发。
-                </CardDescription>
             </CardHeader>
             <CardContent>
                 <Tabs value={active} onValueChange={setActive}>

@@ -141,20 +141,6 @@ function RegisterFormComponent(props: Props): JSX.Element {
                     <Col span={12}>
                         <Form.Item
                             className='cvat-credentials-form-item'
-                            name='firstName'
-                            rules={validationRules.firstName}
-                        >
-                            <CVATSigningInput
-                                id='firstName'
-                                placeholder='名'
-                                autoComplete='given-name'
-                                onReset={() => form.setFieldsValue({ firstName: '' })}
-                            />
-                        </Form.Item>
-                    </Col>
-                    <Col span={12}>
-                        <Form.Item
-                            className='cvat-credentials-form-item'
                             name='lastName'
                             rules={validationRules.lastName}
                         >
@@ -163,6 +149,20 @@ function RegisterFormComponent(props: Props): JSX.Element {
                                 placeholder='姓'
                                 autoComplete='family-name'
                                 onReset={() => form.setFieldsValue({ lastName: '' })}
+                            />
+                        </Form.Item>
+                    </Col>
+                    <Col span={12}>
+                        <Form.Item
+                            className='cvat-credentials-form-item'
+                            name='firstName'
+                            rules={validationRules.firstName}
+                        >
+                            <CVATSigningInput
+                                id='firstName'
+                                placeholder='名'
+                                autoComplete='given-name'
+                                onReset={() => form.setFieldsValue({ firstName: '' })}
                             />
                         </Form.Item>
                     </Col>

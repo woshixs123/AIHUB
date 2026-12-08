@@ -31,3 +31,11 @@ class User(Base, TimestampMixin):
     is_email_verified: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )
+    # 姓名：对应 CVAT Django User 的 first_name / last_name（中文习惯「先姓后名」，
+    # 前端录入顺序与显示都按「姓 + 名」拼接）。允许空串，注册时非必填。
+    last_name: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="", server_default=""
+    )
+    first_name: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="", server_default=""
+    )

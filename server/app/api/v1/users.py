@@ -55,6 +55,10 @@ async def update_user(
         user.role = payload.role
     if payload.is_active is not None:
         user.is_active = payload.is_active
+    if payload.last_name is not None:
+        user.last_name = payload.last_name.strip()
+    if payload.first_name is not None:
+        user.first_name = payload.first_name.strip()
     if payload.password:
         # 长度上限/纯数字等规则由后台配置决定，见 app/core/password.py
         cfg = await system_settings.load(db)

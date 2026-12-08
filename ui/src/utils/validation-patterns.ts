@@ -46,7 +46,10 @@ const validationPatterns = {
     */
     validateName: {
         // eslint-disable-next-line
-        pattern: /^(\p{L}|\p{Pd}|\p{Cf}|\p{Pc}|['\s]){2,}$/gu,
+        // 至少 1 个字符：中文单字姓（如「李」）与单字名都要放行，{2,} 会误判为非法。
+        // 不带 g 标志：带 g 的正则在 test() 时会保留 lastIndex，连续校验多个输入框
+        // 会出现「第一个通过、第二个莫名失败」的交替误判。
+        pattern: /^(\p{L}|\p{Pd}|\p{Cf}|\p{Pc}|['\s]){1,}$/u,
         message: '名称无效',
     },
 
