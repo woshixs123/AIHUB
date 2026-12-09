@@ -321,6 +321,27 @@ const STATUS_LABEL: Record<string, string> = { annotation: t('Annotation'), ... 
 - 后台 `admin/pages/mail.tsx` 增加语言 tab 编辑。
 - 工作量约 0.5 天（模板正文本身需人工英译，`mail_template.py` 53 条）。
 
+**P5 落地情况（2026-12-09）**：
+
+- `mail_template.TEMPLATES` 改成按语言档分档：`label` / `description` / `subject` / `body` 都是 `{zh, en}`；
+  新增 `default(name, field, locale)` 与 `resolve(cfg, name, locale)`，取值优先级
+  **该语言档入库值 → 旧键（仅中文档）→ 该语言档出厂值 → 中文出厂值**。
+- 旧键兼容：`system_settings.SCHEMA` 仍保留 `mail_tpl_<name>_subject|_body`（默认空串、`hidden`），
+  只读；老站点上改过的中文模板升级后照旧生效，无需迁移脚本。
+- `mailer.render_mail(cfg, name, variables, locale="zh")`，`send_*` 全部加 `locale` 形参（默认 zh）。
+  **调用点暂不传 locale**：按 §4.10 一期只有 localStorage 偏好，没有服务端口径；
+  P6 做后端消息本地化时再把请求语言接进来。
+- 后台接口按语言档读写：`GET /api/admin/mail-templates` 每个模板返回 `locales: {zh, en}`；
+  `PUT` 带 `locale`；`DELETE ...?locale=en` 只重置该档（不带则两档都重置）；`POST .../preview` 带 `locale`；
+  `POST /settings/test-mail` 也支持 `locale`。
+- 英文出厂文案的出处（AGENTS.md 规则）：验证邮件主题 `Confirm your email address`、
+  正文小标题 `Confirm Your Email Address` / `Thank you for signing up for …` / `Confirm` /
+  `If you didn't request this, please ignore this email.` 取自
+  `cvat/apps/iam/templates/account/email/email_confirmation_{subject.txt,message.html}`；
+  密码重置主题 `Password Reset E-mail` 与正文 `You're receiving this email because you requested a password reset …`
+  取自 `cvat/apps/iam/templates/authentication/password_reset_key_{subject.txt,message.html}`；
+  上游没有的（账号创建通知、测试邮件、按钮文案）自撰并在代码注释里标注。
+
 ### 4.10 用户偏好持久化
 
 **一期（推荐先做）**：仅 `localStorage`，零迁移。
@@ -339,7 +360,7 @@ const STATUS_LABEL: Record<string, string> = { annotation: t('Annotation'), ... 
 | **P2 资源域** ✅ | `projects-page`、`project-page`、`tasks-page`、`task-page`、`jobs-page`、`job-item`、`create-task/project/job`、`import/export-*`、`requests-page` | ~600 | ~60 | 3 天 |
 | **P3 标注页** ✅ | `components/annotation-page` + `containers/annotation-page` + `labels-editor` + `aihub-canvas` 画布文本 | ~700 | ~80 | 3.5 天 |
 | **P4 新增功能** ✅ | `trainings-page`、`models-page`、`model-runner-modal`、`storage`、`file-manager`、`shortcuts-dialog` | ~250 | ~25 | 1.5 天 |
-| **P5 管理后台** | `src/admin/**`（170 条）+ 双语邮件模板编辑 | ~180 | ~15 | 1.5 天 |
+| **P5 管理后台** ✅ | `src/admin/**`（170 条）+ 双语邮件模板编辑 | ~180 | ~15 | 1.5 天 |
 | **P6 后端** | `api/v1`(214) + `services`(256) + `schemas/models`(30) + 邮件模板 | ~500 | ~45 | 2.5 天 |
 | **P7 收尾** | 全量残留扫描、双语截图回归、文档（key 规范/新增语言流程） | — | — | 1 天 |
 | **合计** | | **~2167 + 617** | **~260** | **~15.5 天** |

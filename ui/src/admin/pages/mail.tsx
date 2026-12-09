@@ -6,8 +6,13 @@
 //
 // 页面语言与上游一致：h1 text-2xl font-bold + 副标题、Card 分组、表单用 Label + Input、
 // 操作用 Button（默认 primary / variant=outline 次级）。
+//
+// i18n: 上游无对应（本项目新增）——本目录英文文案均为自撰。
+// 邮件模板自 P5 起支持中英两份（docs/i18n-plan.md §4.9）：模板页签内再分「中文 / English」
+// 两个语言页签，分别编辑 subject / body；后端按 mail_tpl_<name>_<locale>_* 存。
 
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { Alert, AlertDescription, AlertTitle } from '@admin/components/ui/alert';
@@ -41,12 +46,16 @@ import {
     type AdminOverview, type AdminSettings, type MailTemplate, AdminApiError, adminApi,
 } from '../api';
 
+/** i18n key（英文原文），渲染时 t() 现翻 —— 模块级常量不能存译文 */
 const SECURITY_LABEL: Record<string, string> = {
     ssl: 'SSL',
     starttls: 'STARTTLS',
-    none: '不加密',
-    '': '自动',
+    none: 'No encryption',
+    '': 'Automatic',
 };
+
+/** 模板语言档，与后端 mail_template.LOCALES 一致 */
+const TEMPLATE_LOCALES = ['zh', 'en'] as const;
 
 function Field({
     label, hint, children,
@@ -66,6 +75,7 @@ interface MailPageProps {
 }
 
 export default function MailPage({ overview, onChanged }: MailPageProps) {
+    const { t } = useTranslation();
     const [settings, setSettings] = useState<AdminSettings | null>(null);
     const [values, setValues] = useState<Record<string, string>>({});
     const [templates, setTemplates] = useState<MailTemplate[]>([]);
@@ -111,7 +121,7 @@ export default function MailPage({ overview, onChanged }: MailPageProps) {
             };
             const data = await adminApi.saveSettings(payload);
             setSettings(data);
-            toast.success('已保存，配置即时生效');
+            toast.success(t('Saved; the configuration takes effect immediately'));
             onChanged();
         } catch (err) {
             toast.error(err instanceof AdminApiError ? err.message : (err as Error).message);
@@ -126,7 +136,7 @@ export default function MailPage({ overview, onChanged }: MailPageProps) {
         try {
             const data = await adminApi.saveSettings({ mail_auth_code: code });
             setSettings(data);
-            toast.success('授权码已保存');
+            toast.success(t('Auth code saved'));
             onChanged();
         } catch (err) {
             toast.error((err as Error).message);
@@ -137,7 +147,7 @@ export default function MailPage({ overview, onChanged }: MailPageProps) {
 
     const sendTest = async () => {
         if (!testTo) {
-            toast.error('请先填写收件地址');
+            toast.error(t('Enter the recipient address first'));
             return;
         }
         setSending(true);
@@ -166,30 +176,41 @@ export default function MailPage({ overview, onChanged }: MailPageProps) {
 
     return (
         <div className='flex flex-col gap-6'>
-            <h1 className='text-2xl font-bold tracking-tight'>邮件服务</h1>
+            <h1 className='text-2xl font-bold tracking-tight'>{t('Mail service')}</h1>
 
             {overview.mail.configured ? (
                 <Alert>
-                    <AlertTitle>当前可发信</AlertTitle>
+                    <AlertTitle>{t('Ready to send')}</AlertTitle>
                     <AlertDescription>
-                        {`${overview.mail.address} → ${overview.mail.host}:${overview.mail.port}`
-                            + `（${SECURITY_LABEL[overview.mail.security] || overview.mail.security}）`}
+                        {t('{{address}} → {{host}}:{{port}} ({{security}})', {
+                            address: overview.mail.address,
+                            host: overview.mail.host,
+                            port: overview.mail.port,
+                            security: SECURITY_LABEL[overview.mail.security]
+                                ? t(SECURITY_LABEL[overview.mail.security])
+                                : overview.mail.security,
+                        })}
                     </AlertDescription>
                 </Alert>
             ) : (
                 <Alert variant='destructive'>
-                    <AlertTitle>尚未配置完整</AlertTitle>
-                    <AlertDescription>需要邮箱地址与授权码都填写后才能发信。</AlertDescription>
+                    <AlertTitle>{t('Not fully configured')}</AlertTitle>
+                    <AlertDescription>
+                        {t('Fill in both the email address and the auth code before sending mail.')}
+                    </AlertDescription>
                 </Alert>
             )}
 
             <Card>
                 <CardHeader>
-                    <CardTitle>系统邮箱</CardTitle>
+                    <CardTitle>{t('System mailbox')}</CardTitle>
                 </CardHeader>
                 <CardContent className='flex flex-col gap-5'>
                     <div className='grid gap-5 md:grid-cols-2'>
-                        <Field label='邮箱地址' hint='发件人地址，也是登录 SMTP 的账号'>
+                        <Field
+                            label={t('Email address')}
+                            hint={t('Sender address; also the SMTP login account')}
+                        >
                             <Input
                                 type='email'
                                 placeholder='notify@your-domain.com'
@@ -197,7 +218,10 @@ export default function MailPage({ overview, onChanged }: MailPageProps) {
                                 onChange={(event) => setValues({ ...values, mail_address: event.target.value })}
                             />
                         </Field>
-                        <Field label='发件人名称' hint='收件人看到的发件人显示名'>
+                        <Field
+                            label={t('Sender name')}
+                            hint={t('Sender display name shown to recipients')}
+                        >
                             <Input
                                 placeholder='AIHUB'
                                 value={values.mail_from_name || ''}
@@ -207,14 +231,18 @@ export default function MailPage({ overview, onChanged }: MailPageProps) {
                     </div>
 
                     <Field
-                        label='授权码'
-                        hint={authCodeSet ? '已保存。留空表示不修改，填写则覆盖。' : '尚未设置'}
+                        label={t('Auth code')}
+                        hint={authCodeSet
+                            ? t('Saved. Leave blank to keep it, or fill in to overwrite.')
+                            : t('Not set')}
                     >
                         <div className='flex gap-2'>
                             <Input
                                 type='password'
                                 autoComplete='new-password'
-                                placeholder={authCodeSet ? '••••••••（已配置）' : '请输入邮箱授权码'}
+                                placeholder={authCodeSet
+                                    ? t('•••••••• (configured)')
+                                    : t('Enter the mailbox auth code')}
                                 onChange={(event) => setValues({ ...values, mail_auth_code: event.target.value })}
                             />
                             <Button
@@ -222,43 +250,54 @@ export default function MailPage({ overview, onChanged }: MailPageProps) {
                                 disabled={!values.mail_auth_code || saving}
                                 onClick={() => saveAuthCode(values.mail_auth_code)}
                             >
-                                保存授权码
+                                {t('Save auth code')}
                             </Button>
                         </div>
                     </Field>
 
                     {resolved.host ? (
                         <div className='flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-4 py-3 text-sm'>
-                            <span className='text-muted-foreground'>自动识别：</span>
+                            <span className='text-muted-foreground'>{t('Detected automatically:')}</span>
                             <Badge variant='secondary' className='font-mono'>
                                 {resolved.host}:{resolved.port}
                             </Badge>
-                            <Badge variant='outline'>{SECURITY_LABEL[resolved.security] || resolved.security}</Badge>
-                            <span className='text-muted-foreground'>登录账号 {resolved.username}</span>
+                            <Badge variant='outline'>
+                                {SECURITY_LABEL[resolved.security]
+                                    ? t(SECURITY_LABEL[resolved.security])
+                                    : resolved.security}
+                            </Badge>
+                            <span className='text-muted-foreground'>
+                                {t('Login account {{username}}', { username: resolved.username })}
+                            </span>
                         </div>
                     ) : null}
 
                     <div>
                         <Button variant='ghost' size='sm' onClick={() => setAdvancedOpen(!advancedOpen)}>
-                            {advancedOpen ? '收起高级设置' : '高级设置（自建邮件服务器）'}
+                            {advancedOpen
+                                ? t('Hide advanced settings')
+                                : t('Advanced settings (self-hosted mail server)')}
                         </Button>
                         {advancedOpen ? (
                             <div className='mt-3 grid gap-5 rounded-lg border p-4 md:grid-cols-3'>
-                                <Field label='SMTP 服务器' hint='留空按域名自动识别'>
+                                <Field
+                                    label={t('SMTP server')}
+                                    hint={t('Leave blank to detect it from the domain')}
+                                >
                                     <Input
                                         placeholder='smtp.example.com'
                                         value={values.mail_host || ''}
                                         onChange={(event) => setValues({ ...values, mail_host: event.target.value })}
                                     />
                                 </Field>
-                                <Field label='端口' hint='0 表示自动'>
+                                <Field label={t('Port')} hint={t('0 means automatic')}>
                                     <Input
                                         type='number'
                                         value={values.mail_port || '0'}
                                         onChange={(event) => setValues({ ...values, mail_port: event.target.value })}
                                     />
                                 </Field>
-                                <Field label='加密方式'>
+                                <Field label={t('Encryption')}>
                                     <Select
                                         value={values.mail_security || 'auto'}
                                         onValueChange={(value) => setValues({
@@ -268,10 +307,10 @@ export default function MailPage({ overview, onChanged }: MailPageProps) {
                                     >
                                         <SelectTrigger><SelectValue /></SelectTrigger>
                                         <SelectContent>
-                                            <SelectItem value='auto'>自动</SelectItem>
+                                            <SelectItem value='auto'>{t('Automatic')}</SelectItem>
                                             <SelectItem value='ssl'>SSL</SelectItem>
                                             <SelectItem value='starttls'>STARTTLS</SelectItem>
-                                            <SelectItem value='none'>不加密</SelectItem>
+                                            <SelectItem value='none'>{t('No encryption')}</SelectItem>
                                         </SelectContent>
                                     </Select>
                                 </Field>
@@ -281,8 +320,9 @@ export default function MailPage({ overview, onChanged }: MailPageProps) {
 
                     <div className='grid gap-5 md:grid-cols-2'>
                         <Field
-                            label='邮箱验证策略'
-                            hint='强制：新注册账号必须点开验证邮件才能登录（无邮件配置时无法开启）'
+                            label={t('Email verification policy')}
+                            hint={t('Mandatory: new accounts must open the verification email before signing in '
+                                + '(cannot be enabled without mail configuration)')}
                         >
                             <Select
                                 value={values.email_verification || 'none'}
@@ -290,9 +330,11 @@ export default function MailPage({ overview, onChanged }: MailPageProps) {
                             >
                                 <SelectTrigger><SelectValue /></SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value='none'>不验证</SelectItem>
-                                    <SelectItem value='optional'>可选（发信但不阻断登录）</SelectItem>
-                                    <SelectItem value='mandatory'>强制验证</SelectItem>
+                                    <SelectItem value='none'>{t('None')}</SelectItem>
+                                    <SelectItem value='optional'>
+                                        {t('Optional (send the email but do not block sign-in)')}
+                                    </SelectItem>
+                                    <SelectItem value='mandatory'>{t('Mandatory')}</SelectItem>
                                 </SelectContent>
                             </Select>
                         </Field>
@@ -300,7 +342,7 @@ export default function MailPage({ overview, onChanged }: MailPageProps) {
 
                     <div className='flex justify-end'>
                         <Button onClick={save} disabled={saving}>
-                            {saving ? '保存中…' : '保存'}
+                            {saving ? t('Saving...') : t('Save')}
                         </Button>
                     </div>
                 </CardContent>
@@ -308,19 +350,19 @@ export default function MailPage({ overview, onChanged }: MailPageProps) {
 
             <Card>
                 <CardHeader>
-                    <CardTitle>测试发信</CardTitle>
+                    <CardTitle>{t('Test sending')}</CardTitle>
                 </CardHeader>
                 <CardContent>
                     <div className='flex flex-col gap-2 sm:flex-row'>
                         <Input
                             type='email'
-                            placeholder='收件地址，例如 you@example.com'
+                            placeholder={t('Recipient address, e.g. you@example.com')}
                             value={testTo}
                             onChange={(event) => setTestTo(event.target.value)}
                             className='sm:max-w-sm'
                         />
                         <Button variant='outline' onClick={sendTest} disabled={sending}>
-                            {sending ? '发送中…' : '发送测试邮件'}
+                            {sending ? t('Sending...') : t('Send test email')}
                         </Button>
                     </div>
                 </CardContent>
@@ -332,7 +374,11 @@ export default function MailPage({ overview, onChanged }: MailPageProps) {
 }
 
 function TemplateSection({ templates, onReload }: { templates: MailTemplate[]; onReload: () => void }) {
+    const { t, i18n } = useTranslation();
+    const language = (i18n.language || 'zh').startsWith('en') ? 'en' : 'zh';
     const [active, setActive] = useState(templates[0]?.key || 'verify');
+    const [locale, setLocale] = useState<string>(language);
+    // 草稿按「模板 + 语言档」存，切页签不丢未保存的改动
     const [drafts, setDrafts] = useState<Record<string, { subject: string; body: string }>>({});
     const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null);
     const [busy, setBusy] = useState(false);
@@ -343,21 +389,24 @@ function TemplateSection({ templates, onReload }: { templates: MailTemplate[]; o
         }
     }, [templates, active]);
 
-    const draftOf = (key: string) => {
-        if (drafts[key]) return drafts[key];
-        const found = templates.find((item) => item.key === key);
+    const draftKey = (key: string, loc: string) => `${key}:${loc}`;
+
+    const draftOf = (key: string, loc: string) => {
+        const cached = drafts[draftKey(key, loc)];
+        if (cached) return cached;
+        const found = templates.find((item) => item.key === key)?.locales?.[loc];
         return { subject: found?.subject || '', body: found?.body || '' };
     };
 
-    const patch = (key: string, next: Partial<{ subject: string; body: string }>) => {
-        setDrafts({ ...drafts, [key]: { ...draftOf(key), ...next } });
+    const patch = (key: string, loc: string, next: Partial<{ subject: string; body: string }>) => {
+        setDrafts({ ...drafts, [draftKey(key, loc)]: { ...draftOf(key, loc), ...next } });
     };
 
-    const save = async (key: string) => {
+    const save = async (key: string, loc: string) => {
         setBusy(true);
         try {
-            await adminApi.saveMailTemplate(key, draftOf(key));
-            toast.success('模板已保存');
+            await adminApi.saveMailTemplate(key, loc, draftOf(key, loc));
+            toast.success(t('Template saved'));
             onReload();
         } catch (err) {
             toast.error((err as Error).message);
@@ -366,14 +415,15 @@ function TemplateSection({ templates, onReload }: { templates: MailTemplate[]; o
         }
     };
 
-    const reset = async (key: string) => {
+    const reset = async (key: string, loc: string) => {
         setBusy(true);
         try {
-            await adminApi.resetMailTemplate(key);
+            // 只重置当前语言档，另一份保持不动
+            await adminApi.resetMailTemplate(key, loc);
             const nextDrafts = { ...drafts };
-            delete nextDrafts[key];
+            delete nextDrafts[draftKey(key, loc)];
             setDrafts(nextDrafts);
-            toast.success('已恢复默认模板');
+            toast.success(t('Default template restored'));
             onReload();
         } catch (err) {
             toast.error((err as Error).message);
@@ -382,10 +432,10 @@ function TemplateSection({ templates, onReload }: { templates: MailTemplate[]; o
         }
     };
 
-    const doPreview = async (key: string) => {
+    const doPreview = async (key: string, loc: string) => {
         setBusy(true);
         try {
-            setPreview(await adminApi.previewMailTemplate(key, draftOf(key)));
+            setPreview(await adminApi.previewMailTemplate(key, loc, draftOf(key, loc)));
         } catch (err) {
             toast.error((err as Error).message);
         } finally {
@@ -400,51 +450,66 @@ function TemplateSection({ templates, onReload }: { templates: MailTemplate[]; o
     return (
         <Card>
             <CardHeader>
-                <CardTitle>邮件模板</CardTitle>
+                <CardTitle>{t('Email templates')}</CardTitle>
             </CardHeader>
             <CardContent>
                 <Tabs value={active} onValueChange={setActive}>
                     <TabsList className='flex-wrap'>
                         {templates.map((item) => (
-                            <TabsTrigger key={item.key} value={item.key}>{item.label}</TabsTrigger>
+                            <TabsTrigger key={item.key} value={item.key}>
+                                {item.label[language] || item.label.zh || item.key}
+                            </TabsTrigger>
                         ))}
                     </TabsList>
                     {templates.map((item) => {
-                        const draft = draftOf(item.key);
+                        const draft = draftOf(item.key, locale);
                         return (
                             <TabsContent key={item.key} value={item.key} className='mt-4 flex flex-col gap-4'>
-                                <p className='text-sm text-muted-foreground'>{item.description}</p>
+                                <p className='text-sm text-muted-foreground'>
+                                    {item.description[language] || item.description.zh}
+                                </p>
+
+                                {/* 语言档页签：中英两份分别编辑，切语言不影响另一份 */}
+                                <Tabs value={locale} onValueChange={setLocale}>
+                                    <TabsList>
+                                        <TabsTrigger value='zh'>{'中文'}</TabsTrigger>
+                                        <TabsTrigger value='en'>{'English'}</TabsTrigger>
+                                    </TabsList>
+                                </Tabs>
+
                                 <div className='flex flex-wrap items-center gap-2'>
-                                    <span className='text-xs text-muted-foreground'>可用变量：</span>
+                                    <span className='text-xs text-muted-foreground'>
+                                        {t('Available variables:')}
+                                    </span>
                                     {item.variables.map((variable) => (
                                         <Badge key={variable} variant='outline' className='font-mono text-xs'>
                                             {`{{${variable}}}`}
                                         </Badge>
                                     ))}
                                 </div>
-                                <Field label='主题'>
+                                <Field label={t('Subject')}>
                                     <Input
                                         value={draft.subject}
-                                        onChange={(event) => patch(item.key, { subject: event.target.value })}
+                                        onChange={(event) => patch(item.key, locale, { subject: event.target.value })}
                                     />
                                 </Field>
-                                <Field label='正文（HTML）'>
+                                <Field label={t('Body (HTML)')}>
                                     <textarea
                                         spellCheck={false}
                                         className='min-h-[320px] w-full rounded-md border border-input bg-transparent px-3 py-2 font-mono text-xs shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50'
                                         value={draft.body}
-                                        onChange={(event) => patch(item.key, { body: event.target.value })}
+                                        onChange={(event) => patch(item.key, locale, { body: event.target.value })}
                                     />
                                 </Field>
                                 <div className='flex flex-wrap justify-end gap-2'>
-                                    <Button variant='ghost' disabled={busy} onClick={() => reset(item.key)}>
-                                        恢复默认
+                                    <Button variant='ghost' disabled={busy} onClick={() => reset(item.key, locale)}>
+                                        {t('Reset to default')}
                                     </Button>
-                                    <Button variant='outline' disabled={busy} onClick={() => doPreview(item.key)}>
-                                        预览
+                                    <Button variant='outline' disabled={busy} onClick={() => doPreview(item.key, locale)}>
+                                        {t('Preview')}
                                     </Button>
-                                    <Button disabled={busy} onClick={() => save(item.key)}>
-                                        保存模板
+                                    <Button disabled={busy} onClick={() => save(item.key, locale)}>
+                                        {t('Save template')}
                                     </Button>
                                 </div>
                             </TabsContent>
@@ -456,11 +521,11 @@ function TemplateSection({ templates, onReload }: { templates: MailTemplate[]; o
             <Dialog open={Boolean(preview)} onOpenChange={(open) => { if (!open) setPreview(null); }}>
                 <DialogContent className='max-w-3xl'>
                     <DialogHeader>
-                        <DialogTitle>邮件预览</DialogTitle>
+                        <DialogTitle>{t('Email preview')}</DialogTitle>
                         <DialogDescription>{preview?.subject}</DialogDescription>
                     </DialogHeader>
                     <iframe
-                        title='邮件预览'
+                        title={t('Email preview')}
                         className='h-[420px] w-full rounded-lg border bg-white'
                         srcDoc={preview?.html || ''}
                     />

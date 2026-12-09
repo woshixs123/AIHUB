@@ -4,8 +4,10 @@
 //   2. 字段名 full_name/email → 本项目的 username/email；
 //   3. 上游「User Settings」指向 /settings 页；主站的个人资料页已收拢到本后台，
 //      这里改为跳到「账号与权限」页签，「退出登录」回主站的 /auth/logout（复用其登出逻辑）。
+// i18n: 上游无对应（本项目新增）——本目录英文文案均为自撰。
 
 import { ChevronsUpDown, LogOut, UserCog } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 
 import { Avatar, AvatarFallback } from '@admin/components/ui/avatar';
 import {
@@ -52,6 +54,7 @@ interface UserProps {
 
 export function User({ user, onOpenAccount }: UserProps) {
     const { isMobile, setOpenMobile } = useSidebar();
+    const { t } = useTranslation();
 
     if (!user) return null;
 
@@ -95,11 +98,11 @@ export function User({ user, onOpenAccount }: UserProps) {
                             }}
                         >
                             <UserCog />
-                            账号与权限
+                            {t('Accounts & permissions')}
                         </DropdownMenuItem>
                         <DropdownMenuItem onClick={handleLogout}>
                             <LogOut />
-                            退出登录
+                            {t('Logout')}
                         </DropdownMenuItem>
                     </DropdownMenuContent>
                 </DropdownMenu>

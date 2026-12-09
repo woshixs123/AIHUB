@@ -1,9 +1,11 @@
 // 概览页（对应上游 frontend/src/routes/_layout/index.tsx 的页面语言）。
 // 页面头部（h1 text-2xl font-bold tracking-tight + 副标题）与卡片/表格的用法
 // 与上游 Admin 页保持同一套写法；内容仍是 AIHUB 的八项计数、系统信息、后台任务心跳。
+// i18n: 上游无对应（本项目新增）——本目录英文文案均为自撰。
 
 import { HardDrive, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { Alert, AlertDescription, AlertTitle } from '@admin/components/ui/alert';
 import { Badge } from '@admin/components/ui/badge';
@@ -25,21 +27,22 @@ import {
 } from '@admin/components/ui/table';
 import { type AdminOverview, type AdminTaskState, type CurrentUser } from '../api';
 
+/** i18n key（英文原文），渲染时 t() 现翻 —— 模块级常量不能存译文 */
 const COUNT_LABELS: Record<string, string> = {
-    users: '用户',
-    projects: '项目',
-    tasks: '任务',
-    jobs: '作业',
-    models: '模型',
-    datasets: '数据集',
-    trainings: '训练',
-    requests: '请求',
+    users: 'Users',
+    projects: 'Projects',
+    tasks: 'Tasks',
+    jobs: 'Jobs',
+    models: 'Models',
+    datasets: 'Datasets',
+    trainings: 'Trainings',
+    requests: 'Requests',
 };
 
 const TASK_LABELS: Record<string, string> = {
-    training_watch: '训练进度守护',
-    request_cleanup: '过期请求淘汰',
-    export_cache_cleanup: '导出缓存清理',
+    training_watch: 'Training watchdog',
+    request_cleanup: 'Expired request cleanup',
+    export_cache_cleanup: 'Export cache cleanup',
 };
 
 function bytes(value: number): string {
@@ -63,10 +66,13 @@ function formatTime(value?: string | null): string {
 }
 
 function TaskStatus({ state }: { state: AdminTaskState }) {
+    const { t } = useTranslation();
     if (state.last_run_at === undefined) {
-        return <Badge variant='secondary'>未运行</Badge>;
+        return <Badge variant='secondary'>{t('Not started')}</Badge>;
     }
-    return state.ok === false ? <Badge variant='destructive'>失败</Badge> : <Badge>正常</Badge>;
+    return state.ok === false
+        ? <Badge variant='destructive'>{t('Failed')}</Badge>
+        : <Badge>{t('OK')}</Badge>;
 }
 
 interface Props {
@@ -76,6 +82,7 @@ interface Props {
 }
 
 export default function OverviewPage({ overview, user, onRefresh }: Props) {
+    const { t } = useTranslation();
     const [refreshing, setRefreshing] = useState(false);
 
     useEffect(() => {
@@ -93,31 +100,38 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
         <div className='flex flex-col gap-6'>
             <div className='flex flex-wrap items-start justify-between gap-4'>
                 <h1 className='text-2xl font-bold tracking-tight'>
-                    你好，{user?.username || '管理员'}
+                    {t('Hello, {{username}}', { username: user?.username || t('Administrator') })}
                 </h1>
                 <Button variant='outline' size='sm' onClick={handleRefresh} disabled={refreshing}>
                     <RefreshCw className={refreshing ? 'animate-spin' : undefined} />
-                    刷新
+                    {t('Refresh')}
                 </Button>
             </div>
 
             {!overview.mail.configured ? (
                 <Alert>
-                    <AlertTitle>系统邮箱尚未配置</AlertTitle>
+                    <AlertTitle>{t('System mail is not configured')}</AlertTitle>
                     <AlertDescription>
-                        到「邮件服务」里填入邮箱地址与授权码即可启用，之后可发送验证与密码重置邮件。
+                        {t('Fill in the email address and auth code in Mail service to enable it. '
+                            + 'Verification and password reset emails are sent afterwards.')}
                     </AlertDescription>
                 </Alert>
             ) : (
                 <Alert variant={overview.mail.email_verification === 'mandatory' ? 'destructive' : 'default'}>
                     <AlertTitle>
-                        系统邮箱：{overview.mail.address || overview.mail.from_email}
+                        {t('System mail: {{address}}', { address: overview.mail.address || overview.mail.from_email })}
                     </AlertTitle>
                     <AlertDescription>
-                        {`服务器 ${overview.mail.host}:${overview.mail.port}（${overview.mail.security}）· `}
+                        {t('Server {{host}}:{{port}} ({{security}})', {
+                            host: overview.mail.host,
+                            port: overview.mail.port,
+                            security: overview.mail.security,
+                        })}
+                        {' · '}
                         {overview.mail.email_verification === 'mandatory'
-                            ? '当前为强制邮箱验证，新注册账号必须点开验证邮件才能登录。'
-                            : '当前邮箱验证策略不会阻断登录。'}
+                            ? t('Mandatory email verification is on: new accounts must confirm '
+                                + 'their email before signing in.')
+                            : t('The current email verification policy does not block sign-in.')}
                     </AlertDescription>
                 </Alert>
             )}
@@ -126,7 +140,7 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
                 {Object.entries(overview.counts).map(([key, value]) => (
                     <Card key={key}>
                         <CardHeader className='pb-2'>
-                            <CardDescription>{COUNT_LABELS[key] || key}</CardDescription>
+                            <CardDescription>{COUNT_LABELS[key] ? t(COUNT_LABELS[key]) : key}</CardDescription>
                             <CardTitle className='text-3xl tabular-nums'>{value}</CardTitle>
                         </CardHeader>
                     </Card>
@@ -135,16 +149,16 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
 
             <Card>
                 <CardHeader>
-                    <CardTitle>系统信息</CardTitle>
+                    <CardTitle>{t('System information')}</CardTitle>
                 </CardHeader>
                 <CardContent>
                     <dl className='grid gap-x-8 gap-y-4 text-sm sm:grid-cols-2'>
                         <div className='flex flex-col gap-1'>
-                            <dt className='text-muted-foreground'>版本</dt>
+                            <dt className='text-muted-foreground'>{t('Version')}</dt>
                             <dd className='font-medium'>{overview.version}</dd>
                         </div>
                         <div className='flex flex-col gap-1'>
-                            <dt className='text-muted-foreground'>站点名称</dt>
+                            <dt className='text-muted-foreground'>{t('Site name')}</dt>
                             <dd className='font-medium'>{overview.app_name}</dd>
                         </div>
                         <div className='flex flex-col gap-1 sm:col-span-2'>
@@ -152,19 +166,19 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
                             <dd className='break-all font-mono text-xs'>{overview.python}</dd>
                         </div>
                         <div className='flex flex-col gap-1 sm:col-span-2'>
-                            <dt className='text-muted-foreground'>操作系统</dt>
+                            <dt className='text-muted-foreground'>{t('Operating system')}</dt>
                             <dd>{overview.platform}</dd>
                         </div>
                         <div className='flex flex-col gap-1 sm:col-span-2'>
-                            <dt className='text-muted-foreground'>数据库</dt>
+                            <dt className='text-muted-foreground'>{t('Database')}</dt>
                             <dd>{overview.database}</dd>
                         </div>
                         <div className='flex flex-col gap-1 sm:col-span-2'>
-                            <dt className='text-muted-foreground'>显卡</dt>
+                            <dt className='text-muted-foreground'>{t('GPU')}</dt>
                             <dd className='flex flex-wrap gap-2'>
                                 {overview.gpu.length === 0 ? (
                                     <span className='text-muted-foreground'>
-                                        未检测到 NVIDIA 显卡（nvidia-smi 不可用）
+                                        {t('No NVIDIA GPU detected (nvidia-smi is unavailable)')}
                                     </span>
                                 ) : overview.gpu.map((gpu) => (
                                     <Badge key={gpu.name} variant='secondary'>
@@ -174,16 +188,19 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
                             </dd>
                         </div>
                         <div className='flex flex-col gap-1 sm:col-span-2'>
-                            <dt className='text-muted-foreground'>数据目录</dt>
+                            <dt className='text-muted-foreground'>{t('Data directory')}</dt>
                             <dd className='break-all font-mono text-xs'>{overview.disk.data_root}</dd>
                         </div>
                         <div className='flex flex-col gap-1 sm:col-span-2'>
-                            <dt className='text-muted-foreground'>磁盘</dt>
+                            <dt className='text-muted-foreground'>{t('Disk')}</dt>
                             <dd className='flex items-center gap-2'>
                                 <HardDrive className='size-4 text-muted-foreground' />
-                                {`剩余 ${bytes(overview.disk.free)} / 共 ${bytes(overview.disk.total)}`}
+                                {t('{{free}} free of {{total}}', {
+                                    free: bytes(overview.disk.free),
+                                    total: bytes(overview.disk.total),
+                                })}
                                 <span className='text-muted-foreground'>
-                                    {`（已用 ${bytes(overview.disk.used)}）`}
+                                    {t('({{used}} used)', { used: bytes(overview.disk.used) })}
                                 </span>
                             </dd>
                         </div>
@@ -193,25 +210,28 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
 
             <Card>
                 <CardHeader>
-                    <CardTitle>后台任务</CardTitle>
+                    <CardTitle>{t('Background tasks')}</CardTitle>
                     <CardDescription>
-                        训练守护每 3 秒一次，过期请求每 60 秒一次；导出缓存清理按每天 0:00 / 12:00 执行。
+                        {t('The training watchdog runs every 3 seconds, expired requests are cleaned '
+                            + 'every 60 seconds, and the export cache is cleared daily at 00:00 and 12:00.')}
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
                     <Table>
                         <TableHeader>
                             <TableRow>
-                                <TableHead className='w-40'>任务</TableHead>
-                                <TableHead className='w-24'>状态</TableHead>
-                                <TableHead className='w-48'>上次运行</TableHead>
-                                <TableHead>明细</TableHead>
+                                <TableHead className='w-40'>{t('Task')}</TableHead>
+                                <TableHead className='w-24'>{t('Status')}</TableHead>
+                                <TableHead className='w-48'>{t('Last run')}</TableHead>
+                                <TableHead>{t('Details')}</TableHead>
                             </TableRow>
                         </TableHeader>
                         <TableBody>
                             {rows.map(({ key, state }) => (
                                 <TableRow key={key}>
-                                    <TableCell className='font-medium'>{TASK_LABELS[key] || key}</TableCell>
+                                    <TableCell className='font-medium'>
+                                        {TASK_LABELS[key] ? t(TASK_LABELS[key]) : key}
+                                    </TableCell>
                                     <TableCell><TaskStatus state={state} /></TableCell>
                                     <TableCell className='tabular-nums'>{formatTime(state.last_run_at)}</TableCell>
                                     <TableCell className='text-muted-foreground'>
@@ -222,7 +242,7 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
                         </TableBody>
                     </Table>
                     <p className='mt-3 text-xs text-muted-foreground'>
-                        服务刚重启时「上次运行」为空是正常的。
+                        {t('An empty "Last run" right after a restart is expected.')}
                     </p>
                 </CardContent>
             </Card>

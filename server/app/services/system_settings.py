@@ -170,21 +170,43 @@ SCHEMA: dict[str, dict[str, Any]] = {
 
 # 邮件模板（主题 + 正文）也走同一张配置表，好处是「保存即生效、和 SMTP 一起回滚」，
 # 但它们由 /admin/mail-templates 单独维护，不出现在配置页的通用表单里。
+# i18n 改造后每个模板有 zh / en 两份（docs/i18n-plan.md §4.9），键名带语言档。
 for _name, _spec in mail_template.TEMPLATES.items():
-    _subject_key, _body_key = mail_template.settings_keys(_name)
-    SCHEMA[_subject_key] = {
+    for _locale in mail_template.LOCALES:
+        _subject_key, _body_key = mail_template.settings_keys(_name, _locale)
+        _label = _spec["label"][_locale]
+        SCHEMA[_subject_key] = {
+            "type": "str",
+            "group": "mail_template",
+            "label": f"{_label} · 主题（{_locale}）",
+            "default": _spec["subject"][_locale],
+            "max": 512,
+            "hidden": True,
+        }
+        SCHEMA[_body_key] = {
+            "type": "str",
+            "group": "mail_template",
+            "label": f"{_label} · 正文（{_locale}）",
+            "default": _spec["body"][_locale],
+            "max": 20000,
+            "hidden": True,
+        }
+    # 单语时代的旧键：只读兼容。默认值给空串，避免它们被当成有效内容；
+    # 真实取值由 mail_template.resolve 在中文档缺省时兜底使用。
+    _legacy_subject, _legacy_body = mail_template.legacy_settings_keys(_name)
+    SCHEMA[_legacy_subject] = {
         "type": "str",
         "group": "mail_template",
-        "label": f"{_spec['label']} · 主题",
-        "default": _spec["subject"],
+        "label": f"{_spec['label']['zh']} · 主题（旧键，仅读取）",
+        "default": "",
         "max": 512,
         "hidden": True,
     }
-    SCHEMA[_body_key] = {
+    SCHEMA[_legacy_body] = {
         "type": "str",
         "group": "mail_template",
-        "label": f"{_spec['label']} · 正文",
-        "default": _spec["body"],
+        "label": f"{_spec['label']['zh']} · 正文（旧键，仅读取）",
+        "default": "",
         "max": 20000,
         "hidden": True,
     }

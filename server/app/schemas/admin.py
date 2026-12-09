@@ -50,6 +50,8 @@ class AdminBatchStatus(BaseModel):
 
 class AdminTestMail(BaseModel):
     to: str = Field(min_length=3, max_length=255)
+    # 测试邮件用哪份语言档（不传按中文）
+    locale: Literal["zh", "en"] = "zh"
 
 
 class AdminSettingsIn(BaseModel):
@@ -72,6 +74,8 @@ class AdminAuditOut(BaseModel):
 class AdminMailTemplateIn(BaseModel):
     """邮件模板保存。长度上限与 system_settings.SCHEMA 里的 max 保持一致。"""
 
+    # 保存到哪个语言档（docs/i18n-plan.md §4.9）；缺省中文
+    locale: Literal["zh", "en"] = "zh"
     subject: str = Field(default="", max_length=512)
     body: str = Field(default="", max_length=20000)
 
@@ -79,5 +83,6 @@ class AdminMailTemplateIn(BaseModel):
 class AdminMailTemplatePreviewIn(BaseModel):
     """预览：可以带上未保存的草稿，便于「边改边看」。"""
 
+    locale: Literal["zh", "en"] = "zh"
     subject: str | None = None
     body: str | None = None

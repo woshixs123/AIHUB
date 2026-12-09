@@ -1,6 +1,9 @@
 // 移植自上游 frontend/src/components/Sidebar/AppSidebar.tsx。
 // 兼容适配：导航项换成 AIHUB 后台的五个页签；user 由外层传入（本项目没有 react-query 的 useAuth）；
 // Sidebar 结构、collapsible="icon"、Logo variant="responsive"、页脚「外观 + 用户」的顺序与上游一致。
+//
+// i18n: 上游无对应（本项目新增）—— 导航项 title 存英文原文，渲染处 t() 现翻
+// （见 Sidebar/Main.tsx 与 app.tsx 的页头/文档标题），不在模块级写死译文。
 
 import { LayoutDashboard, Mail, Palette, ScrollText, Users } from 'lucide-react';
 
@@ -12,15 +15,16 @@ import {
     SidebarFooter,
     SidebarHeader,
 } from '@admin/components/ui/sidebar';
+import { SidebarLanguage } from './Language';
 import { type Item, Main } from './Main';
 import { User } from './User';
 
 export const adminItems: Item[] = [
-    { icon: LayoutDashboard, title: '概览', key: 'overview' },
-    { icon: Users, title: '账号与权限', key: 'account' },
-    { icon: Mail, title: '邮件服务', key: 'mail' },
-    { icon: Palette, title: '站点与品牌', key: 'branding' },
-    { icon: ScrollText, title: '审计日志', key: 'audit' },
+    { icon: LayoutDashboard, title: 'Overview', key: 'overview' },
+    { icon: Users, title: 'Accounts & permissions', key: 'account' },
+    { icon: Mail, title: 'Mail service', key: 'mail' },
+    { icon: Palette, title: 'Site & branding', key: 'branding' },
+    { icon: ScrollText, title: 'Audit log', key: 'audit' },
 ];
 
 interface AppSidebarProps {
@@ -39,6 +43,7 @@ export function AppSidebar({ user, active, onSelect }: AppSidebarProps) {
                 <Main items={adminItems} active={active} onSelect={onSelect} />
             </SidebarContent>
             <SidebarFooter>
+                <SidebarLanguage />
                 <SidebarAppearance />
                 <User user={user} onOpenAccount={() => onSelect('account')} />
             </SidebarFooter>

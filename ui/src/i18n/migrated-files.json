@@ -247,6 +247,21 @@
     "ui/src/containers/annotation-page/standard-workspace/objects-side-bar/objects-list.tsx",
     "ui/src/containers/annotation-page/top-bar/top-bar.tsx",
     "ui/src/index.tsx",
-    "ui/src/reducers/notifications-reducer.ts"
+    "ui/src/reducers/notifications-reducer.ts",
+    "ui/src/admin/main.tsx",
+    "ui/src/admin/app.tsx",
+    "ui/src/admin/api.ts",
+    "ui/src/admin/utils.ts",
+    "ui/src/admin/components/Appearance.tsx",
+    "ui/src/admin/components/Footer.tsx",
+    "ui/src/admin/components/Sidebar/AppSidebar.tsx",
+    "ui/src/admin/components/Sidebar/Language.tsx",
+    "ui/src/admin/components/Sidebar/Main.tsx",
+    "ui/src/admin/components/Sidebar/User.tsx",
+    "ui/src/admin/pages/account.tsx",
+    "ui/src/admin/pages/audit.tsx",
+    "ui/src/admin/pages/branding.tsx",
+    "ui/src/admin/pages/mail.tsx",
+    "ui/src/admin/pages/overview.tsx"
   ]
 }

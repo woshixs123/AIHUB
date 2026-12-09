@@ -4,6 +4,10 @@
 // 直接用 fetch（只有超级管理员会打开它，不需要复用 cvat-core 的重试/序列化）。
 // 上游 full-stack-fastapi-template 用 openapi-ts 生成的 SDK，这里等价地手写了一层，
 // 接口一一对应，只是把类型写成了显式 interface。
+// i18n: 上游无对应（本项目新增）——本目录英文文案均为自撰；这里是模块级代码，
+// 用 i18n.t 而不是 useTranslation，保证切换语言后再报错能取到新文案。
+
+import i18n from 'i18n';
 
 const TOKEN_STORAGE_KEY = 'aihub_token';
 
@@ -33,7 +37,8 @@ async function request<T>(path: string, init: RequestInit = {}, prefix = '/api/a
 
     const body = await response.json().catch(() => null);
     if (!response.ok) {
-        const detail = (body && (body.detail || body.message)) || `请求失败（HTTP ${response.status}）`;
+        const detail = (body && (body.detail || body.message))
+            || i18n.t('Request failed (HTTP {{status}})', { status: response.status });
         throw new AdminApiError(typeof detail === 'string' ? detail : JSON.stringify(detail), response.status);
     }
     return body as T;
@@ -146,15 +151,22 @@ export interface AdminAuditEntry {
     created_at: string;
 }
 
-export interface MailTemplate {
-    key: string;
-    label: string;
-    description: string;
-    variables: string[];
+/** 一个语言档（zh / en）的模板内容。字段与后端 mail_template.resolve 的返回值一一对应。 */
+export interface MailTemplateLocale {
     subject: string;
     body: string;
     default_subject: string;
     default_body: string;
+}
+
+export interface MailTemplate {
+    key: string;
+    /** 模板名，按语言档给出（后台直接取当前语言那份） */
+    label: Record<string, string>;
+    description: Record<string, string>;
+    variables: string[];
+    /** 键是语言档：zh / en */
+    locales: Record<string, MailTemplateLocale>;
 }
 
 export const adminApi = {
@@ -168,23 +180,32 @@ export const adminApi = {
         '/settings',
         { method: 'PUT', body: JSON.stringify({ values }) },
     ),
-    testMail: (to: string) => request<{ detail: string }>(
+    testMail: (to: string, locale?: string) => request<{ detail: string }>(
         '/settings/test-mail',
-        { method: 'POST', body: JSON.stringify({ to }) },
+        { method: 'POST', body: JSON.stringify({ to, locale }) },
     ),
 
     mailTemplates: () => request<{ templates: MailTemplate[] }>('/mail-templates'),
-    saveMailTemplate: (key: string, payload: { subject: string; body: string }) => request<{ detail: string }>(
+    saveMailTemplate: (
+        key: string,
+        locale: string,
+        payload: { subject: string; body: string },
+    ) => request<{ detail: string }>(
         `/mail-templates/${key}`,
-        { method: 'PUT', body: JSON.stringify(payload) },
+        { method: 'PUT', body: JSON.stringify({ locale, ...payload }) },
     ),
-    resetMailTemplate: (key: string) => request<{ detail: string }>(
-        `/mail-templates/${key}`,
+    /** 只重置指定语言档；不传 locale 时后端会把中英两份都恢复默认 */
+    resetMailTemplate: (key: string, locale?: string) => request<{ detail: string }>(
+        `/mail-templates/${key}${locale ? `?locale=${encodeURIComponent(locale)}` : ''}`,
         { method: 'DELETE' },
     ),
-    previewMailTemplate: (key: string, payload?: { subject?: string; body?: string }) => request<{ subject: string; html: string }>(
+    previewMailTemplate: (
+        key: string,
+        locale: string,
+        payload?: { subject?: string; body?: string },
+    ) => request<{ subject: string; html: string }>(
         `/mail-templates/${key}/preview`,
-        { method: 'POST', body: JSON.stringify(payload || {}) },
+        { method: 'POST', body: JSON.stringify({ locale, ...(payload || {}) }) },
     ),
 
     branding: () => request<AdminBranding>('/branding'),
@@ -200,7 +221,10 @@ export const adminApi = {
         });
         if (!response.ok) {
             const body = await response.json().catch(() => null);
-            throw new AdminApiError(body?.detail || `上传失败（HTTP ${response.status}）`, response.status);
+            throw new AdminApiError(
+                body?.detail || i18n.t('Upload failed (HTTP {{status}})', { status: response.status }),
+                response.status,
+            );
         }
         return response.json();
     },
@@ -211,7 +235,10 @@ export const adminApi = {
             headers: token ? { Authorization: `Bearer ${token}` } : {},
         });
         if (!response.ok && response.status !== 204) {
-            throw new AdminApiError(`恢复失败（HTTP ${response.status}）`, response.status);
+            throw new AdminApiError(
+                i18n.t('Restore failed (HTTP {{status}})', { status: response.status }),
+                response.status,
+            );
         }
     },
 

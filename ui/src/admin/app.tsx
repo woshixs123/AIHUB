@@ -12,8 +12,10 @@
 //
 // 兼容适配：上游用 beforeLoad 做登录重定向、用 <Outlet/> 渲染子路由；
 // 这里是独立单页（五个 hash 页签），用 active state 选择页面，其余布局不变。
+// i18n: 上游无对应（本项目新增）——本目录英文文案均为自撰（CVAT 的后台是 Django admin）。
 
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { Footer } from '@admin/components/Footer';
 import AppSidebar, { adminItems } from '@admin/components/Sidebar/AppSidebar';
@@ -49,6 +51,7 @@ function PageSkeleton() {
 }
 
 export default function AdminApp() {
+    const { t } = useTranslation();
     const [active, setActive] = useState<string>(readHash);
     const [user, setUser] = useState<CurrentUser | null>(null);
     const [overview, setOverview] = useState<AdminOverview | null>(null);
@@ -93,24 +96,28 @@ export default function AdminApp() {
     }, []);
 
     useEffect(() => {
-        const title = adminItems.find((item) => item.key === active)?.title || '概览';
-        document.title = `${title} · 管理后台`;
-    }, [active]);
+        const title = adminItems.find((item) => item.key === active)?.title || 'Overview';
+        document.title = t('{{page}} · Admin', { page: t(title) });
+    }, [active, t]);
 
     if (denied) {
         return (
             <div className='flex min-h-screen flex-col items-center justify-center gap-4 p-4'>
                 <span className='text-6xl font-bold leading-none md:text-8xl'>403</span>
-                <p className='text-lg text-muted-foreground'>当前账号不是超级管理员，无法进入管理后台。</p>
+                <p className='text-lg text-muted-foreground'>
+                    {t('You are not a superuser, so the admin page is unavailable.')}
+                </p>
                 <div className='flex gap-2'>
-                    <Button onClick={() => window.location.reload()}>重试</Button>
-                    <Button variant='outline' onClick={() => { window.location.href = '/'; }}>返回主站</Button>
+                    <Button onClick={() => window.location.reload()}>{t('Retry')}</Button>
+                    <Button variant='outline' onClick={() => { window.location.href = '/'; }}>
+                        {t('Back to site')}
+                    </Button>
                 </div>
             </div>
         );
     }
 
-    const currentTitle = adminItems.find((item) => item.key === active)?.title || '概览';
+    const currentTitle = t(adminItems.find((item) => item.key === active)?.title || 'Overview');
 
     return (
         <SidebarProvider>
@@ -126,9 +133,9 @@ export default function AdminApp() {
                         {loading && !overview ? <PageSkeleton /> : null}
                         {!loading && error ? (
                             <div className='flex flex-col items-start gap-3'>
-                                <h1 className='text-2xl font-bold tracking-tight'>加载失败</h1>
+                                <h1 className='text-2xl font-bold tracking-tight'>{t('Failed to load')}</h1>
                                 <p className='text-muted-foreground'>{error}</p>
-                                <Button onClick={load}>重试</Button>
+                                <Button onClick={load}>{t('Retry')}</Button>
                             </div>
                         ) : null}
                         {overview && active === 'overview' ? (

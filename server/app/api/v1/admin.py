@@ -265,7 +265,7 @@ async def test_mail(
     admin: SuperUser,
 ) -> dict[str, str]:
     try:
-        await mailer.send_test(db, payload.to)
+        await mailer.send_test(db, payload.to, payload.locale)
     except mailer.MailNotConfigured as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     except mailer.MailSendError as exc:
@@ -294,16 +294,22 @@ async def test_mail(
 
 def _template_payload(name: str, cfg: dict[str, Any]) -> dict[str, Any]:
     spec = mail_template.TEMPLATES[name]
-    subject_key, body_key = mail_template.settings_keys(name)
+    # 每个语言档各自给出当前生效值与出厂默认值，前端按语言页签编辑（§4.9）
+    locales: dict[str, Any] = {}
+    for locale in mail_template.LOCALES:
+        subject, body = mail_template.resolve(cfg, name, locale)
+        locales[locale] = {
+            "subject": subject,
+            "body": body,
+            "default_subject": mail_template.default(name, "subject", locale),
+            "default_body": mail_template.default(name, "body", locale),
+        }
     return {
         "key": name,
         "label": spec["label"],
         "description": spec["description"],
         "variables": spec["variables"],
-        "subject": cfg.get(subject_key) or spec["subject"],
-        "body": cfg.get(body_key) or spec["body"],
-        "default_subject": spec["subject"],
-        "default_body": spec["body"],
+        "locales": locales,
     }
 
 
@@ -327,7 +333,7 @@ async def save_mail_template(
     admin: SuperUser,
 ) -> dict[str, str]:
     _require_template(name)
-    subject_key, body_key = mail_template.settings_keys(name)
+    subject_key, body_key = mail_template.settings_keys(name, payload.locale)
     try:
         await system_settings.update(
             db,
@@ -346,7 +352,7 @@ async def save_mail_template(
         action="mail_template.update",
         target_type="mail_template",
         target_id=name,
-        summary=f"修改邮件模板：{mail_template.TEMPLATES[name]['label']}",
+        summary=f"修改邮件模板：{mail_template.TEMPLATES[name]['label']['zh']}（{payload.locale}）",
         request=request,
     )
     await db.commit()
@@ -359,12 +365,18 @@ async def reset_mail_template(
     request: Request,
     db: DbSession,
     admin: SuperUser,
+    locale: str | None = None,
 ) -> dict[str, str]:
+    """恢复出厂模板。带 ``locale`` 只重置该语言档，不带则中英两份都重置。"""
     _require_template(name)
-    subject_key, body_key = mail_template.settings_keys(name)
+    targets = [locale] if locale in mail_template.LOCALES else list(mail_template.LOCALES)
+    keys: list[str] = []
+    for item in targets:
+        subject_key, body_key = mail_template.settings_keys(name, item)
+        keys.extend([subject_key, body_key])
     # 删除行而不是写入默认值：以后调整出厂模板时，恢复过默认的站点会自动跟着更新
     await db.execute(
-        delete(SystemSetting).where(SystemSetting.key.in_([subject_key, body_key])),
+        delete(SystemSetting).where(SystemSetting.key.in_(keys)),
     )
     audit.record(
         db,
@@ -372,7 +384,7 @@ async def reset_mail_template(
         action="mail_template.reset",
         target_type="mail_template",
         target_id=name,
-        summary=f"恢复默认邮件模板：{mail_template.TEMPLATES[name]['label']}",
+        summary=f"恢复默认邮件模板：{mail_template.TEMPLATES[name]['label']['zh']}（{'/'.join(targets)}）",
         request=request,
     )
     await db.commit()
@@ -390,9 +402,9 @@ async def preview_mail_template(
     cfg = await system_settings.load(db)
     # 用草稿覆盖当前值，便于前端「边改边看」
     if payload.subject is not None:
-        cfg[mail_template.settings_keys(name)[0]] = payload.subject
+        cfg[mail_template.settings_keys(name, payload.locale)[0]] = payload.subject
     if payload.body is not None:
-        cfg[mail_template.settings_keys(name)[1]] = payload.body
+        cfg[mail_template.settings_keys(name, payload.locale)[1]] = payload.body
 
     subject, html = mailer.render_mail(
         cfg,
@@ -402,6 +414,7 @@ async def preview_mail_template(
             cfg.get("site_name") or "Artificial Intelligence Hub",
             cfg.get("site_short_name") or "AIHUB",
         ),
+        payload.locale,
     )
     return {"subject": subject, "html": html}
 

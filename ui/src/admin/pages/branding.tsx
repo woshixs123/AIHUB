@@ -3,9 +3,11 @@
 //   1. 站点名称/短名/副标题/描述（about 接口直接读这些值）
 //   2. 导航栏 logo（/api/server/logo）与浏览器标签页图标（/api/server/favicon）
 // 上传接口沿用 CVAT 契约端点，删除覆盖文件即恢复出厂资源。
+// i18n: 上游无对应（本项目新增）——本目录英文文案均为自撰。
 
 import { useEffect, useRef, useState } from 'react';
 import { RotateCcw, Upload } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { Badge } from '@admin/components/ui/badge';
@@ -51,6 +53,7 @@ function Field({ label, hint, value, onChange, multiline }: FieldProps) {
 }
 
 export default function BrandingPage({ overview }: Props) {
+    const { t } = useTranslation();
     const [site, setSite] = useState({
         site_name: overview.app_name,
         site_short_name: '',
@@ -89,7 +92,7 @@ export default function BrandingPage({ overview }: Props) {
         setSaving(true);
         try {
             await adminApi.saveSettings(site);
-            toast.success('站点信息已保存，刷新页面即可看到');
+            toast.success(t('Site information saved; refresh the page to see it'));
         } catch (err) {
             toast.error((err as Error).message);
         } finally {
@@ -101,7 +104,7 @@ export default function BrandingPage({ overview }: Props) {
         setBusy(true);
         try {
             await adminApi.uploadBranding(kind, file);
-            toast.success(`${kind === 'logo' ? 'Logo' : '站点图标'}已更新`);
+            toast.success(t('{{asset}} updated', { asset: t(kind === 'logo' ? 'Logo' : 'Favicon') }));
             await load();
         } catch (err) {
             toast.error((err as Error).message);
@@ -114,7 +117,7 @@ export default function BrandingPage({ overview }: Props) {
         setBusy(true);
         try {
             await adminApi.resetBranding(kind);
-            toast.success('已恢复默认资源');
+            toast.success(t('Default assets restored'));
             await load();
         } catch (err) {
             toast.error((err as Error).message);
@@ -134,7 +137,9 @@ export default function BrandingPage({ overview }: Props) {
             <CardHeader>
                 <CardTitle className='flex items-center gap-2'>
                     {title}
-                    <Badge variant={custom ? 'default' : 'outline'}>{custom ? '自定义' : '默认'}</Badge>
+                    <Badge variant={custom ? 'default' : 'outline'}>
+                        {custom ? t('Custom') : t('Default')}
+                    </Badge>
                 </CardTitle>
             </CardHeader>
             <CardContent className='flex flex-col gap-4'>
@@ -159,33 +164,35 @@ export default function BrandingPage({ overview }: Props) {
                 <div className='flex gap-2'>
                     <Button variant='outline' disabled={busy} onClick={() => inputRef.current?.click()}>
                         <Upload />
-                        上传
+                        {t('Upload')}
                     </Button>
                     <Button variant='ghost' disabled={busy || !custom} onClick={() => reset(kind)}>
                         <RotateCcw />
-                        恢复默认
+                        {t('Reset to default')}
                     </Button>
                 </div>
-                <p className='text-xs text-muted-foreground'>支持 SVG / PNG / ICO，不超过 2 MB。</p>
+                <p className='text-xs text-muted-foreground'>
+                    {t('SVG / PNG / ICO, up to 2 MB.')}
+                </p>
             </CardContent>
         </Card>
     );
 
     return (
         <div className='flex flex-col gap-6'>
-            <h1 className='text-2xl font-bold tracking-tight'>站点与品牌</h1>
+            <h1 className='text-2xl font-bold tracking-tight'>{t('Site & branding')}</h1>
 
             <div className='grid gap-4 lg:grid-cols-2'>
                 {assetCard(
                     'logo',
-                    '导航栏 Logo',
+                    t('Navigation logo'),
                     branding?.logo_url || '/static/logo.svg',
                     Boolean(branding?.logo_custom),
                     logoInput,
                 )}
                 {assetCard(
                     'favicon',
-                    '浏览器标签页图标',
+                    t('Browser tab icon'),
                     branding?.favicon_url || '/api/server/favicon',
                     Boolean(branding?.favicon_custom),
                     faviconInput,
@@ -194,37 +201,37 @@ export default function BrandingPage({ overview }: Props) {
 
             <Card>
                 <CardHeader>
-                    <CardTitle>站点信息</CardTitle>
+                    <CardTitle>{t('Site information')}</CardTitle>
                 </CardHeader>
                 <CardContent className='flex flex-col gap-5'>
                     <div className='grid gap-5 md:grid-cols-2'>
                         <Field
-                            label='站点全称'
-                            hint='浏览器标签页标题与页头使用'
+                            label={t('Full site name')}
+                            hint={t('Used in the browser tab title and the page header.')}
                             value={site.site_name}
                             onChange={(value) => setSite({ ...site, site_name: value })}
                         />
                         <Field
-                            label='站点短名'
-                            hint='邮件标题等短场景使用'
+                            label={t('Short site name')}
+                            hint={t('Used in short places such as email subjects.')}
                             value={site.site_short_name}
                             onChange={(value) => setSite({ ...site, site_short_name: value })}
                         />
                     </div>
                     <Field
-                        label='副标题'
+                        label={t('Subtitle')}
                         value={site.site_subtitle}
                         onChange={(value) => setSite({ ...site, site_subtitle: value })}
                     />
                     <Field
-                        label='站点描述'
+                        label={t('Site description')}
                         multiline
                         value={site.site_description}
                         onChange={(value) => setSite({ ...site, site_description: value })}
                     />
                     <div className='flex justify-end'>
                         <Button onClick={saveSite} disabled={saving}>
-                            {saving ? '保存中…' : '保存站点信息'}
+                            {saving ? t('Saving...') : t('Save site information')}
                         </Button>
                     </div>
                 </CardContent>

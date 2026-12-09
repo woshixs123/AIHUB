@@ -188,18 +188,22 @@ def _base_variables(cfg: dict) -> dict:
     }
 
 
-def _template_parts(cfg: dict, name: str) -> tuple[str, str]:
-    subject_key, body_key = mail_template.settings_keys(name)
-    spec = mail_template.TEMPLATES[name]
-    return (
-        cfg.get(subject_key) or spec["subject"],
-        cfg.get(body_key) or spec["body"],
-    )
+def _template_parts(cfg: dict, name: str, locale: str = mail_template.DEFAULT_LOCALE) -> tuple[str, str]:
+    return mail_template.resolve(cfg, name, locale)
 
 
-def render_mail(cfg: dict, name: str, variables: dict) -> tuple[str, str]:
-    """渲染模板，返回 (主题, HTML)。主题里的换行会被压掉，避免被邮件客户端截断。"""
-    subject_tpl, body_tpl = _template_parts(cfg, name)
+def render_mail(
+    cfg: dict,
+    name: str,
+    variables: dict,
+    locale: str = mail_template.DEFAULT_LOCALE,
+) -> tuple[str, str]:
+    """渲染模板，返回 (主题, HTML)。主题里的换行会被压掉，避免被邮件客户端截断。
+
+    ``locale`` 决定用哪一份语言档（docs/i18n-plan.md §4.9）；缺该档内容时
+    ``mail_template.resolve`` 内部会回落中文。
+    """
+    subject_tpl, body_tpl = _template_parts(cfg, name, locale)
     merged = {**_base_variables(cfg), **variables}
     subject = mail_template.render(subject_tpl, merged).replace("\n", " ").strip()
     html = mail_template.render(body_tpl, merged)
@@ -217,15 +221,20 @@ def plain_text(html: str) -> str:
     return text.strip()
 
 
-async def send_test(db, to: str) -> None:
+async def send_test(db, to: str, locale: str = mail_template.DEFAULT_LOCALE) -> None:
     """后台「发送测试邮件」按钮。"""
     cfg = await system_settings.load(db)
     resolved = resolve_config(cfg)
-    subject, html = render_mail(cfg, "test", {"sent_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S")})
+    subject, html = render_mail(
+        cfg, "test", {"sent_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}, locale,
+    )
     await _deliver(resolved, to, subject, html, plain_text(html))
 
 
-async def send_verification(db, to: str, username: str, link: str, expire_hours: int = 24) -> None:
+async def send_verification(
+    db, to: str, username: str, link: str, expire_hours: int = 24,
+    locale: str = mail_template.DEFAULT_LOCALE,
+) -> None:
     """注册后的邮箱验证邮件（对应 CVAT 的 email_confirmation）。"""
     cfg = await system_settings.load(db)
     resolved = resolve_config(cfg)
@@ -234,11 +243,14 @@ async def send_verification(db, to: str, username: str, link: str, expire_hours:
         "email": to,
         "link": link,
         "expire_hours": expire_hours,
-    })
+    }, locale)
     await _deliver(resolved, to, subject, html, plain_text(html))
 
 
-async def send_password_reset(db, to: str, username: str, link: str, expire_hours: int = 2) -> None:
+async def send_password_reset(
+    db, to: str, username: str, link: str, expire_hours: int = 2,
+    locale: str = mail_template.DEFAULT_LOCALE,
+) -> None:
     """密码重置邮件（P1 的忘记密码流程会用到）。"""
     cfg = await system_settings.load(db)
     resolved = resolve_config(cfg)
@@ -247,11 +259,14 @@ async def send_password_reset(db, to: str, username: str, link: str, expire_hour
         "email": to,
         "link": link,
         "expire_hours": expire_hours,
-    })
+    }, locale)
     await _deliver(resolved, to, subject, html, plain_text(html))
 
 
-async def send_account_created(db, to: str, username: str, password: str, link: str) -> None:
+async def send_account_created(
+    db, to: str, username: str, password: str, link: str,
+    locale: str = mail_template.DEFAULT_LOCALE,
+) -> None:
     """管理员建号后的通知邮件。"""
     cfg = await system_settings.load(db)
     resolved = resolve_config(cfg)
@@ -260,5 +275,5 @@ async def send_account_created(db, to: str, username: str, password: str, link: 
         "email": to,
         "password": password,
         "link": link,
-    })
+    }, locale)
     await _deliver(resolved, to, subject, html, plain_text(html))

@@ -3,9 +3,11 @@
 // 与上游一致的部分：页面头部（标题 + 说明 + 右侧主操作）、用户表格 + 行内操作菜单、
 // 新建/编辑用 Dialog 承载。差异是数据层（本项目是 /api/admin/users 分页接口，不是 react-query）
 // 以及多出来的「账号策略」卡片（对应 CVAT 的 ACCOUNT_* 配置）。
+// i18n: 上游无对应（本项目新增）——本目录英文文案均为自撰。
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { MoreHorizontal, Plus, RefreshCw, Search } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { Badge } from '@admin/components/ui/badge';
@@ -72,6 +74,7 @@ interface Props {
 }
 
 export default function AccountPage({ user, overview, onChanged }: Props) {
+    const { t } = useTranslation();
     const [rows, setRows] = useState<AdminUser[]>([]);
     const [total, setTotal] = useState(0);
     const [page, setPage] = useState(1);
@@ -127,7 +130,7 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                 allow_registration: policy.allow_registration,
                 password_min_length: Number(policy.password_min_length),
             });
-            toast.success('账号策略已保存');
+            toast.success(t('Account policy saved'));
             onChanged();
         } catch (err) {
             toast.error((err as Error).message);
@@ -162,13 +165,13 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                     password: editForm.password,
                     role: editForm.role,
                 });
-                toast.success('账号已创建');
+                toast.success(t('Account created'));
             } else if (edit.user) {
                 await adminApi.updateUser(edit.user.id, {
                     email: editForm.email || null,
                     role: editForm.role,
                 });
-                toast.success('已保存');
+                toast.success(t('Saved'));
             }
             setEdit(null);
             await load();
@@ -185,7 +188,7 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
         setBusy(true);
         try {
             await adminApi.resetPassword(passwordFor.id, newPassword);
-            toast.success(`已重置 ${passwordFor.username} 的密码`);
+            toast.success(t('Password for {{username}} reset', { username: passwordFor.username }));
             setPasswordFor(null);
             setNewPassword('');
         } catch (err) {
@@ -198,7 +201,7 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
     const toggleActive = async (item: AdminUser) => {
         try {
             await adminApi.updateUser(item.id, { is_active: !item.is_active });
-            toast.success(item.is_active ? '已停用' : '已启用');
+            toast.success(item.is_active ? t('Disabled') : t('Enabled'));
             await load();
             onChanged();
         } catch (err) {
@@ -210,8 +213,12 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
         if (selected.length === 0) return;
         try {
             const result = await adminApi.batchStatus(selected, isActive);
-            const suffix = result.skipped.length ? `，跳过：${result.skipped.join('、')}` : '';
-            toast.success(`已${isActive ? '启用' : '停用'} ${result.updated} 个账号${suffix}`);
+            const suffix = result.skipped.length
+                ? t(', skipped: {{names}}', { names: result.skipped.join(', ') })
+                : '';
+            toast.success(t(isActive ? 'Enabled {{count}} accounts' : 'Disabled {{count}} accounts', {
+                count: result.updated,
+            }) + suffix);
             await load();
             onChanged();
         } catch (err) {
@@ -224,7 +231,7 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
         setBusy(true);
         try {
             await adminApi.deleteUser(deleteFor.id);
-            toast.success(`已删除 ${deleteFor.username}`);
+            toast.success(t('Deleted {{username}}', { username: deleteFor.username }));
             setDeleteFor(null);
             await load();
             onChanged();
@@ -241,16 +248,16 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
     return (
         <div className='flex flex-col gap-6'>
             <div className='flex flex-wrap items-start justify-between gap-4'>
-                <h1 className='text-2xl font-bold tracking-tight'>账号与权限</h1>
+                <h1 className='text-2xl font-bold tracking-tight'>{t('Accounts & permissions')}</h1>
                 <Button onClick={openCreate}>
                     <Plus />
-                    新建用户
+                    {t('New user')}
                 </Button>
             </div>
 
             <Card>
                 <CardHeader>
-                    <CardTitle>账号策略</CardTitle>
+                    <CardTitle>{t('Account policy')}</CardTitle>
                 </CardHeader>
                 <CardContent className='flex flex-col gap-4'>
                     <div className='flex flex-wrap items-center gap-6'>
@@ -264,14 +271,14 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                                 })}
                             />
                             <div className='flex flex-col'>
-                                <Label htmlFor='allow-registration'>允许自助注册</Label>
+                                <Label htmlFor='allow-registration'>{t('Allow self-registration')}</Label>
                                 <span className='text-xs text-muted-foreground'>
-                                    关闭后只能由管理员在后台建号
+                                    {t('When off, only administrators can create accounts.')}
                                 </span>
                             </div>
                         </div>
                         <div className='flex flex-col gap-2'>
-                            <Label htmlFor='pwd-min'>密码最小长度</Label>
+                            <Label htmlFor='pwd-min'>{t('Minimum password length')}</Label>
                             <Input
                                 id='pwd-min'
                                 type='number'
@@ -284,7 +291,7 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                             />
                         </div>
                         <Button variant='outline' onClick={savePolicy} disabled={savingPolicy}>
-                            {savingPolicy ? '保存中…' : '保存策略'}
+                            {savingPolicy ? t('Saving...') : t('Save policy')}
                         </Button>
                     </div>
                 </CardContent>
@@ -292,14 +299,14 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
 
             <Card>
                 <CardHeader>
-                    <CardTitle>用户（{total}）</CardTitle>
+                    <CardTitle>{t('Users ({{count}})', { count: total })}</CardTitle>
                 </CardHeader>
                 <CardContent className='flex flex-col gap-4'>
                     <div className='flex flex-wrap items-center gap-2'>
                         <div className='relative'>
                             <Search className='absolute left-2.5 top-2.5 size-4 text-muted-foreground' />
                             <Input
-                                placeholder='搜索用户名 / 邮箱'
+                                placeholder={t('Search username / email')}
                                 className='w-56 pl-8'
                                 value={search}
                                 onChange={(event) => {
@@ -317,9 +324,9 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                         >
                             <SelectTrigger className='w-32'><SelectValue /></SelectTrigger>
                             <SelectContent>
-                                <SelectItem value='all'>全部角色</SelectItem>
-                                <SelectItem value='superuser'>管理员</SelectItem>
-                                <SelectItem value='user'>普通用户</SelectItem>
+                                <SelectItem value='all'>{t('All roles')}</SelectItem>
+                                <SelectItem value='superuser'>{t('Administrator')}</SelectItem>
+                                <SelectItem value='user'>{t('Regular user')}</SelectItem>
                             </SelectContent>
                         </Select>
                         <Select
@@ -331,28 +338,28 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                         >
                             <SelectTrigger className='w-32'><SelectValue /></SelectTrigger>
                             <SelectContent>
-                                <SelectItem value='all'>全部状态</SelectItem>
-                                <SelectItem value='true'>已启用</SelectItem>
-                                <SelectItem value='false'>已停用</SelectItem>
+                                <SelectItem value='all'>{t('All statuses')}</SelectItem>
+                                <SelectItem value='true'>{t('Active')}</SelectItem>
+                                <SelectItem value='false'>{t('Inactive')}</SelectItem>
                             </SelectContent>
                         </Select>
                         <div className='ml-auto flex items-center gap-2'>
                             {selected.length > 0 ? (
                                 <>
                                     <span className='text-sm text-muted-foreground'>
-                                        已选 {selected.length} 人
+                                        {t('{{count}} selected', { count: selected.length })}
                                     </span>
                                     <Button variant='outline' size='sm' onClick={() => batch(true)}>
-                                        批量启用
+                                        {t('Enable selected')}
                                     </Button>
                                     <Button variant='outline' size='sm' onClick={() => batch(false)}>
-                                        批量停用
+                                        {t('Disable selected')}
                                     </Button>
                                 </>
                             ) : null}
                             <Button variant='outline' size='sm' onClick={load} disabled={loading}>
                                 <RefreshCw className={loading ? 'animate-spin' : undefined} />
-                                刷新
+                                {t('Refresh')}
                             </Button>
                         </div>
                     </div>
@@ -368,12 +375,12 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                                         onCheckedChange={(checked) => setSelected(checked === true ? selectableIds : [])}
                                     />
                                 </TableHead>
-                                <TableHead>用户名</TableHead>
-                                <TableHead>邮箱</TableHead>
-                                <TableHead className='w-24'>角色</TableHead>
-                                <TableHead className='w-24'>状态</TableHead>
-                                <TableHead className='w-28'>创建时间</TableHead>
-                                <TableHead className='w-20'>项目/任务</TableHead>
+                                <TableHead>{t('Username')}</TableHead>
+                                <TableHead>{t('Email')}</TableHead>
+                                <TableHead className='w-24'>{t('Role')}</TableHead>
+                                <TableHead className='w-24'>{t('Status')}</TableHead>
+                                <TableHead className='w-28'>{t('Created')}</TableHead>
+                                <TableHead className='w-20'>{t('Projects / tasks')}</TableHead>
                                 <TableHead className='w-12' />
                             </TableRow>
                         </TableHeader>
@@ -393,18 +400,18 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                                     <TableCell className='font-medium'>
                                         {item.username}
                                         {item.id === user?.id ? (
-                                            <Badge variant='outline' className='ml-2'>你</Badge>
+                                            <Badge variant='outline' className='ml-2'>{t('You')}</Badge>
                                         ) : null}
                                     </TableCell>
                                     <TableCell className='text-muted-foreground'>{item.email || '—'}</TableCell>
                                     <TableCell>
                                         <Badge variant={item.role === 'superuser' ? 'default' : 'secondary'}>
-                                            {item.role === 'superuser' ? '管理员' : '普通用户'}
+                                            {item.role === 'superuser' ? t('Administrator') : t('Regular user')}
                                         </Badge>
                                     </TableCell>
                                     <TableCell>
                                         <Badge variant={item.is_active ? 'outline' : 'destructive'}>
-                                            {item.is_active ? '已启用' : '已停用'}
+                                            {item.is_active ? t('Active') : t('Inactive')}
                                         </Badge>
                                     </TableCell>
                                     <TableCell className='text-muted-foreground'>{formatDate(item.created_at)}</TableCell>
@@ -416,19 +423,21 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                                             <DropdownMenuTrigger asChild>
                                                 <Button variant='ghost' size='icon' className='size-8'>
                                                     <MoreHorizontal />
-                                                    <span className='sr-only'>操作</span>
+                                                    <span className='sr-only'>{t('Actions')}</span>
                                                 </Button>
                                             </DropdownMenuTrigger>
                                             <DropdownMenuContent align='end'>
-                                                <DropdownMenuItem onClick={() => openEdit(item)}>编辑</DropdownMenuItem>
+                                                <DropdownMenuItem onClick={() => openEdit(item)}>
+                                                    {t('Edit')}
+                                                </DropdownMenuItem>
                                                 <DropdownMenuItem onClick={() => {
                                                     setPasswordFor(item);
                                                     setNewPassword('');
                                                 }}>
-                                                    重置密码
+                                                    {t('Reset password')}
                                                 </DropdownMenuItem>
                                                 <DropdownMenuItem onClick={() => toggleActive(item)}>
-                                                    {item.is_active ? '停用账号' : '启用账号'}
+                                                    {item.is_active ? t('Disable account') : t('Enable account')}
                                                 </DropdownMenuItem>
                                                 <DropdownMenuSeparator />
                                                 <DropdownMenuItem
@@ -436,7 +445,7 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                                                     disabled={item.id === user?.id}
                                                     onClick={() => setDeleteFor(item)}
                                                 >
-                                                    删除账号
+                                                    {t('Delete account')}
                                                 </DropdownMenuItem>
                                             </DropdownMenuContent>
                                         </DropdownMenu>
@@ -446,7 +455,7 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                             {rows.length === 0 && !loading ? (
                                 <TableRow>
                                     <TableCell colSpan={8} className='py-10 text-center text-muted-foreground'>
-                                        没有匹配的用户
+                                        {t('No matching users')}
                                     </TableCell>
                                 </TableRow>
                             ) : null}
@@ -455,7 +464,7 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
 
                     <div className='flex items-center justify-between'>
                         <span className='text-sm text-muted-foreground'>
-                            {`第 ${page} / ${pages} 页，共 ${total} 条`}
+                            {t('Page {{page}} of {{pages}}, {{total}} in total', { page, pages, total })}
                         </span>
                         <div className='flex gap-2'>
                             <Button
@@ -464,7 +473,7 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                                 disabled={page <= 1}
                                 onClick={() => setPage(page - 1)}
                             >
-                                上一页
+                                {t('Previous')}
                             </Button>
                             <Button
                                 variant='outline'
@@ -472,7 +481,7 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                                 disabled={page >= pages}
                                 onClick={() => setPage(page + 1)}
                             >
-                                下一页
+                                {t('Next')}
                             </Button>
                         </div>
                     </div>
@@ -482,14 +491,20 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
             <Dialog open={Boolean(edit)} onOpenChange={(open) => { if (!open) setEdit(null); }}>
                 <DialogContent>
                     <DialogHeader>
-                        <DialogTitle>{edit?.mode === 'create' ? '新建用户' : `编辑 ${edit?.user?.username}`}</DialogTitle>
+                        <DialogTitle>
+                            {edit?.mode === 'create'
+                                ? t('New user')
+                                : t('Edit {{username}}', { username: edit?.user?.username })}
+                        </DialogTitle>
                         <DialogDescription>
-                            {edit?.mode === 'create' ? '创建后可直接把账号密码交给使用者。' : '用户名不可修改。'}
+                            {edit?.mode === 'create'
+                                ? t('Hand the credentials to the user after creating the account.')
+                                : t('The username cannot be changed.')}
                         </DialogDescription>
                     </DialogHeader>
                     <div className='flex flex-col gap-4'>
                         <div className='flex flex-col gap-2'>
-                            <Label>用户名</Label>
+                            <Label>{t('Username')}</Label>
                             <Input
                                 disabled={edit?.mode === 'edit'}
                                 value={editForm.username}
@@ -497,7 +512,7 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                             />
                         </div>
                         <div className='flex flex-col gap-2'>
-                            <Label>邮箱</Label>
+                            <Label>{t('Email')}</Label>
                             <Input
                                 type='email'
                                 value={editForm.email}
@@ -506,7 +521,7 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                         </div>
                         {edit?.mode === 'create' ? (
                             <div className='flex flex-col gap-2'>
-                                <Label>初始密码</Label>
+                                <Label>{t('Initial password')}</Label>
                                 <Input
                                     type='password'
                                     value={editForm.password}
@@ -515,22 +530,22 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                             </div>
                         ) : null}
                         <div className='flex flex-col gap-2'>
-                            <Label>角色</Label>
+                            <Label>{t('Role')}</Label>
                             <Select
                                 value={editForm.role}
                                 onValueChange={(value) => setEditForm({ ...editForm, role: value })}
                             >
                                 <SelectTrigger><SelectValue /></SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value='user'>普通用户</SelectItem>
-                                    <SelectItem value='superuser'>管理员</SelectItem>
+                                    <SelectItem value='user'>{t('Regular user')}</SelectItem>
+                                    <SelectItem value='superuser'>{t('Administrator')}</SelectItem>
                                 </SelectContent>
                             </Select>
                         </div>
                     </div>
                     <DialogFooter>
-                        <Button variant='outline' onClick={() => setEdit(null)}>取消</Button>
-                        <Button onClick={submitEdit} disabled={busy}>保存</Button>
+                        <Button variant='outline' onClick={() => setEdit(null)}>{t('Cancel')}</Button>
+                        <Button onClick={submitEdit} disabled={busy}>{t('Save')}</Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
@@ -538,11 +553,13 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
             <Dialog open={Boolean(passwordFor)} onOpenChange={(open) => { if (!open) setPasswordFor(null); }}>
                 <DialogContent>
                     <DialogHeader>
-                        <DialogTitle>重置密码</DialogTitle>
-                        <DialogDescription>{`为 ${passwordFor?.username} 设置新密码。`}</DialogDescription>
+                        <DialogTitle>{t('Reset password')}</DialogTitle>
+                        <DialogDescription>
+                            {t('Set a new password for {{username}}.', { username: passwordFor?.username })}
+                        </DialogDescription>
                     </DialogHeader>
                     <div className='flex flex-col gap-2'>
-                        <Label>新密码</Label>
+                        <Label>{t('New password')}</Label>
                         <Input
                             type='password'
                             autoComplete='new-password'
@@ -551,8 +568,10 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                         />
                     </div>
                     <DialogFooter>
-                        <Button variant='outline' onClick={() => setPasswordFor(null)}>取消</Button>
-                        <Button onClick={submitPassword} disabled={busy || !newPassword}>确认重置</Button>
+                        <Button variant='outline' onClick={() => setPasswordFor(null)}>{t('Cancel')}</Button>
+                        <Button onClick={submitPassword} disabled={busy || !newPassword}>
+                            {t('Confirm reset')}
+                        </Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
@@ -560,14 +579,15 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
             <Dialog open={Boolean(deleteFor)} onOpenChange={(open) => { if (!open) setDeleteFor(null); }}>
                 <DialogContent>
                     <DialogHeader>
-                        <DialogTitle>删除账号</DialogTitle>
+                        <DialogTitle>{t('Delete account')}</DialogTitle>
                         <DialogDescription>
-                            {`确定删除 ${deleteFor?.username}？该操作不可撤销，其名下的项目与任务会一并处理。`}
+                            {t('Delete {{username}}? This cannot be undone; the projects and tasks owned '
+                                + 'by this user are handled as well.', { username: deleteFor?.username })}
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter>
-                        <Button variant='outline' onClick={() => setDeleteFor(null)}>取消</Button>
-                        <Button variant='destructive' onClick={remove} disabled={busy}>删除</Button>
+                        <Button variant='outline' onClick={() => setDeleteFor(null)}>{t('Cancel')}</Button>
+                        <Button variant='destructive' onClick={remove} disabled={busy}>{t('Delete')}</Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
