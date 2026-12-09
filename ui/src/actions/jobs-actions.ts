@@ -9,7 +9,6 @@ import {
 import { getCore, Job } from 'cvat-core-wrapper';
 import { JobsQuery } from 'reducers';
 import { filterNull } from 'utils/filter-null';
-import { JobData } from 'components/create-job-page/job-form';
 
 const cvat = getCore();
 
@@ -20,7 +19,6 @@ export enum JobsActionTypes {
     GET_JOB_PREVIEW = 'GET_JOB_PREVIEW',
     GET_JOB_PREVIEW_SUCCESS = 'GET_JOB_PREVIEW_SUCCESS',
     GET_JOB_PREVIEW_FAILED = 'GET_JOB_PREVIEW_FAILED',
-    CREATE_JOB_FAILED = 'CREATE_JOB_FAILED',
     UPDATE_JOB = 'UPDATE_JOB',
     UPDATE_JOB_SUCCESS = 'UPDATE_JOB_SUCCESS',
     UPDATE_JOB_FAILED = 'UPDATE_JOB_FAILED',
@@ -49,9 +47,6 @@ export const jobsActions = {
     ),
     getJobPreviewFailed: (jobID: number, error: any) => (
         createAction(JobsActionTypes.GET_JOB_PREVIEW_FAILED, { jobID, error })
-    ),
-    createJobFailed: (error: any) => (
-        createAction(JobsActionTypes.CREATE_JOB_FAILED, { error })
     ),
     updateJob: () => (
         createAction(JobsActionTypes.UPDATE_JOB)
@@ -105,27 +100,6 @@ export const getJobPreviewAsync = (job: Job): ThunkAction => async (dispatch) =>
         dispatch(jobsActions.getJobPreviewSuccess(job.id, result));
     } catch (error) {
         dispatch(jobsActions.getJobPreviewFailed(job.id, error));
-    }
-};
-
-export const createJobAsync = (data: JobData): ThunkAction<Promise<Job>> => async (dispatch) => {
-    const initialData = {
-        type: data.type,
-        task_id: data.taskID,
-    };
-    const jobInstance = new cvat.classes.Job(initialData);
-    try {
-        const extras = {
-            frame_selection_method: data.frameSelectionMethod,
-            random_seed: data.randomSeed,
-            frame_count: data.frameCount,
-            frames_per_job_count: data.framesPerJobCount,
-        };
-        const savedJob = await jobInstance.save(extras);
-        return savedJob;
-    } catch (error) {
-        dispatch(jobsActions.createJobFailed(error));
-        throw error;
     }
 };
 

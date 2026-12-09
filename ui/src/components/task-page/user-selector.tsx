@@ -90,8 +90,7 @@ export default function UserSelector(props: Readonly<Props>): JSX.Element {
     useEffect(() => {
         const state = getCVATStore().getState();
         const userID = state.auth.user?.id;
-        const organizationSlug = state.organizations.current?.slug;
-        initialUsersStorage.get(userID, organizationSlug).then((result: User[]) => {
+        initialUsersStorage.get(userID).then((result: User[]) => {
             if (result) {
                 setInitialUsers(result);
             }

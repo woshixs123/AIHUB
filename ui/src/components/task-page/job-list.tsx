@@ -15,7 +15,6 @@ import Text from 'antd/lib/typography/Text';
 import Pagination from 'antd/lib/pagination';
 import Empty from 'antd/lib/empty';
 import Button from 'antd/lib/button';
-import { PlusOutlined } from '@ant-design/icons';
 import { Task, Job } from 'cvat-core-wrapper';
 import JobItem from 'components/job-item/job-item';
 import {
@@ -107,10 +106,6 @@ function JobListComponent(props: Readonly<Props>): JSX.Element {
         }
     }, [history.location, query]);
 
-    const onCreateJob = useCallback(() => {
-        history.push(`/tasks/${taskId}/jobs/create`);
-    }, []);
-
     const dispatch = useDispatch();
     const selectedCount = useSelector((state: CombinedState) => state.jobs.selected.length);
     const onSelectAll = useCallback(() => {
@@ -174,9 +169,6 @@ function JobListComponent(props: Readonly<Props>): JSX.Element {
                             onApplyFilter={onApplyFilter}
                         />
                         <JobsCSVExportButton predefinedData={filteredJobs} />
-                    </div>
-                    <div className='cvat-job-add-wrapper'>
-                        <Button onClick={onCreateJob} type='primary' className='cvat-create-job' icon={<PlusOutlined />} />
                     </div>
                 </Row>
             </div>

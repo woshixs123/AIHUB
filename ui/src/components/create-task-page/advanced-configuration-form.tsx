@@ -50,7 +50,6 @@ export interface AdvancedConfiguration {
     sortingMethod: SortingMethod;
     useProjectSourceStorage: boolean;
     useProjectTargetStorage: boolean;
-    consensusReplicas: number;
     sourceStorage: StorageData;
     targetStorage: StorageData;
 }
@@ -63,7 +62,6 @@ const initialValues: AdvancedConfiguration = {
     sortingMethod: SortingMethod.LEXICOGRAPHICAL,
     useProjectSourceStorage: true,
     useProjectTargetStorage: true,
-    consensusReplicas: 0,
 
     sourceStorage: {
         location: StorageLocation.LOCAL,
@@ -386,32 +384,6 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
         );
     }
 
-    private renderConsensusReplicas(): JSX.Element {
-        return (
-            <Form.Item
-                label={i18n.t('Initial replicas')}
-                name='consensusReplicas'
-                rules={[
-                    {
-                        validator: isInteger({
-                            min: 0,
-                            max: 10,
-                            filter: (intValue: number): boolean => intValue !== 1,
-                        }),
-                    },
-                ]}
-            >
-                <Input
-                    size='large'
-                    type='number'
-                    min={0}
-                    max={10}
-                    step={1}
-                />
-            </Form.Item>
-        );
-    }
-
     private renderSourceStorage(): JSX.Element {
         const {
             projectId,
@@ -492,11 +464,6 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
 
                 <Row justify='start'>
                     <Col span={7}>{this.renderChunkSize()}</Col>
-                </Row>
-                <Row justify='start'>
-                    <Col span={7}>
-                        {this.renderConsensusReplicas()}
-                    </Col>
                 </Row>
 
                 <Row>

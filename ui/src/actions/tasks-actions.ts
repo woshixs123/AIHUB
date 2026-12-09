@@ -12,7 +12,6 @@ import { filterNull } from 'utils/filter-null';
 import { ThunkDispatch, ThunkAction } from 'utils/redux';
 import i18n from 'i18n';
 
-import { ValidationMode } from 'components/create-task-page/quality-configuration-form';
 import { ResourceUpdateTypes } from 'utils/enums';
 import { getInferenceStatusAsync } from './models-actions';
 import { updateRequestProgress } from './requests-actions';
@@ -263,12 +262,6 @@ ThunkAction {
         if (data.subset) {
             description.subset = data.subset;
         }
-        if (data.cloudStorageId) {
-            description.data_cloud_storage_id = data.cloudStorageId;
-        }
-        if (data.advanced.consensusReplicas) {
-            description.consensus_replicas = +data.advanced.consensusReplicas;
-        }
 
         const extras: {
             [index: string]: any;
@@ -277,22 +270,9 @@ ThunkAction {
             remoteFiles: string[];
         } = {
             clientFiles: data.files.local,
-            serverFiles: data.files.share.concat(data.files.cloudStorage),
+            serverFiles: data.files.share,
             remoteFiles: data.files.remote,
         };
-
-        if (data.quality.validationMode !== ValidationMode.NONE) {
-            extras.validation_params = {
-                mode: data.quality.validationMode,
-                frame_selection_method: data.quality.frameSelectionMethod,
-                frame_share: data.quality.validationFramesPercent,
-                frames_per_job_share: data.quality.validationFramesPerJobPercent,
-            };
-        }
-
-        if (data.advanced.consensusReplicas) {
-            extras.consensus_replicas = description.consensus_replicas;
-        }
 
         const taskInstance = new cvat.classes.Task(description);
         try {

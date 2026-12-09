@@ -7,11 +7,11 @@ import { Canvas3d } from 'cvat-canvas3d/src/typescript/canvas3d';
 import { Canvas, RectDrawingMethod, CuboidDrawingMethod } from 'cvat-canvas-wrapper';
 import { OrientationVisibility } from 'cvat-canvas3d-wrapper';
 import {
-    Webhook, MLModel, Organization, Job, Task, Project, Label, User,
-    QualityConflict, FramesMetaData, RQStatus, Event, Invitation, SerializedAPISchema,
+    MLModel, Job, Task, Project, Label, User,
+    QualityConflict, FramesMetaData, RQStatus, Event, SerializedAPISchema,
     Request, JobValidationLayout, QualitySettings, TaskValidationLayout, ObjectState,
-    ConsensusSettings, AboutData, ShapeType, ObjectType, ApiToken,
-    Membership, AnnotationFormats, CloudStorage,
+    AboutData, ShapeType, ObjectType, ApiToken,
+    AnnotationFormats,
 } from 'cvat-core-wrapper';
 
 import type { IntelligentScissors, OpenCVTracker } from 'utils/opencv-wrapper/opencv-wrapper';
@@ -204,77 +204,10 @@ export interface ImportState {
     instanceType: 'project' | 'task' | 'job' | null;
 }
 
-export interface ConsensusState {
-    fetching: boolean;
-    consensusSettings: ConsensusSettings | null;
-    taskInstance: Task | null;
-    jobInstance: Job | null;
-    actions: {
-        merging: {
-            [instanceKey: string]: boolean;
-        };
-    }
-}
-
 export interface FormatsState {
     annotationFormats: AnnotationFormats | null;
     fetching: boolean;
     initialized: boolean;
-}
-
-export interface CloudStoragesQuery {
-    page: number;
-    pageSize: number;
-    id: number | null;
-    search: string | null;
-    sort: string | null;
-    filter: string | null;
-}
-
-interface CloudStorageStatus {
-    fetching: boolean;
-    initialized: boolean;
-    status: string | null;
-}
-
-export interface CloudStoragesState {
-    initialized: boolean;
-    fetching: boolean;
-    count: number;
-    current: CloudStorage[];
-    statuses: {
-        [index: number]: CloudStorageStatus;
-    };
-    previews: {
-        [index: number]: Preview;
-    };
-    gettingQuery: CloudStoragesQuery;
-    activities: {
-        creates: {
-            attaching: boolean;
-            id: null | number;
-            error: string;
-        };
-        updates: {
-            updating: boolean;
-            cloudStorageID: null | number;
-            error: string;
-        };
-        deletes: {
-            [cloudStorageID: number]: boolean;
-        };
-        contentLoads: {
-            cloudStorageID: number | null;
-            content: any | null;
-            fetching: boolean;
-            error: string;
-        };
-    };
-    updateWorkspace: {
-        instances: Task[] | Project[] | null,
-        onUpdate: (() => void) | null;
-    }
-    selected: number[];
 }
 
 export interface BulkActionStatus {
@@ -287,9 +220,6 @@ export enum SelectedResourceType {
     TASKS = 'tasks',
     JOBS = 'jobs',
     REQUESTS = 'requests',
-    MEMBERS = 'members',
-    WEBHOOKS = 'webhooks',
-    CLOUD_STORAGES = 'cloudStorages',
     MODELS = 'models',
 }
 
@@ -599,7 +529,6 @@ export interface NotificationsState {
             exporting: null | ErrorState;
             importing: null | ErrorState;
             moving: null | ErrorState;
-            mergingConsensus: null | ErrorState;
         };
         jobs: {
             updating: null | ErrorState;
@@ -677,41 +606,6 @@ export interface NotificationsState {
             annotation: null | ErrorState;
             backup: null | ErrorState;
         };
-        cloudStorages: {
-            creating: null | ErrorState;
-            fetching: null | ErrorState;
-            updating: null | ErrorState;
-            deleting: null | ErrorState;
-        };
-        organizations: {
-            fetching: null | ErrorState;
-            creating: null | ErrorState;
-            updating: null | ErrorState;
-            activation: null | ErrorState;
-            deleting: null | ErrorState;
-            leaving: null | ErrorState;
-            inviting: null | ErrorState;
-            updatingMembership: null | ErrorState;
-            removingMembership: null | ErrorState;
-            deletingInvitation: null | ErrorState;
-        };
-        webhooks: {
-            fetching: null | ErrorState;
-            creating: null | ErrorState;
-            updating: null | ErrorState;
-            deleting: null | ErrorState;
-        };
-        analytics: {
-            fetching: null | ErrorState;
-            fetchingSettings: null | ErrorState;
-            updatingSettings: null | ErrorState;
-        };
-        invitations: {
-            fetching: null | ErrorState;
-            acceptingInvitation: null | ErrorState;
-            decliningInvitation: null | ErrorState;
-            resendingInvitation: null | ErrorState;
-        };
         requests: {
             fetching: null | ErrorState;
             canceling: null | ErrorState;
@@ -726,7 +620,6 @@ export interface NotificationsState {
             loadingDone: null | NotificationState;
             importingDone: null | NotificationState;
             movingDone: null | NotificationState;
-            mergingConsensusDone: null | NotificationState;
         };
         models: {
             inferenceDone: null | NotificationState;
@@ -750,12 +643,6 @@ export interface NotificationsState {
             annotation: null | NotificationState;
             backup: null | NotificationState;
         };
-        invitations: {
-            newInvitations: null | NotificationState;
-            acceptInvitationDone: null | NotificationState;
-            declineInvitationDone: null | NotificationState;
-            resendingInvitation: null | NotificationState;
-        }
     };
 }
 
@@ -1108,82 +995,6 @@ export interface ReviewState {
     };
 }
 
-export interface OrganizationMembersQuery {
-    search: string | null;
-    filter: string | null;
-    sort: string | null;
-    page: number;
-    pageSize: number;
-}
-
-export interface OrganizationsQuery {
-    page: number;
-    search: string;
-}
-
-export interface OrganizationState {
-    current?: Organization | null;
-    initialized: boolean;
-    fetching: boolean;
-    updating: boolean;
-    inviting: boolean;
-    leaving: boolean;
-    removingMember: boolean;
-    updatingMember: boolean;
-    fetchingMembers: boolean;
-
-    gettingQuery: OrganizationsQuery;
-    currentArray: Organization[];
-    currentArrayFetching: boolean;
-    count: number;
-    nextPageUrl: string | null;
-
-    selectModal: {
-        visible: boolean;
-        onSelectCallback: ((org: Organization | null) => void) | null;
-    };
-
-    members: Membership[];
-    selectedMembers: number[];
-    membersQuery: OrganizationMembersQuery;
-}
-
-export interface WebhooksQuery {
-    page: number;
-    pageSize: number;
-    id: number | null;
-    search: string | null;
-    filter: string | null;
-    sort: string | null;
-    projectId: number | null;
-}
-
-export interface WebhooksState {
-    current: Webhook[],
-    selected: number[];
-    totalCount: number;
-    fetching: boolean;
-    query: WebhooksQuery;
-    activities: {
-        deletes: {
-            [webhookId: number]: boolean; // deleted (deleting if in dictionary)
-        };
-    }
-}
-
-export interface InvitationsQuery {
-    page: number;
-    pageSize: number;
-}
-
-export interface InvitationsState {
-    fetching: boolean;
-    initialized: boolean;
-    current: Invitation[];
-    count: number;
-    query: InvitationsQuery;
-}
-
 export interface RequestsQuery {
     page: number;
     pageSize: number;
@@ -1219,11 +1030,6 @@ export interface CombinedState {
     review: ReviewState;
     export: ExportState;
     import: ImportState;
-    consensus: ConsensusState;
-    cloudStorages: CloudStoragesState;
-    organizations: OrganizationState;
-    invitations: InvitationsState;
-    webhooks: WebhooksState;
     requests: RequestsState;
     bulkActions: BulkActionsState;
     serverAPI: ServerAPIState;

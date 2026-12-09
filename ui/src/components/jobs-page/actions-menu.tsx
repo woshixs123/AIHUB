@@ -16,14 +16,12 @@ import { useDropdownEditField, usePlugins } from 'utils/hooks';
 import { CombinedState } from 'reducers';
 import { exportActions } from 'actions/export-actions';
 import { importActions } from 'actions/import-actions';
-import { mergeConsensusJobsAsync } from 'actions/consensus-actions';
 import { deleteJobAsync, updateJobAsync } from 'actions/jobs-actions';
 import { makeBulkOperationAsync } from 'actions/bulk-actions';
 import { selectionActions } from 'actions/selection-actions';
 
 import UserSelector from 'components/task-page/user-selector';
 import { JobStageSelector, JobStateSelector } from 'components/job-item/job-selectors';
-import { makeKey } from 'reducers/consensus-reducer';
 import JobActionsItems from './actions-menu-items';
 
 interface Props {
@@ -47,11 +45,9 @@ function JobActionsComponent(
 
     const pluginActions = usePlugins((state: CombinedState) => state.plugins.components.jobActions.items, props);
     const {
-        mergingConsensus,
         selectedIds,
         allJobs,
     } = useSelector((state: CombinedState) => ({
-        mergingConsensus: state.consensus.actions.merging,
         selectedIds: state.jobs.selected,
         allJobs: state.jobs.current,
     }), shallowEqual);
@@ -83,24 +79,6 @@ function JobActionsComponent(
 
     const onExportAnnotations = useCallback(() => {
         dispatch(exportActions.openExportDatasetModal(jobInstance));
-    }, [jobInstance]);
-
-    const onMergeConsensusJob = useCallback(() => {
-        if (jobInstance.replicasCount > 0) {
-            Modal.confirm({
-                title: t('The replica jobs will be merged'),
-                content: t('Existing annotations in parent jobs will be updated. Continue?'),
-                className: 'cvat-modal-confirm-consensus-merge-job',
-                onOk: () => {
-                    dispatch(mergeConsensusJobsAsync(jobInstance));
-                },
-                okButtonProps: {
-                    type: 'primary',
-                    danger: true,
-                },
-                okText: t('Merge'),
-            });
-        }
     }, [jobInstance]);
 
     const onDeleteJob = useCallback(() => {
@@ -226,11 +204,9 @@ function JobActionsComponent(
             taskId: jobInstance.taskId,
             projectId: jobInstance.projectId,
             pluginActions,
-            isMergingConsensusEnabled: mergingConsensus[makeKey(jobInstance)],
             onOpenBugTracker: jobInstance.bugTracker ? onOpenBugTracker : null,
             onImportAnnotations,
             onExportAnnotations,
-            onMergeConsensusJob: jobInstance.replicasCount > 0 ? onMergeConsensusJob : null,
             onDeleteJob: jobInstance.type === JobType.GROUND_TRUTH ? onDeleteJob : null,
             onGoToParent: jobInstance.parentJobId ? onGoToParent : null,
             onGoToReplicas: jobInstance.replicasCount > 0 ? onGoToReplicas : null,

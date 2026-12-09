@@ -17,7 +17,6 @@ interface Props {
     job?: Job | undefined;
     task?: Task | undefined;
     project?: Project | undefined;
-    cloudStorage?: CombinedState['cloudStorages']['current'][number];
     model?: MLModel | undefined;
     onClick?: (event: React.MouseEvent) => void;
     loadingClassName?: string;
@@ -32,7 +31,6 @@ export default function Preview(props: Readonly<Props>): JSX.Element {
         job,
         task,
         project,
-        cloudStorage,
         model,
         onClick,
         loadingClassName,
@@ -53,9 +51,6 @@ export default function Preview(props: Readonly<Props>): JSX.Element {
         }
         if (task !== undefined) {
             return { preview: state.tasks.previews[task.id], entity: task };
-        }
-        if (cloudStorage !== undefined) {
-            return { preview: state.cloudStorages.previews[cloudStorage.id], entity: cloudStorage };
         }
         if (model !== undefined) {
             return { preview: state.models.previews[model.id], entity: model };

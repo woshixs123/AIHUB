@@ -5,15 +5,12 @@
 
 import './styles.scss';
 import i18n from 'i18n';
-import React, { RefObject } from 'react';
+import React from 'react';
 
 import Tabs, { TabsProps } from 'antd/lib/tabs';
 import Input from 'antd/lib/input';
 import { RcFile } from 'antd/lib/upload';
-import { FormInstance } from 'antd/lib/form';
 
-import { CloudStorage } from 'cvat-core-wrapper';
-import CloudStorageTab from './cloud-storages-tab';
 import LocalFiles from './local-files';
 import RemoteBrowser, { RemoteFile } from './remote-browser';
 
@@ -21,14 +18,11 @@ export interface Files {
     local: File[];
     share: string[];
     remote: string[];
-    cloudStorage: string[];
 }
 
 interface State {
     files: Files;
-    active: 'local' | 'share' | 'remote' | 'cloudStorage';
-    cloudStorage: CloudStorage | null;
-    potentialCloudStorage: string;
+    active: 'local' | 'share' | 'remote';
 }
 
 interface Props {
@@ -37,42 +31,21 @@ interface Props {
     onUploadLocalFiles(files: File[]): void;
     onUploadRemoteFiles(urls: string[]): void;
     onUploadShareFiles(files: RemoteFile[]): void;
-    onUploadCloudStorageFiles(cloudStorageFiles: RemoteFile[]): void;
 }
 
 export class FileManager extends React.PureComponent<Props, State> {
-    private cloudStorageTabFormRef: RefObject<FormInstance>;
-
     public constructor(props: Props) {
         super(props);
-        this.cloudStorageTabFormRef = React.createRef<FormInstance>();
 
         this.state = {
             files: {
                 local: [],
                 share: [],
                 remote: [],
-                cloudStorage: [],
             },
-            cloudStorage: null,
-            potentialCloudStorage: '',
             active: 'local',
         };
     }
-
-    private handleUploadCloudStorageFiles = (
-        cloudStorageFiles: RemoteFile[],
-    ): void => {
-        const { files } = this.state;
-        const { onUploadCloudStorageFiles } = this.props;
-        this.setState({
-            files: {
-                ...files,
-                cloudStorage: cloudStorageFiles.map((item) => item.key),
-            },
-        });
-        onUploadCloudStorageFiles(cloudStorageFiles);
-    };
 
     private handleUploadSharedStorageFiles = (
         shareFiles: RemoteFile[],
@@ -88,36 +61,23 @@ export class FileManager extends React.PureComponent<Props, State> {
         onUploadShareFiles(shareFiles);
     };
 
-    public getCloudStorageId(): number | null {
-        const { cloudStorage } = this.state;
-        return cloudStorage?.id || null;
-    }
-
     public getFiles(): Files {
         const { active, files } = this.state;
         return {
             local: active === 'local' ? files.local : [],
             share: active === 'share' ? files.share : [],
             remote: active === 'remote' ? files.remote : [],
-            cloudStorage: active === 'cloudStorage' ? files.cloudStorage : [],
         };
     }
 
     public reset(): void {
-        const { active } = this.state;
-        if (active === 'cloudStorage') {
-            this.cloudStorageTabFormRef.current?.resetFields();
-        }
         this.setState({
             active: 'local',
             files: {
                 local: [],
                 share: [],
                 remote: [],
-                cloudStorage: [],
             },
-            cloudStorage: null,
-            potentialCloudStorage: '',
         });
     }
 
@@ -191,30 +151,6 @@ export class FileManager extends React.PureComponent<Props, State> {
         };
     }
 
-    private renderCloudStorageSelector(): NonNullable<TabsProps['items']>[0] {
-        const { cloudStorage, potentialCloudStorage } = this.state;
-
-        return {
-            key: 'cloudStorage',
-            label: i18n.t('Cloud storage'),
-            className: 'cvat-create-task-page-cloud-storage-tab',
-            children: (
-                <CloudStorageTab
-                    formRef={this.cloudStorageTabFormRef}
-                    cloudStorage={cloudStorage}
-                    onSelectCloudStorage={(_cloudStorage: CloudStorage | null) => {
-                        this.setState({ cloudStorage: _cloudStorage });
-                    }}
-                    searchPhrase={potentialCloudStorage}
-                    setSearchPhrase={(_potentialCloudStorage: string) => {
-                        this.setState({ potentialCloudStorage: _potentialCloudStorage });
-                    }}
-                    onSelectFiles={this.handleUploadCloudStorageFiles}
-                />
-            ),
-        };
-    }
-
     public render(): JSX.Element {
         const { onChangeActiveKey } = this.props;
         const { active } = this.state;
@@ -233,10 +169,7 @@ export class FileManager extends React.PureComponent<Props, State> {
                 items={[
                     this.renderLocalSelector(),
                     this.renderShareSelector(),
-                    // AIHUB 只支持「本地上传」与「局域网共享目录」两种数据来源：
-                    // 远程 URL 需要服务端反抓、云存储需要 cvat/apps/engine 的 cloud_provider
-                    // 与 /api/cloudstorages 一整套，目前都没做。与其留个点了必然失败的页签，
-                    // 不如先不显示（renderRemoteSelector / renderCloudStorageSelector 保留备用）。
+                    // AIHUB 只支持本地上传与局域网共享目录两种数据来源（云存储页签已删除）。
                 ]}
             />
         );

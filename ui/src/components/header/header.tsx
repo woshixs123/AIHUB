@@ -19,9 +19,6 @@ import {
     CaretDownOutlined,
     ControlOutlined,
     UserOutlined,
-    TeamOutlined,
-    PlusOutlined,
-    MailOutlined,
     GlobalOutlined,
     CheckOutlined,
 } from '@ant-design/icons';
@@ -36,15 +33,13 @@ import { useTranslation } from 'react-i18next';
 import { TFunction } from 'i18next';
 import { getLanguage, setLanguage } from 'i18n';
 
-import { Organization } from 'cvat-core-wrapper';
 import CVATTooltip from 'components/common/cvat-tooltip';
 import CVATLogo from 'components/common/cvat-logo';
 import { switchSettingsModalVisible as switchSettingsModalVisibleAction } from 'actions/settings-actions';
 import { logoutAsync } from 'actions/auth-actions';
 import { shortcutsActions, registerComponentShortcuts } from 'actions/shortcuts-actions';
-import { getOrganizationsAsync, organizationActions } from 'actions/organization-actions';
 import { AboutState, CombinedState } from 'reducers';
-import { useIsMounted, usePlugins } from 'utils/hooks';
+import { usePlugins } from 'utils/hooks';
 import GlobalHotKeys, { KeyMap } from 'utils/mousetrap-react';
 import { ShortcutScope } from 'utils/enums';
 import { subKeyMap } from 'utils/component-subkeymap';
@@ -59,20 +54,12 @@ interface StateToProps {
     shortcutsModalVisible: boolean;
     changePasswordDialogShown: boolean;
     logoutFetching: boolean;
-    organizationFetching: boolean;
-    currentOrganization: any | null;
-    organizationsList: Organization[];
-    organizationsListFetching: boolean;
-    organizationsListSearch: string;
-    organizationsListPage: number;
 }
 
 interface DispatchToProps {
     onLogout: () => void;
     switchSettingsModalVisible: (visible: boolean) => void;
     switchShortcutsModalVisible: (visible: boolean) => void;
-    fetchOrganizations: () => void;
-    openSelectOrganizationModal: (onSelectOrgCallback: (org: Organization | null) => void) => void;
 }
 
 // 快捷键在模块加载时注册一次，之后不会重算，所以这里**必须存英文原文**，
@@ -104,16 +91,6 @@ function mapStateToProps(state: CombinedState): StateToProps {
         about,
         shortcuts: { normalizedKeyMap, keyMap, visibleShortcutsHelp: shortcutsModalVisible },
         settings: { showDialog: settingsModalVisible },
-        organizations: {
-            fetching: organizationFetching,
-            current: currentOrganization,
-            currentArray: organizationsList,
-            currentArrayFetching: organizationsListFetching,
-            gettingQuery: {
-                search: organizationsListSearch,
-                page: organizationsListPage,
-            },
-        },
     } = state;
 
     return {
@@ -125,12 +102,6 @@ function mapStateToProps(state: CombinedState): StateToProps {
         shortcutsModalVisible,
         changePasswordDialogShown,
         logoutFetching,
-        organizationFetching,
-        currentOrganization,
-        organizationsList,
-        organizationsListFetching,
-        organizationsListSearch,
-        organizationsListPage,
     };
 }
 
@@ -142,14 +113,6 @@ function mapDispatchToProps(dispatch: any): DispatchToProps {
         ),
         switchSettingsModalVisible: (visible: boolean): void => dispatch(
             switchSettingsModalVisibleAction(visible),
-        ),
-        fetchOrganizations: (): void => dispatch(
-            getOrganizationsAsync({}),
-        ),
-        openSelectOrganizationModal: (
-            onSelectOrgCallback: (org: Organization | null) => void,
-        ): void => dispatch(
-            organizationActions.openSelectOrganizationModal(onSelectOrgCallback),
         ),
     };
 }
@@ -165,16 +128,8 @@ function HeaderComponent(props: Props): JSX.Element {
         settingsModalVisible,
         shortcutsModalVisible,
         switchSettingsShortcut,
-        organizationFetching,
-        currentOrganization,
-        organizationsList,
-        organizationsListFetching,
-        organizationsListSearch,
-        organizationsListPage,
         switchSettingsModalVisible,
         switchShortcutsModalVisible,
-        fetchOrganizations,
-        openSelectOrganizationModal,
     } = props;
 
     const { t } = useTranslation();
@@ -183,14 +138,6 @@ function HeaderComponent(props: Props): JSX.Element {
     const {
         CHANGELOG_URL, LICENSE_URL, GITHUB_URL, GUIDE_URL, DISCORD_URL,
     } = config;
-
-    const isMounted = useIsMounted();
-
-    useEffect(() => {
-        if (isMounted()) {
-            fetchOrganizations();
-        }
-    }, []);
 
     const history = useHistory();
     const location = useLocation();
@@ -270,29 +217,6 @@ function HeaderComponent(props: Props): JSX.Element {
     const closeSettings = useCallback(() => {
         switchSettingsModalVisible(false);
     }, []);
-
-    const resetOrganization = (): void => {
-        localStorage.removeItem('currentOrganization');
-        if (/(webhooks)|(\d+)/.test(window.location.pathname)) {
-            window.location.pathname = '/';
-        } else {
-            window.location.reload();
-        }
-    };
-
-    const setNewOrganization = (organization: Organization | null): void => {
-        if (currentOrganization && !organization) {
-            resetOrganization();
-        } else if (organization && (!currentOrganization || currentOrganization.slug !== organization.slug)) {
-            localStorage.setItem('currentOrganization', organization.slug);
-            if (/\d+/.test(window.location.pathname)) {
-                // a resource is opened (task/job/etc.)
-                window.location.pathname = '/';
-            } else {
-                window.location.reload();
-            }
-        }
-    };
 
     const plugins = usePlugins((state: CombinedState) => state.plugins.components.header.userMenu.items, props);
 
@@ -503,11 +427,6 @@ function HeaderComponent(props: Props): JSX.Element {
                         className: 'cvat-header-menu',
                     }}
                     className='cvat-header-menu-user-dropdown'
-                    onOpenChange={(open: boolean) => {
-                        if (open && (organizationsListSearch || organizationsListPage !== 1)) {
-                            fetchOrganizations();
-                        }
-                    }}
                 >
                     <span>
                         <UserOutlined className='cvat-header-dropdown-icon' />
@@ -517,13 +436,6 @@ function HeaderComponent(props: Props): JSX.Element {
                                     {user.username.length > 14 ? `${user.username.slice(0, 10)} ...` : user.username}
                                 </Text>
                             </Col>
-                            { currentOrganization ? (
-                                <Col span={24}>
-                                    <Text className='cvat-header-menu-user-dropdown-organization'>
-                                        {currentOrganization.slug}
-                                    </Text>
-                                </Col>
-                            ) : null }
                         </Row>
                         <CaretDownOutlined className='cvat-header-dropdown-icon' />
                     </span>

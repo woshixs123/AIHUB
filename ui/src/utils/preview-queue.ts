@@ -4,23 +4,21 @@
 
 import { Dispatch } from 'redux';
 import {
-    Job, Task, Project, CloudStorage,
+    Job, Task, Project,
 } from 'cvat-core-wrapper';
 import MLModel from 'aihub-core/src/ml-model';
 import { getJobPreviewAsync } from 'actions/jobs-actions';
 import { getTaskPreviewAsync } from 'actions/tasks-actions';
 import { getProjectsPreviewAsync } from 'actions/projects-actions';
-import { getCloudStoragePreviewAsync } from 'actions/cloud-storage-actions';
 import { getModelPreviewAsync } from 'actions/models-actions';
 
-export type PreviewEntity = Job | Task | Project | CloudStorage | MLModel;
-export type PreviewType = 'job' | 'task' | 'project' | 'cloudStorage' | 'model';
+export type PreviewEntity = Job | Task | Project | MLModel;
+export type PreviewType = 'job' | 'task' | 'project' | 'model';
 
 export function getPreviewType(entity: PreviewEntity): PreviewType {
     if (entity instanceof Job) return 'job';
     if (entity instanceof Task) return 'task';
     if (entity instanceof Project) return 'project';
-    if (entity instanceof CloudStorage) return 'cloudStorage';
     if (entity instanceof MLModel) return 'model';
     throw new Error('Unknown entity type');
 }
@@ -89,9 +87,6 @@ class PreviewQueue {
                     break;
                 case 'project':
                     action = getProjectsPreviewAsync(entity as Project);
-                    break;
-                case 'cloudStorage':
-                    action = getCloudStoragePreviewAsync(entity as CloudStorage);
                     break;
                 case 'model':
                     action = getModelPreviewAsync(entity as MLModel);

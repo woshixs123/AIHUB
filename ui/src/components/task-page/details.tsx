@@ -13,26 +13,21 @@ import Text from 'antd/lib/typography/Text';
 import Title from 'antd/lib/typography/Title';
 
 import {
-    User, getCore, Project, Task, FramesMetaData, CloudStorage,
+    User, getCore, Project, Task,
 } from 'cvat-core-wrapper';
 import AutomaticAnnotationProgress from 'components/tasks-page/automatic-annotation-progress';
 import MdGuideControl from 'components/md-guide/md-guide-control';
 import Preview from 'components/common/preview';
 import { cancelInferenceAsync } from 'actions/models-actions';
 import { CombinedState, ActiveInference } from 'reducers';
-import CVATTag, { TagType } from 'components/common/cvat-tag';
 import UserSelector from './user-selector';
 import BugTrackerEditor from './bug-tracker-editor';
-import CloudStorageEditor from './cloud-storage-editor';
 import LabelsEditorComponent from '../labels-editor/labels-editor';
 import ProjectSubsetField from '../create-task-page/project-subset-field';
 
 interface OwnProps {
     task: Task;
     onUpdateTask: (task: Task) => Promise<Task>;
-    taskMeta: FramesMetaData;
-    cloudStorageInstance: CloudStorage | null;
-    onUpdateTaskMeta: (meta: FramesMetaData) => Promise<void>;
 }
 
 interface StateToProps {
@@ -65,7 +60,6 @@ const core = getCore();
 interface State {
     name: string;
     subset: string;
-    consensusEnabled: boolean;
 }
 
 type Props = DispatchToProps & StateToProps & OwnProps;
@@ -77,7 +71,6 @@ class DetailsComponent extends React.PureComponent<Props, State> {
         this.state = {
             name: taskInstance.name,
             subset: taskInstance.subset,
-            consensusEnabled: taskInstance.consensusEnabled,
         };
     }
 
@@ -124,11 +117,7 @@ class DetailsComponent extends React.PureComponent<Props, State> {
         const {
             task: taskInstance,
             onUpdateTask,
-            taskMeta,
-            cloudStorageInstance,
-            onUpdateTaskMeta,
         } = this.props;
-        const { consensusEnabled } = this.state;
         const owner = taskInstance.owner ? taskInstance.owner.username : null;
         const assignee = taskInstance.assignee ? taskInstance.assignee : null;
         const created = dayjs(taskInstance.createdDate).format('MMMM Do YYYY');
@@ -156,19 +145,11 @@ class DetailsComponent extends React.PureComponent<Props, State> {
                                 </Text>
                             </div>
                         )}
-                        {consensusEnabled && <CVATTag type={TagType.CONSENSUS} />}
                     </Col>
                     <Col>
                         <Text type='secondary'>{i18n.t('Assignee')}</Text>
                         {assigneeSelect}
                     </Col>
-                </Row>
-                <Row justify='end' className='cvat-task-details-cloud-storage'>
-                    <CloudStorageEditor
-                        taskMeta={taskMeta}
-                        cloudStorageInstance={cloudStorageInstance}
-                        onUpdateTaskMeta={onUpdateTaskMeta}
-                    />
                 </Row>
             </>
         );

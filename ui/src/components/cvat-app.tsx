@@ -54,7 +54,7 @@ import RequestsPage from 'components/requests-page/requests-page';
 import TrainingsPage from 'components/trainings-page/trainings-page';
 
 import AnnotationPageContainer from 'containers/annotation-page/annotation-page';
-import { Organization, getCore } from 'cvat-core-wrapper';
+import { getCore } from 'cvat-core-wrapper';
 import i18n from 'i18n';
 import {
     ErrorState, NotificationState, NotificationsState, PluginsState,
@@ -69,7 +69,6 @@ import appConfig from 'config';
 import EventRecorder from 'utils/event-recorder';
 import { authQuery } from 'utils/auth-query';
 import CVATMarkdown from './common/cvat-markdown';
-import CreateJobPage from './create-job-page/create-job-page';
 import BulkProgress from './bulk-progress';
 import ProfilePageComponent from './profile-page/profile-page';
 
@@ -82,15 +81,11 @@ interface CVATAppProps {
     initModels: () => void;
     resetErrors: () => void;
     resetMessages: () => void;
-    loadOrganization: () => void;
-    initInvitations: () => void;
     initRequests: () => void;
     loadServerAPISchema: () => void;
     onChangeLocation: (from: string, to: string) => void;
     userInitialized: boolean;
     userFetching: boolean;
-    organizationFetching: boolean;
-    organizationInitialized: boolean;
     pluginsInitialized: boolean;
     pluginsFetching: boolean;
     modelsInitialized: boolean;
@@ -104,8 +99,6 @@ interface CVATAppProps {
     notifications: NotificationsState;
     user: any;
     pluginComponents: PluginsState['components'];
-    invitationsFetching: boolean;
-    invitationsInitialized: boolean;
     requestsFetching: boolean;
     requestsInitialized: boolean;
     serverAPISchemaFetching: boolean;
@@ -164,22 +157,6 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
         window.addEventListener('visibilitychange', visibilityChangeListener);
 
         core.logger.configure(() => window.document.hasFocus());
-        core.config.onOrganizationChange = (newOrgId: number | null) => {
-            if (newOrgId === null) {
-                localStorage.removeItem('currentOrganization');
-                window.location.reload();
-            } else {
-                core.organizations.get({
-                    filter: `{"and":[{"==":[{"var":"id"},${newOrgId}]}]}`,
-                }).then(([organization]: Organization[]) => {
-                    if (organization) {
-                        localStorage.setItem('currentOrganization', organization.slug);
-                        window.location.reload();
-                    }
-                });
-            }
-        };
-
         history.listen((newLocation) => {
             const { location: prevLocation } = this.props;
 
@@ -273,12 +250,9 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
             loadUserAgreements,
             initPlugins,
             initModels,
-            loadOrganization,
             loadServerAPISchema,
             userInitialized,
             userFetching,
-            organizationFetching,
-            organizationInitialized,
             formatsInitialized,
             formatsFetching,
             aboutInitialized,
@@ -290,9 +264,6 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
             user,
             userAgreementsFetching,
             userAgreementsInitialized,
-            invitationsInitialized,
-            invitationsFetching,
-            initInvitations,
             requestsFetching,
             requestsInitialized,
             initRequests,
@@ -341,24 +312,16 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
             return;
         }
 
-        if (!organizationInitialized && !organizationFetching) {
-            loadOrganization();
-        }
-
         if (!formatsInitialized && !formatsFetching) {
             loadFormats();
         }
 
-        if (organizationInitialized && !requestsInitialized && !requestsFetching) {
+        if (!requestsInitialized && !requestsFetching) {
             initRequests();
         }
 
         if (!modelsInitialized && !modelsFetching) {
             initModels();
-        }
-
-        if (!invitationsInitialized && !invitationsFetching && history.location.pathname !== '/invitations') {
-            initInvitations();
         }
 
         if (!pluginsInitialized && !pluginsFetching) {
@@ -461,7 +424,6 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
             pluginsInitialized,
             formatsInitialized,
             modelsInitialized,
-            organizationInitialized,
             userAgreementsInitialized,
             serverAPISchemaInitialized,
             pluginComponents,
@@ -480,7 +442,6 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
                 userInitialized &&
                 formatsInitialized &&
                 pluginsInitialized &&
-                organizationInitialized &&
                 modelsInitialized
             )
         );
@@ -510,7 +471,6 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
                                         <Route exact path='/tasks' component={TasksPageContainer} />
                                         <Route exact path='/tasks/create' component={CreateTaskPageContainer} />
                                         <Route exact path='/tasks/:id' component={TaskPageComponent} />
-                                        <Route exact path='/tasks/:id/jobs/create' component={CreateJobPage} />
                                         <Route exact path='/tasks/:id/guide' component={AnnotationGuidePage} />
                                         <Route exact path='/tasks/:tid/jobs/:jid' component={AnnotationPageContainer} />
                                         <Route exact path='/jobs' component={JobsPageComponent} />

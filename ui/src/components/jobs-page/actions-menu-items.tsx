@@ -4,7 +4,6 @@
 
 import React from 'react';
 import { MenuProps } from 'antd/lib/menu';
-import { LoadingOutlined } from '@ant-design/icons';
 import { usePlugins } from 'utils/hooks';
 import i18n from 'i18n';
 import { CVATMenuEditLabel } from 'components/common/cvat-menu-edit-label';
@@ -16,11 +15,9 @@ interface MenuItemsData {
     taskId: number;
     projectId: number | null;
     pluginActions: ReturnType<typeof usePlugins>;
-    isMergingConsensusEnabled: boolean;
     onOpenBugTracker: (() => void) | null;
     onImportAnnotations: () => void;
     onExportAnnotations: () => void;
-    onMergeConsensusJob: (() => void) | null;
     onDeleteJob: (() => void) | null;
     onGoToParent: (() => void) | null;
     onGoToReplicas: (() => void) | null;
@@ -36,7 +33,6 @@ enum MenuKeys {
     DELETE = 'delete',
     GO_TO_PARENT = 'go_to_parent',
     GO_TO_REPLICAS = 'go_to_replicas',
-    MERGE_SPECIFIC_CONSENSUS_JOBS = 'merge_specific_consensus_jobs',
     IMPORT_JOB = 'import_job',
     BUG_TRACKER = 'bug_tracker',
     PROJECT = 'project',
@@ -53,11 +49,9 @@ export default function JobActionsItems(
         taskId,
         projectId,
         pluginActions,
-        isMergingConsensusEnabled,
         onOpenBugTracker,
         onImportAnnotations,
         onExportAnnotations,
-        onMergeConsensusJob,
         onDeleteJob,
         jobsToAct,
         onGoToParent,
@@ -142,16 +136,6 @@ export default function JobActionsItems(
         label: withCount(i18n.t('Export annotations'), MenuKeys.EXPORT_JOB),
         disabled: isDisabled(MenuKeys.EXPORT_JOB),
     }, 60]);
-
-    if (onMergeConsensusJob) {
-        menuItems.push([{
-            key: MenuKeys.MERGE_SPECIFIC_CONSENSUS_JOBS,
-            onClick: onMergeConsensusJob,
-            label: withCount(i18n.t('Merge consensus job'), MenuKeys.MERGE_SPECIFIC_CONSENSUS_JOBS),
-            disabled: isMergingConsensusEnabled || isDisabled(MenuKeys.MERGE_SPECIFIC_CONSENSUS_JOBS),
-            itemIcon: isMergingConsensusEnabled ? <LoadingOutlined /> : undefined,
-        }, 70]);
-    }
 
     menuItems.push([{
         key: MenuKeys.EDIT_ASSIGNEE,

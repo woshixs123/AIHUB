@@ -1031,18 +1031,9 @@ export function getJobAsync({
 
             getCore().config.globalObjectsCounter = 0;
             const [job] = await cvat.jobs.get({ jobID });
-            let gtJob: Job | null = null;
-            if (job.type === JobType.ANNOTATION || job.type === JobType.CONSENSUS_REPLICA) {
-                try {
-                    [gtJob] = await cvat.jobs.get({ taskID, type: JobType.GROUND_TRUTH });
-                } catch (e) {
-                    // gtJob is not available for workers
-                    // do nothing
-                }
-            }
 
-            // frame query parameter does not work for GT job
-            const frameNumber = Number.isInteger(initialFrame) && gtJob?.id !== job.id ?
+            // 本项目不支持 GT 作业（见阶段 1 决策），可直接使用初始帧
+            const frameNumber = Number.isInteger(initialFrame) ?
                 initialFrame as number :
                 (await job.frames.search(
                     { notDeleted: !showDeletedFrames }, job.startFrame, job.stopFrame,
@@ -1064,21 +1055,10 @@ export function getJobAsync({
             const issues = await job.issues();
             const colors = [...cvat.enums.colors];
 
-            let groundTruthJobFramesMeta = null;
-            let validationLayout = null;
-            if (gtJob) {
-                await gtJob.annotations.clear({ reload: true }); // fetch gt annotations from the server
-                groundTruthJobFramesMeta = await cvat.frames.getMeta('job', gtJob.id);
-                validationLayout = await job.validationLayout();
-            }
-
-            let conflicts: QualityConflict[] = [];
-            if (gtJob) {
-                const [report] = await cvat.analytics.quality.reports({ jobID: job.id, target: 'job' });
-                if (report) {
-                    conflicts = await cvat.analytics.quality.conflicts({ reportID: report.id });
-                }
-            }
+            // GT 作业已裁掉：不再请求 quality 报告与冲突
+            const groundTruthJobFramesMeta = null;
+            const validationLayout = null;
+            const conflicts: QualityConflict[] = [];
 
             await job.logger.log(EventScope.loadJob, { duration: Date.now() - start });
 
@@ -1091,7 +1071,7 @@ export function getJobAsync({
                     frameNumbers,
                     jobMeta,
                     queryParameters,
-                    groundTruthInstance: gtJob || null,
+                    groundTruthInstance: null,
                     groundTruthJobFramesMeta,
                     validationLayout,
                     issues,

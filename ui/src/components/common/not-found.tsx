@@ -62,16 +62,3 @@ export const ProjectNotFoundComponent = React.memo((): JSX.Element => {
     );
 });
 
-export const CloudStorageNotFoundComponent = React.memo((): JSX.Element => {
-    const { t } = useTranslation();
-    const handleReturn = useReturnButton('/cloudstorages');
-    return (
-        <Result
-            className='cvat-not-found'
-            status='404'
-            title={t('Sorry, but the requested cloud storage was not found')}
-            subTitle={t('Please, be sure id you requested exists and you have appropriate permissions')}
-            extra={<Button type='primary' onClick={handleReturn}>{t('Return to Previous Page')}</Button>}
-        />
-    );
-});

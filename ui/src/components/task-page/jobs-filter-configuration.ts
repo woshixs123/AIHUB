@@ -72,8 +72,6 @@ export const getConfig = (t: TFunction): Partial<Config> => ({
             fieldSettings: {
                 listValues: [
                     { value: 'annotation', title: t('annotation') },
-                    { value: 'ground_truth', title: t('Ground truth') },
-                    { value: 'consensus_replica', title: t('Replica') },
                 ],
             },
         },

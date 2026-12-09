@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: MIT
 
 import React from 'react';
-import { LoadingOutlined } from '@ant-design/icons';
 import { MenuProps } from 'antd/lib/menu';
 import { usePlugins } from 'utils/hooks';
 import { LabelWithCountHOF } from 'components/common/label-with-count';
@@ -14,10 +13,7 @@ interface MenuItemsData {
     taskId: number;
     projectId: number | null;
     isAutomaticAnnotationEnabled: boolean;
-    isConsensusEnabled: boolean;
-    isMergingConsensusEnabled: boolean;
     pluginActions: ReturnType<typeof usePlugins>;
-    onMergeConsensusJobs: (() => void) | null;
     onOpenBugTracker: (() => void) | null;
     onUploadAnnotations: () => void;
     onExportDataset: () => void;
@@ -29,7 +25,7 @@ interface MenuItemsData {
     selectedIds: number[];
 }
 
-const bulkAllowedKeys = ['edit_assignee', 'backup_task', 'export_task_dataset', 'delete_task', 'edit_organization'];
+const bulkAllowedKeys = ['edit_assignee', 'backup_task', 'export_task_dataset', 'delete_task'];
 
 export default function TaskActionsItems(menuItemsData: MenuItemsData, taskMenuProps: unknown): MenuProps['items'] {
     const {
@@ -39,9 +35,6 @@ export default function TaskActionsItems(menuItemsData: MenuItemsData, taskMenuP
         projectId,
         pluginActions,
         isAutomaticAnnotationEnabled,
-        isConsensusEnabled,
-        isMergingConsensusEnabled,
-        onMergeConsensusJobs,
         onUploadAnnotations,
         onExportDataset,
         onOpenBugTracker,
@@ -106,24 +99,6 @@ export default function TaskActionsItems(menuItemsData: MenuItemsData, taskMenuP
     // 质量控制需要 GT 作业、Honeypot、共识合并三条链路（后端 quality_control 一行未实现），
     // 保留入口只会点了静默跳回任务列表。故按能力裁剪入口，而不是留假按钮。
 
-    if (isConsensusEnabled) {
-        menuItems.push([{
-            key: 'consensus_management',
-            label: withCount(i18n.t('Consensus management'), 'consensus_management', `/tasks/${taskId}/consensus`),
-            disabled: isDisabled('consensus_management'),
-        }, 75]);
-    }
-
-    if (onMergeConsensusJobs) {
-        menuItems.push([{
-            key: 'merge_consensus_jobs',
-            onClick: onMergeConsensusJobs,
-            label: withCount(i18n.t('Merge consensus jobs'), 'merge_consensus_jobs'),
-            disabled: isMergingConsensusEnabled || isDisabled('merge_consensus_jobs'),
-            itemIcon: isMergingConsensusEnabled ? <LoadingOutlined /> : undefined,
-        }, 80]);
-    }
-
     menuItems.push([{ type: 'divider' }, 89]);
 
     if (!projectId) {
@@ -133,16 +108,6 @@ export default function TaskActionsItems(menuItemsData: MenuItemsData, taskMenuP
             label: withCount(i18n.t('Move to project'), 'move_task_to_project'),
             disabled: isDisabled('move_task_to_project'),
         }, 90]);
-
-        menuItems.push([{
-            key: 'edit_organization',
-            onClick: () => startEditField('organization'),
-            label: (
-                <CVATMenuEditLabel>
-                    {withCount(i18n.t('Organization'), 'edit_organization')}
-                </CVATMenuEditLabel>
-            ),
-        }, 100]);
     }
 
     menuItems.push([{

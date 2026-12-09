@@ -17,16 +17,11 @@ import { NotificationsActionType } from 'actions/notification-actions';
 import { BoundariesActionTypes } from 'actions/boundaries-actions';
 import { UserAgreementsActionTypes } from 'actions/useragreements-actions';
 import { ReviewActionTypes } from 'actions/review-actions';
-import { CloudStorageActionTypes } from 'actions/cloud-storage-actions';
-import { OrganizationActionsTypes } from 'actions/organization-actions';
 import { JobsActionTypes } from 'actions/jobs-actions';
-import { WebhooksActionsTypes } from 'actions/webhooks-actions';
-import { InvitationsActionTypes } from 'actions/invitations-actions';
 import { ServerAPIActionTypes } from 'actions/server-actions';
 import { RequestsActionsTypes } from 'actions/requests-actions';
 import { ImportActionTypes } from 'actions/import-actions';
 import { ExportActionTypes } from 'actions/export-actions';
-import { ConsensusActionTypes } from 'actions/consensus-actions';
 import { BulkActionsTypes } from 'actions/bulk-actions';
 import { getInstanceType } from 'actions/common';
 import { ResourceUpdateTypes } from 'utils/enums';
@@ -94,7 +89,6 @@ const defaultState: NotificationsState = {
             exporting: null,
             importing: null,
             moving: null,
-            mergingConsensus: null,
         },
         jobs: {
             updating: null,
@@ -172,41 +166,6 @@ const defaultState: NotificationsState = {
             annotation: null,
             backup: null,
         },
-        cloudStorages: {
-            creating: null,
-            fetching: null,
-            updating: null,
-            deleting: null,
-        },
-        organizations: {
-            fetching: null,
-            creating: null,
-            updating: null,
-            activation: null,
-            deleting: null,
-            leaving: null,
-            inviting: null,
-            updatingMembership: null,
-            removingMembership: null,
-            deletingInvitation: null,
-        },
-        webhooks: {
-            fetching: null,
-            creating: null,
-            updating: null,
-            deleting: null,
-        },
-        analytics: {
-            fetching: null,
-            fetchingSettings: null,
-            updatingSettings: null,
-        },
-        invitations: {
-            fetching: null,
-            acceptingInvitation: null,
-            decliningInvitation: null,
-            resendingInvitation: null,
-        },
         requests: {
             fetching: null,
             canceling: null,
@@ -221,7 +180,6 @@ const defaultState: NotificationsState = {
             loadingDone: null,
             importingDone: null,
             movingDone: null,
-            mergingConsensusDone: null,
         },
         models: {
             inferenceDone: null,
@@ -244,12 +202,6 @@ const defaultState: NotificationsState = {
             dataset: null,
             annotation: null,
             backup: null,
-        },
-        invitations: {
-            newInvitations: null,
-            acceptInvitationDone: null,
-            declineInvitationDone: null,
-            resendingInvitation: null,
         },
     },
 };
@@ -467,105 +419,6 @@ export default function (state = defaultState, action: AnyAction): Notifications
                             message: i18n.t('Could not receive server schema'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
-                        },
-                    },
-                },
-            };
-        }
-        case InvitationsActionTypes.GET_INVITATIONS_SUCCESS: {
-            if (action.payload.showNotification) {
-                return {
-                    ...state,
-                    messages: {
-                        ...state.messages,
-                        invitations: {
-                            ...state.messages.invitations,
-                            newInvitations: {
-                                message: i18n.t('You\'ve received an invitation to join an organization! [Click here](/invitations) to get details.'),
-                            },
-                        },
-                    },
-                };
-            }
-            return state;
-        }
-        case InvitationsActionTypes.GET_INVITATIONS_FAILED: {
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    invitations: {
-                        ...state.errors.invitations,
-                        fetching: {
-                            message: i18n.t('Could not get invitations'),
-                            reason: action.payload.error,
-                            shouldLog: shouldLog(action.payload.error),
-                            className: 'cvat-notification-notice-get-invitations-failed',
-                        },
-                    },
-                },
-            };
-        }
-        case InvitationsActionTypes.ACCEPT_INVITATION_FAILED: {
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    invitations: {
-                        ...state.errors.invitations,
-                        acceptingInvitation: {
-                            message: i18n.t('Could not accept invitation'),
-                            reason: action.payload.error,
-                            shouldLog: shouldLog(action.payload.error),
-                            className: 'cvat-notification-notice-accept-organization-invitation-failed',
-                        },
-                    },
-                },
-            };
-        }
-        case InvitationsActionTypes.DECLINE_INVITATION_FAILED: {
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    invitations: {
-                        ...state.errors.invitations,
-                        decliningInvitation: {
-                            message: i18n.t('Could not decline invitation'),
-                            reason: action.payload.error,
-                            shouldLog: shouldLog(action.payload.error),
-                            className: 'cvat-notification-notice-decline-organization-invitation-failed',
-                        },
-                    },
-                },
-            };
-        }
-        case InvitationsActionTypes.RESEND_INVITATION_FAILED: {
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    invitations: {
-                        ...state.errors.invitations,
-                        resendingInvitation: {
-                            message: i18n.t('Could not resend invitation'),
-                            reason: action.payload.error,
-                            shouldLog: shouldLog(action.payload.error),
-                            className: 'cvat-notification-notice-resend-organization-invitation-failed',
-                        },
-                    },
-                },
-            };
-        }
-        case InvitationsActionTypes.RESEND_INVITATION_SUCCESS: {
-            return {
-                ...state,
-                messages: {
-                    ...state.messages,
-                    invitations: {
-                        ...state.messages.invitations,
-                        resendingInvitation: {
-                            message: i18n.t('Invitation was sent successfully'),
                         },
                     },
                 },
@@ -836,59 +689,6 @@ export default function (state = defaultState, action: AnyAction): Notifications
                             reason: error.toString(),
                             shouldLog: shouldLog(error),
                             className: 'cvat-notification-notice-update-task-failed',
-                        },
-                    },
-                },
-            };
-        }
-        case ConsensusActionTypes.MERGE_CONSENSUS_JOBS_SUCCESS: {
-            const { instance } = action.payload;
-            let message = '';
-            const instanceType = getInstanceType(instance);
-            if (instanceType === 'job') {
-                message =
-                    i18n.t('Consensus [job #{{id}}](/tasks/{{taskId}}/jobs/{{id}}) has been merged', {
-                    id: instance.id, taskId: instance.taskId,
-                });
-            } else if (instanceType === 'task') {
-                message = i18n.t('Consensus jobs in the [task #{{id}}](/tasks/{{id}}) have been merged', { id: instance.id });
-            }
-            return {
-                ...state,
-                messages: {
-                    ...state.messages,
-                    tasks: {
-                        ...state.messages.tasks,
-                        mergingConsensusDone: {
-                            message,
-                        },
-                    },
-                },
-            };
-        }
-        case ConsensusActionTypes.MERGE_CONSENSUS_JOBS_FAILED: {
-            const { instance } = action.payload;
-            let message = '';
-            const instanceType = getInstanceType(instance);
-            if (instanceType === 'job') {
-                message =
-                    i18n.t('Could not merge the [job #{{id}}](/tasks/{{taskId}}/jobs/{{id}})', {
-                    id: instance.id, taskId: instance.taskId,
-                });
-            } else if (instanceType === 'task') {
-                message = i18n.t('Could not merge the [task #{{id}}](/tasks/{{id}})', { id: instance.id });
-            }
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    tasks: {
-                        ...state.errors.tasks,
-                        mergingConsensus: {
-                            message,
-                            reason: action.payload.error,
-                            shouldLog: !(action.payload.error instanceof ServerError),
-                            className: 'cvat-notification-notice-consensus-merge-task-failed',
                         },
                     },
                 },
@@ -1718,304 +1518,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                 },
             };
         }
-        case CloudStorageActionTypes.GET_CLOUD_STORAGE_FAILED: {
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    cloudStorages: {
-                        ...state.errors.cloudStorages,
-                        fetching: {
-                            message: i18n.t('Could not fetch cloud storage'),
-                            reason: action.payload.error,
-                            shouldLog: shouldLog(action.payload.error),
-                        },
-                    },
-                },
-            };
-        }
-        case CloudStorageActionTypes.CREATE_CLOUD_STORAGE_FAILED: {
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    cloudStorages: {
-                        ...state.errors.cloudStorages,
-                        creating: {
-                            message: i18n.t('Could not create the cloud storage'),
-                            reason: action.payload.error,
-                            shouldLog: shouldLog(action.payload.error),
-                            className: 'cvat-notification-notice-create-cloud-storage-failed',
-                        },
-                    },
-                },
-            };
-        }
-        case CloudStorageActionTypes.UPDATE_CLOUD_STORAGE_FAILED: {
-            const { cloudStorage, error } = action.payload;
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    cloudStorages: {
-                        ...state.errors.cloudStorages,
-                        updating: {
-                            message: i18n.t('Could not update cloud storage #{{id}}', { id: cloudStorage.id }),
-                            reason: error.toString(),
-                            className: 'cvat-notification-notice-update-cloud-storage-failed',
-                        },
-                    },
-                },
-            };
-        }
-        case CloudStorageActionTypes.DELETE_CLOUD_STORAGE_FAILED: {
-            const { cloudStorageID } = action.payload;
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    cloudStorages: {
-                        ...state.errors.cloudStorages,
-                        deleting: {
-                            message:
-                                i18n.t('Could not delete cloud storage {{id}}', { id: cloudStorageID }),
-                            reason: action.payload.error,
-                            shouldLog: shouldLog(action.payload.error),
-                            className: 'cvat-notification-notice-delete-cloud-storage-failed',
-                        },
-                    },
-                },
-            };
-        }
-        case CloudStorageActionTypes.LOAD_CLOUD_STORAGE_CONTENT_FAILED: {
-            const { cloudStorageID } = action.payload;
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    cloudStorages: {
-                        ...state.errors.cloudStorages,
-                        fetching: {
-                            message: i18n.t('Could not fetch content for cloud storage #{{id}}', { id: cloudStorageID }),
-                            reason: action.payload.error,
-                            shouldLog: shouldLog(action.payload.error),
-                            className: 'cvat-notification-notice-fetch-cloud-storage-content-failed',
-                        },
-                    },
-                },
-            };
-        }
-        case CloudStorageActionTypes.GET_CLOUD_STORAGE_STATUS_FAILED: {
-            const { cloudStorageID } = action.payload;
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    cloudStorages: {
-                        ...state.errors.cloudStorages,
-                        fetching: {
-                            message: i18n.t('Could not fetch cloud storage #{{id}} status', { id: cloudStorageID }),
-                            reason: action.payload.error,
-                            shouldLog: shouldLog(action.payload.error),
-                            className: 'cvat-notification-notice-fetch-cloud-storage-status-failed',
-                        },
-                    },
-                },
-            };
-        }
 
-        case CloudStorageActionTypes.GET_CLOUD_STORAGE_PREVIEW_FAILED: {
-            const { cloudStorageID } = action.payload;
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    cloudStorages: {
-                        ...state.errors.cloudStorages,
-                        fetching: {
-                            message: i18n.t('Could not fetch preview for cloud storage #{{id}}', { id: cloudStorageID }),
-                            reason: action.payload.error,
-                            shouldLog: shouldLog(action.payload.error),
-                            className: 'cvat-notification-notice-fetch-cloud-storage-preview-failed',
-                        },
-                    },
-                },
-            };
-        }
-        case OrganizationActionsTypes.CREATE_ORGANIZATION_FAILED: {
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    organizations: {
-                        ...state.errors.organizations,
-                        creating: {
-                            message: i18n.t('Could not create organization {{slug}}', { slug: action.payload.slug }),
-                            reason: action.payload.error,
-                            shouldLog: shouldLog(action.payload.error),
-                            className: 'cvat-notification-notice-create-organization-failed',
-                        },
-                    },
-                },
-            };
-        }
-        case OrganizationActionsTypes.UPDATE_ORGANIZATION_FAILED: {
-            const { slug } = action.payload;
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    organizations: {
-                        ...state.errors.organizations,
-                        updating: {
-                            message: i18n.t('Could not update organization "{{slug}}"', { slug: slug }),
-                            reason: action.payload.error,
-                            shouldLog: shouldLog(action.payload.error),
-                            className: 'cvat-notification-notice-update-organization-failed',
-                        },
-                    },
-                },
-            };
-        }
-        case OrganizationActionsTypes.ACTIVATE_ORGANIZATION_FAILED: {
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    organizations: {
-                        ...state.errors.organizations,
-                        activation: {
-                            message: i18n.t('Could not activate organization {{slug}}', { slug: action.payload.slug || '' }),
-                            reason: action.payload.error,
-                            shouldLog: shouldLog(action.payload.error),
-                            className: 'cvat-notification-notice-activate-organization-failed',
-                        },
-                    },
-                },
-            };
-        }
-        case OrganizationActionsTypes.REMOVE_ORGANIZATION_FAILED: {
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    organizations: {
-                        ...state.errors.organizations,
-                        deleting: {
-                            message: i18n.t('Could not remove organization {{slug}}', { slug: action.payload.slug }),
-                            reason: action.payload.error,
-                            shouldLog: shouldLog(action.payload.error),
-                            className: 'cvat-notification-notice-remove-organization-failed',
-                        },
-                    },
-                },
-            };
-        }
-        case OrganizationActionsTypes.INVITE_ORGANIZATION_MEMBERS_FAILED: {
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    organizations: {
-                        ...state.errors.organizations,
-                        inviting: {
-                            message: i18n.t('Could not invite organization members'),
-                            reason: action.payload.error,
-                            shouldLog: shouldLog(action.payload.error),
-                            className: 'cvat-notification-notice-invite-organization-members-failed',
-                        },
-                    },
-                },
-            };
-        }
-        case OrganizationActionsTypes.INVITE_ORGANIZATION_MEMBER_FAILED: {
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    organizations: {
-                        ...state.errors.organizations,
-                        inviting: {
-                            message: i18n.t('Could not invite this member "{{email}}" to the organization', { email: action.payload.email }),
-                            reason: action.payload.error,
-                            shouldLog: shouldLog(action.payload.error),
-                            className: 'cvat-notification-notice-invite-organization-member-failed',
-                        },
-                    },
-                },
-            };
-        }
-        case OrganizationActionsTypes.LEAVE_ORGANIZATION_FAILED: {
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    organizations: {
-                        ...state.errors.organizations,
-                        leaving: {
-                            message: i18n.t('Could not leave the organization'),
-                            reason: action.payload.error,
-                            shouldLog: shouldLog(action.payload.error),
-                            className: 'cvat-notification-notice-leave-organization-failed',
-                        },
-                    },
-                },
-            };
-        }
-        case OrganizationActionsTypes.REMOVE_ORGANIZATION_MEMBER_FAILED: {
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    organizations: {
-                        ...state.errors.organizations,
-                        removingMembership: {
-                            message: i18n.t('Could not remove member "{{username}}" from the organization', { username: action.payload.username }),
-                            reason: action.payload.error,
-                            shouldLog: shouldLog(action.payload.error),
-                            className: 'cvat-notification-notice-remove-organization-member-failed',
-                        },
-                    },
-                },
-            };
-        }
-        case OrganizationActionsTypes.UPDATE_ORGANIZATION_MEMBER_FAILED: {
-            const { role, username } = action.payload;
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    organizations: {
-                        ...state.errors.organizations,
-                        updatingMembership: {
-                            message: i18n.t('Could not assign role "{{role}}" to the user "{{username}}"', {
-                                role, username,
-                            }),
-                            reason: action.payload.error,
-                            shouldLog: shouldLog(action.payload.error),
-                            className: 'cvat-notification-notice-update-organization-membership-failed',
-                        },
-                    },
-                },
-            };
-        }
-        case OrganizationActionsTypes.GET_ORGANIZATIONS_FAILED: {
-            const { error } = action.payload;
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    organizations: {
-                        ...state.errors.organizations,
-                        fetching: {
-                            message: i18n.t('Could not fetch the list of organizations'),
-                            reason: error,
-                            shouldLog: shouldLog(error),
-                        },
-                    },
-                },
-            };
-        }
         case JobsActionTypes.GET_JOBS_FAILED: {
             return {
                 ...state,
@@ -2028,23 +1531,6 @@ export default function (state = defaultState, action: AnyAction): Notifications
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-get-jobs-failed',
-                        },
-                    },
-                },
-            };
-        }
-        case JobsActionTypes.CREATE_JOB_FAILED: {
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    jobs: {
-                        ...state.errors.jobs,
-                        creating: {
-                            message: i18n.t('Could not create job'),
-                            reason: action.payload.error,
-                            shouldLog: shouldLog(action.payload.error),
-                            className: 'cvat-notification-notice-create-job-failed',
                         },
                     },
                 },
@@ -2079,74 +1565,6 @@ export default function (state = defaultState, action: AnyAction): Notifications
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-delete-job-failed',
-                        },
-                    },
-                },
-            };
-        }
-        case WebhooksActionsTypes.GET_WEBHOOKS_FAILED: {
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    webhooks: {
-                        ...state.errors.webhooks,
-                        fetching: {
-                            message: i18n.t('Could not fetch a list of webhooks'),
-                            reason: action.payload.error,
-                            shouldLog: shouldLog(action.payload.error),
-                            className: 'cvat-notification-notice-get-webhooks-failed',
-                        },
-                    },
-                },
-            };
-        }
-        case WebhooksActionsTypes.CREATE_WEBHOOK_FAILED: {
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    webhooks: {
-                        ...state.errors.webhooks,
-                        creating: {
-                            message: i18n.t('Could not create webhook'),
-                            reason: action.payload.error,
-                            shouldLog: shouldLog(action.payload.error),
-                            className: 'cvat-notification-notice-create-webhook-failed',
-                        },
-                    },
-                },
-            };
-        }
-        case WebhooksActionsTypes.UPDATE_WEBHOOK_FAILED: {
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    webhooks: {
-                        ...state.errors.webhooks,
-                        updating: {
-                            message: i18n.t('Could not update webhook'),
-                            reason: action.payload.error,
-                            shouldLog: shouldLog(action.payload.error),
-                            className: 'cvat-notification-notice-update-webhook-failed',
-                        },
-                    },
-                },
-            };
-        }
-        case WebhooksActionsTypes.DELETE_WEBHOOK_FAILED: {
-            return {
-                ...state,
-                errors: {
-                    ...state.errors,
-                    webhooks: {
-                        ...state.errors.webhooks,
-                        deleting: {
-                            message: i18n.t('Could not delete webhook'),
-                            reason: action.payload.error,
-                            shouldLog: shouldLog(action.payload.error),
-                            className: 'cvat-notification-notice-delete-webhook-failed',
                         },
                     },
                 },
