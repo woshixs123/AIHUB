@@ -3,7 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React from 'react';
+import React, { useState } from 'react';
 import { RouteComponentProps, useHistory } from 'react-router';
 import { withRouter } from 'react-router-dom';
 import { Row, Col } from 'antd/lib/grid';
@@ -22,13 +22,19 @@ interface LoginPageComponentProps {
 
 function LoginPageComponent(props: LoginPageComponentProps & RouteComponentProps): JSX.Element {
     const history = useHistory();
+    // 记住刚才输入的账号，未验证跳转时带给「验证邮件已发送」页，
+    // 让「重新发送」不用用户再敲一遍（只有形似邮箱时才预填，见该页）
+    const [lastCredential, setLastCredential] = useState('');
     const {
         fetching, renderResetPassword, renderRegistrationComponent, renderBasicLoginComponent,
         hasEmailVerificationBeenSent, onLogin,
     } = props;
 
     if (hasEmailVerificationBeenSent) {
-        history.push('/auth/email-verification-sent');
+        history.push({
+            pathname: '/auth/email-verification-sent',
+            state: { email: lastCredential.includes('@') ? lastCredential : '' },
+        });
     }
     return (
         <SigningLayout>
@@ -41,6 +47,7 @@ function LoginPageComponent(props: LoginPageComponentProps & RouteComponentProps
                             renderRegistrationComponent={renderRegistrationComponent}
                             renderBasicLoginComponent={renderBasicLoginComponent}
                             onSubmit={(loginData: LoginData): void => {
+                                setLastCredential(loginData.credential);
                                 onLogin(loginData.credential, loginData.password);
                             }}
                         />

@@ -26,7 +26,7 @@ import logging
 
 from fastapi import APIRouter, Request, Response, status
 from fastapi.responses import JSONResponse, RedirectResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.api.deps import COOKIE_NAME, CurrentUser, DbSession
 from app.core.config import settings
@@ -51,7 +51,7 @@ from app.schemas.auth import (
     Token,
 )
 from app.schemas.user import UserOut
-from app.services import mailer, system_settings
+from app.services import mailer, rate_limit, system_settings
 
 logger = logging.getLogger(__name__)
 
@@ -440,31 +440,51 @@ async def confirm_email(token: str, db: DbSession) -> RedirectResponse:
     return RedirectResponse(EMAIL_CONFIRMATION_URL, status_code=status.HTTP_302_FOUND)
 
 
-@router.post("/email/resend", status_code=status.HTTP_202_ACCEPTED)
+# 重发验证邮件的限流参数（见 services/rate_limit.py 的进程内计数）
+RESEND_WINDOW_SECONDS = 60
+RESEND_EMAIL_LIMIT = 1  # 同一邮箱每分钟 1 次
+RESEND_IP_LIMIT = 5  # 同一 IP 每分钟 5 次
+
+
+def _client_ip(request: Request) -> str:
+    """取客户端 IP。经 nginx 转发时 ``X-Forwarded-For`` 由前置代理追加（不是客户端可控），
+    取第一段；直连（开发期 Vite 代理）时退回 socket 地址。"""
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+@router.post("/email/resend", status_code=status.HTTP_204_NO_CONTENT)
 async def resend_verification(
     payload: ResendVerificationRequest,
     request: Request,
     db: DbSession,
-) -> dict[str, str]:
-    """重发验证邮件。
+) -> Response:
+    """重发验证邮件（免登录，统一 204）。
 
-    刻意不用登录态鉴权：开启「强制验证」后未验证账号登录会被 403 拒绝，
-    若这里还要 token，用户就永远拿不到新链接了。改成用户名 + 密码自证身份。
+    为什么统一响应：这个接口不需要任何凭据，如果「邮箱不存在 / 已验证 / 刚发过」
+    各回一种状态，就等于把注册用户表开放给任何人枚举。所以除了限流（429）之外
+    一律 204，耗时也尽量对齐（先限流、再查库、只在确实需要时发信）。
+
+    已存在且已验证的账号不发信 —— 用户其实不需要这封邮件；但响应与未注册一样。
+    发信失败只记日志，同样不回错误，避免通过 5xx 反推邮箱存在。
     """
-    user = await db.scalar(select(User).where(User.username == payload.username))
-    if user is None or not verify_password(payload.password, user.password_hash):
-        raise api_error(status.HTTP_401_UNAUTHORIZED, "auth.bad_credentials")
-    if user.is_email_verified:
-        raise api_error(status.HTTP_400_BAD_REQUEST, "auth.email_already_verified")
-    if not user.email:
-        raise api_error(status.HTTP_400_BAD_REQUEST, "auth.email_missing")
+    email = payload.email.strip().lower()
+    ip = _client_ip(request)
 
-    try:
-        await mailer.send_verification(
-            db, user.email, user.username, _verification_link(request, user)
-        )
-    except mailer.MailNotConfigured as exc:
-        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
-    except mailer.MailSendError as exc:
-        raise api_error(status.HTTP_502_BAD_GATEWAY, "auth.mail_failed", error=exc) from exc
-    return {"detail": translate("auth.verification_resent", email=user.email)}
+    if rate_limit.hit("auth.resend.email", email, RESEND_EMAIL_LIMIT, RESEND_WINDOW_SECONDS):
+        raise api_error(status.HTTP_429_TOO_MANY_REQUESTS, "auth.rate_limited")
+    if rate_limit.hit("auth.resend.ip", ip, RESEND_IP_LIMIT, RESEND_WINDOW_SECONDS):
+        raise api_error(status.HTTP_429_TOO_MANY_REQUESTS, "auth.rate_limited")
+
+    user = await db.scalar(select(User).where(func.lower(User.email) == email))
+    if user is not None and user.is_active and user.email and not user.is_email_verified:
+        try:
+            await mailer.send_verification(
+                db, user.email, user.username, _verification_link(request, user)
+            )
+        except Exception:  # noqa: BLE001 不向匿名调用方泄露发信失败
+            logger.warning("重发验证邮件失败（%s）", user.email, exc_info=True)
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

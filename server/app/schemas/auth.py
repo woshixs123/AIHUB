@@ -39,10 +39,15 @@ class ChangePasswordRequest(BaseModel):
 
 
 class ResendVerificationRequest(BaseModel):
-    """重发验证邮件：未验证账号拿不到 token，因此用用户名 + 密码自证身份。"""
+    """重发验证邮件：只要邮箱地址。
 
-    username: str = Field(min_length=1, max_length=64)
-    password: str = Field(max_length=128)
+    对应上游「验证邮件没收到，再发一封」的场景。刻意**不收**用户名 + 密码：
+    开启强制验证后，未验证账号本来就被登录拒绝，要求它先自证身份等于把用户
+    锁死；既然接口免登录，就必须做到「不区分邮箱是否存在」来防账号枚举
+    （见 app/api/v1/auth.py::resend_verification）。
+    """
+
+    email: str = Field(min_length=3, max_length=254)
 
 
 class PasswordResetRequest(BaseModel):

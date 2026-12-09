@@ -39,6 +39,11 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "管理员已关闭自助注册，请联系管理员开通账号",
         "en": "Self-registration is disabled, please contact an administrator.",
     },
+    # 免登录接口（重发验证邮件）限流；文案与 DRF 的 Throttled 默认语义一致
+    "auth.rate_limited": {
+        "zh": "请求过于频繁，请稍后再试",
+        "en": "Too many requests, please try again later.",
+    },
     # djoser: "A user with that username already exists."
     "auth.username_taken": {
         "zh": "用户名已存在",

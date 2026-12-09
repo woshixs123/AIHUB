@@ -10,3 +10,12 @@
     height: 100%;
     text-align: center;
 }
+
+// AIHUB 扩展：验证邮件重发区块（上游页面没有这块）
+.cvat-email-verification-resend {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 360px;
+    margin: 16px auto 8px;
+}
