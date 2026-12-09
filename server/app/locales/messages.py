@@ -178,6 +178,36 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "评论不存在",
         "en": "Comment not found",
     },
+    # ---------------------------------------------------------------- 标注指南
+    # 上游 cvat/apps/engine/serializers.py::AnnotationGuideWriteSerializer 的校验文案
+    "guide.not_found": {
+        "zh": "标注指南不存在",
+        "en": "Annotation guide not found",
+    },
+    "guide.target_required": {
+        "zh": "project_id 与 task_id 必须且只能提供一个",
+        "en": "Exactly one of project_id or task_id must be specified",
+    },
+    "guide.already_exists": {
+        "zh": "该对象已有标注指南",
+        "en": "An annotation guide already exists for this object",
+    },
+    "asset.not_found": {
+        "zh": "资源不存在",
+        "en": "Asset not found",
+    },
+    "asset.too_large": {
+        "zh": "资源超过大小上限（{limit} MB）",
+        "en": "Maximum size of an asset is {limit} MB",
+    },
+    "asset.unsupported_type": {
+        "zh": "不支持的资源类型，仅支持 {types}",
+        "en": "File is not supported as an asset. Supported are {types}",
+    },
+    "asset.max_count": {
+        "zh": "单个指南的资源数量已达上限",
+        "en": "Maximum number of assets per guide reached",
+    },
     "label.not_found": {
         "zh": "标签不存在",
         "en": "Label not found",

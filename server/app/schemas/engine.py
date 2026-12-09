@@ -47,6 +47,8 @@ class ProjectOut(BaseModel):
     task_subsets: list[str] = Field(default_factory=list)
     # next((task.dimension for task in project.tasks if task.dimension), None)
     dimension: str | None = None
+    # 标注指南 id（CVAT 契约：无指南为 null）。由 projects.py::_attach_extras 填充。
+    guide_id: int | None = None
 
 
 # ---------- 任务 ----------
@@ -93,6 +95,8 @@ class TaskOut(BaseModel):
     # cvat-core 在 api-implementation 里用 `progress: taskItem.jobs` 取用；
     # 缺失时 numOfJobs=0，进度条百分比会算出 NaN。
     jobs: dict[str, int | str] | None = None
+    # 标注指南 id（CVAT 契约：无指南为 null）。由 tasks.py 序列化前填充。
+    guide_id: int | None = None
     created_date: datetime = Field(validation_alias="created_at")
     updated_date: datetime = Field(validation_alias="updated_at")
 

@@ -10,6 +10,7 @@ from app.models.annotation import (
 )
 from app.models.asset import Asset
 from app.models.dataset import Dataset, Model, TrainingRun
+from app.models.guide import AnnotationGuide, GuideAsset
 from app.models.label import AttributeSpec, Label
 from app.models.project import Job, Project, Task
 from app.models.system import AuditLog, SystemSetting
@@ -27,6 +28,8 @@ __all__ = [
     "Label",
     "AttributeSpec",
     "Asset",
+    "AnnotationGuide",
+    "GuideAsset",
     "LabeledShape",
     "LabeledTag",
     "AnnotationSnapshot",

@@ -75,6 +75,16 @@ class Settings(BaseSettings):
     models_root: str = str(BACKEND_DIR / "data" / "models")  # 导入的 ONNX / 预置权重
     covers_root: str = str(BACKEND_DIR / "data" / "covers")  # 模型卡片封面图
 
+    # ---- 标注指南资源（对齐 CVAT 的 ASSETS_ROOT 与 ASSET_* 系列配置）----
+    # CVAT: settings/base.py ASSETS_ROOT = DATA_ROOT / "assets"；
+    # ASSET_MAX_SIZE_MB = 10，ASSET_SUPPORTED_TYPES 含 pdf，ASSET_MAX_COUNT_PER_GUIDE = 150。
+    # 本项目不支持 pdf 预览，只收图片；单个指南的图片数上限沿用上游 150。
+    guides_root: str = str(BACKEND_DIR / "data" / "guides")
+    asset_max_size_mb: int = 10
+    # 逗号分隔，便于环境变量覆盖；解析见 asset_allowed_mimes 属性
+    asset_allowed_types: str = "image/png,image/jpeg,image/gif,image/webp"
+    asset_max_count_per_guide: int = 150
+
     # ---- 静态资源（对齐 CVAT 的 STATIC_ROOT = BASE_DIR / "static"）----
     # 放 logo（LOGO_FILENAME）与站点图标（favicon）。由 main.py 挂到 /static，
     # /server/about 返回绝对 URL 供前端 <img src> 直接引用
@@ -111,6 +121,7 @@ class Settings(BaseSettings):
         "models_root",
         "covers_root",
         "branding_root",
+        "guides_root",
     )
     @classmethod
     def _resolve_relative_path(cls, value: str) -> str:
@@ -126,6 +137,16 @@ class Settings(BaseSettings):
     @property
     def images_root(self) -> Path:
         return Path(self.data_root) / "images"
+
+    @property
+    def asset_allowed_mimes(self) -> set[str]:
+        """允许的图片 MIME 集合（配置为逗号分隔字符串，便于 .env 覆盖）。"""
+        return {item.strip() for item in self.asset_allowed_types.split(",") if item.strip()}
+
+    @property
+    def assets_root(self) -> Path:
+        """指南图片的物理根目录（对齐 CVAT ASSETS_ROOT）。"""
+        return Path(self.guides_root)
 
 
 @lru_cache

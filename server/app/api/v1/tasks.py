@@ -10,9 +10,10 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
 from app.core.i18n import api_error
-from app.models import Job, Project, Task
+from app.models import AnnotationGuide, Job, Project, Task
 from app.schemas.common import Page
 from app.schemas.engine import TaskCreate, TaskOut, TaskUpdate
+from app.services import guides as guide_storage
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -49,6 +50,24 @@ async def _attach_progress(tasks: list[Task], db: DbSession) -> None:
 
 
 
+async def _attach_guide_ids(tasks: list[Task], db: DbSession) -> None:
+    """把 guide_id 挂到任务上（CVAT 契约字段，无指南为 null）。
+
+    cvat-core 的 `Task.guideId` 直接读 `guide_id`，缺失会变成 undefined，
+    前端 `=== null` 判断失效，进而请求 /api/guides/undefined。
+    """
+    if not tasks:
+        return
+    rows = await db.execute(
+        select(AnnotationGuide.task_id, AnnotationGuide.id).where(
+            AnnotationGuide.task_id.in_([task.id for task in tasks])
+        )
+    )
+    mapping = {task_id: guide_id for task_id, guide_id in rows}
+    for task in tasks:
+        task.guide_id = mapping.get(task.id)
+
+
 def _visible_tasks_stmt(user: CurrentUser):
     """task 可见 = owner/assignee=me 或 其 project 对 me 可见。"""
     stmt = (
@@ -77,6 +96,7 @@ async def list_tasks(
         stmt = stmt.where(Task.project_id == project_id)
     tasks = list(await db.scalars(stmt))
     await _attach_progress(tasks, db)
+    await _attach_guide_ids(tasks, db)
     return Page(count=len(tasks), results=tasks)
 
 
@@ -118,6 +138,7 @@ async def _get_visible_task(task_id: int, db: DbSession, user: CurrentUser) -> T
         if not visible:
             raise api_error(status.HTTP_404_NOT_FOUND, "task.not_found")
     await _attach_progress([task], db)
+    await _attach_guide_ids([task], db)
     return task
 
 
@@ -142,5 +163,9 @@ async def delete_task(task_id: int, db: DbSession, user: CurrentUser) -> None:
     task = await _get_visible_task(task_id, db, user)
     if user.role != "superuser" and task.owner_id != user.id:
         raise api_error(status.HTTP_403_FORBIDDEN, "common.delete_owner_only")
+    # 指南与图片随任务级联删除：DB 行由 FK 处理，磁盘文件在这里清
+    guide_ids = list(await db.scalars(select(AnnotationGuide.id).where(AnnotationGuide.task_id == task.id)))
+    if guide_ids:
+        await guide_storage.remove_guides_files(db, guide_ids)
     await db.delete(task)
     await db.commit()

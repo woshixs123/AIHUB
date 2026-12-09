@@ -73,6 +73,9 @@ ignore = ["E501"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+# 显式声明异步 fixture 的事件循环作用域（= 现在的默认行为），
+# 否则 pytest-asyncio 会每次运行都打一条 deprecation warning。
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 
 # ---------------------------------------------------------------- 训练依赖的源

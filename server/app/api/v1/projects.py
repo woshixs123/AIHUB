@@ -10,9 +10,10 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
 from app.core.i18n import api_error
-from app.models import Project, Task
+from app.models import AnnotationGuide, Project, Task
 from app.schemas.common import Page
 from app.schemas.engine import ProjectCreate, ProjectOut, ProjectUpdate
+from app.services import guides as guide_storage
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -41,6 +42,16 @@ async def _attach_extras(db: DbSession, projects: Sequence[Project]) -> list[Pro
     ids = [project.id for project in projects]
     subsets: dict[int, list[str]] = {}
     has_task: set[int] = set()
+    guides: dict[int, int] = {}
+    if ids:
+        # 标注指南：CVAT 契约里 project/task JSON 都带 guide_id（无指南为 null）。
+        # 缺这个字段会让前端拿 undefined 去请求 /api/guides/undefined。
+        guide_rows = await db.execute(
+            select(AnnotationGuide.project_id, AnnotationGuide.id).where(
+                AnnotationGuide.project_id.in_(ids)
+            )
+        )
+        guides = {project_id: guide_id for project_id, guide_id in guide_rows}
     if ids:
         rows = await db.execute(
             select(Task.project_id, Task.subset).where(Task.project_id.in_(ids))
@@ -59,6 +70,7 @@ async def _attach_extras(db: DbSession, projects: Sequence[Project]) -> list[Pro
         item = ProjectOut.model_validate(project)
         item.task_subsets = subsets.get(project.id, [])
         item.dimension = "2d" if project.id in has_task else None
+        item.guide_id = guides.get(project.id)
         out.append(item)
     return out
 
@@ -114,5 +126,13 @@ async def delete_project(project_id: int, db: DbSession, user: CurrentUser) -> N
     project = await _get_visible_project(project_id, db, user)
     if user.role != "superuser" and project.owner_id != user.id:
         raise api_error(status.HTTP_403_FORBIDDEN, "common.delete_owner_only")
+    # 项目下的指南（项目本身 + 其任务上的）随级联删除：DB 行由 FK 处理，磁盘文件在这里清
+    task_ids = list(await db.scalars(select(Task.id).where(Task.project_id == project.id)))
+    guide_conditions = [AnnotationGuide.project_id == project.id]
+    if task_ids:
+        guide_conditions.append(AnnotationGuide.task_id.in_(task_ids))
+    guide_ids = list(await db.scalars(select(AnnotationGuide.id).where(or_(*guide_conditions))))
+    if guide_ids:
+        await guide_storage.remove_guides_files(db, guide_ids)
     await db.delete(project)
     await db.commit()
