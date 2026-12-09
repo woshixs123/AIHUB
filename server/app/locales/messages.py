@@ -648,9 +648,21 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "文件超过 2GB",
         "en": "The file exceeds 2 GB",
     },
-    "model.training_running": {
-        "zh": "训练还在跑，先等它结束",
-        "en": "The training is still running, wait for it to finish",
+    "model.system_undeletable": {
+        "zh": "系统自带模型不可删除",
+        "en": "Built-in system models cannot be deleted",
+    },
+    "model.not_owner": {
+        "zh": "只有模型的创建者或管理员可以删除它",
+        "en": "Only the model owner or an administrator can delete it",
+    },
+    "model.in_use_training": {
+        "zh": "模型「{name}」正被运行中的训练使用，先等训练结束或取消训练",
+        "en": "The model \"{name}\" is used by a running training, wait for it to finish or cancel it",
+    },
+    "model.in_use_inference": {
+        "zh": "模型「{name}」正被运行中的自动标注使用，先等它结束",
+        "en": "The model \"{name}\" is used by a running auto-annotation, wait for it to finish",
     },
     "model.weight_unreadable": {
         "zh": "读不出这个权重的类别信息：{error}",

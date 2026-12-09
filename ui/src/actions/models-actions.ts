@@ -94,6 +94,15 @@ export const modelsActions = {
     getModelPreviewFailed: (modelID: string | number, error: any) => (
         createAction(ModelsActionTypes.GET_MODEL_PREVIEW_FAILED, { modelID, error })
     ),
+    deleteModel: (modelID: string | number) => (
+        createAction(ModelsActionTypes.DELETE_MODEL, { modelID })
+    ),
+    deleteModelSuccess: (modelID: string | number) => (
+        createAction(ModelsActionTypes.DELETE_MODEL_SUCCESS, { modelID })
+    ),
+    deleteModelFailed: (modelID: string | number, error: any) => (
+        createAction(ModelsActionTypes.DELETE_MODEL_FAILED, { modelID, error })
+    ),
 };
 
 export type ModelsActions = ActionUnion<typeof modelsActions>;
@@ -238,3 +247,22 @@ export const getModelPreviewAsync = (model: MLModel): ThunkAction => async (disp
         dispatch(modelsActions.getModelPreviewFailed(model.id, error));
     }
 };
+
+/**
+ * 删除模型（AIHUB 扩展，上游模型页没有删除入口）。
+ *
+ * 失败时把错误继续抛给调用方：删除菜单在 actions-menu 里，需要按后端的
+ * 403 / 409 文案弹不同的提示（系统模型不可删、被任务占用）。
+ */
+export function deleteModelAsync(model: MLModel): ThunkAction {
+    return async (dispatch): Promise<void> => {
+        dispatch(modelsActions.deleteModel(model.id));
+        try {
+            await core.lambda.delete(model);
+            dispatch(modelsActions.deleteModelSuccess(model.id));
+        } catch (error) {
+            dispatch(modelsActions.deleteModelFailed(model.id, error));
+            throw error;
+        }
+    };
+}

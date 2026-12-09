@@ -85,6 +85,20 @@ export default function (
                 modelRunnerTask: action.payload.taskInstance,
             };
         }
+        case ModelsActionTypes.DELETE_MODEL_SUCCESS: {
+            // 删除成功后本地摘掉卡片，不再整页重拉；totalCount 跟着 -1
+            const { modelID } = action.payload;
+            const keep = (model: MLModel): boolean => model.id !== modelID;
+            return {
+                ...state,
+                interactors: state.interactors.filter(keep),
+                detectors: state.detectors.filter(keep),
+                trackers: state.trackers.filter(keep),
+                reid: state.reid.filter(keep),
+                totalCount: Math.max(0, state.totalCount - 1),
+                selected: state.selected.filter((id: number) => id !== modelID),
+            };
+        }
         case ModelsActionTypes.CLOSE_RUN_MODEL_DIALOG: {
             return {
                 ...state,

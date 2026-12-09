@@ -84,6 +84,20 @@ class LambdaManager {
         return serverProxy.lambda.run(body);
     }
 
+    /**
+     * 删除模型（AIHUB 扩展）。上游 CVAT 没有这个入口，模型页的删除菜单是
+     * 本项目新增的；系统自带模型由后端 403 兜底，这里只做参数校验。
+     */
+    async delete(model: MLModel): Promise<void> {
+        if (!(model instanceof MLModel)) {
+            throw new ArgumentError(
+                `Argument model is expected to be an instance of MLModel class, but got ${typeof model}`,
+            );
+        }
+
+        await serverProxy.lambda.delete(model.id);
+    }
+
     async call(taskID, model, args): Promise<TrackerResults | InteractorResults | SerializedCollection> {
         if (!Number.isInteger(taskID) || taskID < 0) {
             throw new ArgumentError(`Argument taskID must be a positive integer. Got "${taskID}"`);

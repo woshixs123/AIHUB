@@ -6,10 +6,15 @@
 
 封面（cover）对齐 CVAT 的预览协议：模型页卡片调 `GET /models/{id}/preview`
 取图，没有封面时返回 204，前端退回空占位。
+
+系统自带模型的判定：`models.source == 'builtin'`。这个字段本来就在 CHECK 约束里
+（`ck_models_source`），且只有 `services/builtin_models.py` 会写它；导入 / 训练产物
+分别是 `import` / `training`。因此不新增布尔列（见 decisions.md 阶段 4）。
 """
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,7 +28,9 @@ from starlette.concurrency import run_in_threadpool
 from app.api.deps import CurrentUser, DbSession
 from app.core.config import settings
 from app.core.i18n import api_error, translate
-from app.models import Model, TrainingRun
+from app.models import Model, Request, TrainingRun
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/models", tags=["models"])
 
@@ -51,6 +58,15 @@ def _safe_stem(name: str) -> str:
     return cleaned or "model"
 
 
+def _is_system(model: Model) -> bool:
+    """系统自带模型（界面上的 AIHUB 卡片）：`source='builtin'`。
+
+    不用 `owner_id is None` 判断：那只是内置模型的**结果**，不是语义标记；
+    将来若允许「无属主的公共模型」，owner 判据会把它们一起保护起来。
+    """
+    return (model.source or "") == "builtin"
+
+
 def _model_json(model: Model) -> dict:
     return {
         "id": model.id,
@@ -59,6 +75,8 @@ def _model_json(model: Model) -> dict:
         "kind": getattr(model, "kind", None) or "detector",
         "version": model.version,
         "source": model.source,
+        # 前端据此隐藏「删除」入口（后端另有 403 兜底，双重保护）
+        "is_system": _is_system(model),
         "status": model.status,
         "labels": model.labels or [],
         "metrics": model.metrics or {},
@@ -110,12 +128,17 @@ async def _store_cover(model_id: int, cover: UploadFile) -> str:
     return name
 
 
-async def _get_model(db: DbSession, user: CurrentUser, model_ref: int | str) -> Model:
+async def _get_model(
+    db: DbSession, user: CurrentUser, model_ref: int | str, *, owner_check: bool = True
+) -> Model:
     """按主键或函数 id 取模型。
 
     前端 MLModel.id 是 `/api/lambda/functions` 下发的函数 id（形如
     `segment-anything-2-0-7`，末尾是主键），预览接口必须两种都认，否则
     卡片取封面会 422，永远显示占位。
+
+    ``owner_check=False`` 供删除接口使用：删除要区分「不存在（404）」与
+    「别人的模型（403）」，不能像读接口那样把越权伪装成 404（见阶段 4 测试）。
     """
     if isinstance(model_ref, str):
         from app.services.inference import parse_function_id
@@ -127,7 +150,9 @@ async def _get_model(db: DbSession, user: CurrentUser, model_ref: int | str) -> 
         raise api_error(status.HTTP_404_NOT_FOUND, "model.not_found")
 
     model = await db.get(Model, model_id)
-    if model is None or (user.role != "superuser" and model.owner_id not in (None, user.id)):
+    if model is None:
+        raise api_error(status.HTTP_404_NOT_FOUND, "model.not_found")
+    if owner_check and user.role != "superuser" and model.owner_id not in (None, user.id):
         raise api_error(status.HTTP_404_NOT_FOUND, "model.not_found")
     return model
 
@@ -253,49 +278,92 @@ async def model_preview(model_id: str, db: DbSession, user: CurrentUser) -> Resp
     )
 
 
-@router.put("/{model_id}/cover")
-async def set_model_cover(
-    model_id: str,
-    db: DbSession,
-    user: CurrentUser,
-    cover: Annotated[UploadFile, File()],
-) -> dict:
-    model = await _get_model(db, user, model_id)
-    model.cover = await _store_cover(model.id, cover)
-    await db.commit()
-    await db.refresh(model)
-    return _model_json(model)
-
-
-@router.delete("/{model_id}/cover", status_code=status.HTTP_204_NO_CONTENT)
-async def clear_model_cover(model_id: str, db: DbSession, user: CurrentUser) -> None:
-    model = await _get_model(db, user, model_id)
-    path = _cover_path(model.cover)
-    if path is not None:
-        path.unlink(missing_ok=True)
-    model.cover = ""
-    await db.commit()
-
-
 @router.delete("/{model_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_model(model_id: str, db: DbSession, user: CurrentUser) -> None:
-    model = await _get_model(db, user, model_id)
-    running = await db.scalar(
-        select(TrainingRun).where(
-            TrainingRun.status.in_(("queued", "running")),
-            TrainingRun.id == model.training_run_id,
-        )
-    )
-    if running is not None:
-        raise api_error(status.HTTP_400_BAD_REQUEST, "model.training_running")
+    """删除模型（仅属主或超管，系统自带模型不可删）。
+
+    三种拒绝场景，状态码按语义区分：
+
+    403 —— 系统自带模型（`source='builtin'`）；别人的模型
+    409 —— 正被运行中的训练 / 自动标注引用（删了会把任务弄坏，不是权限问题）
+
+    磁盘清理在数据库提交**之后**做，失败只记日志：宁可留下一个孤儿文件，
+    也不能因为 unlink 报错把已删的行回滚成「删了一半」。
+    """
+    model = await _get_model(db, user, model_id, owner_check=False)
+
+    if _is_system(model):
+        raise api_error(status.HTTP_403_FORBIDDEN, "model.system_undeletable")
+    if user.role != "superuser" and model.owner_id != user.id:
+        raise api_error(status.HTTP_403_FORBIDDEN, "model.not_owner")
+
+    in_use = await _model_in_use(db, model)
+    if in_use is not None:
+        raise api_error(status.HTTP_409_CONFLICT, f"model.in_use_{in_use}", name=model.name)
+
     weights = model.weights_ref
     cover = _cover_path(model.cover)
     await db.delete(model)
     await db.commit()
 
-    if cover is not None:
-        cover.unlink(missing_ok=True)
+    # 先放掉常驻引擎（SAM 在 Windows 上会占着权重文件句柄，不释放就删不掉）
     if weights:
-        from app.services import sam
+        try:
+            from app.services import sam
 
-        sam.forget(weights)  # 顺手把常驻的 SAM 引擎和显存放掉
+            sam.forget(weights)
+        except Exception:  # noqa: BLE001 释放失败不影响删除结果
+            logger.warning("删除模型 %s 时释放 SAM 引擎失败", model.id, exc_info=True)
+        try:
+            Path(weights).unlink(missing_ok=True)
+        except OSError:
+            logger.warning("删除模型 %s 的权重文件失败：%s", model.id, weights, exc_info=True)
+    if cover is not None:
+        try:
+            cover.unlink(missing_ok=True)
+        except OSError:
+            logger.warning("删除模型 %s 的封面文件失败：%s", model.id, cover, exc_info=True)
+
+
+async def _model_in_use(db: DbSession, model: Model) -> str | None:
+    """模型是否正被运行中的任务引用；返回 ``"training"`` / ``"inference"`` / None。
+
+    三种引用关系，都对应本项目真实存在的数据：
+
+    1. 模型是某次训练的产物，训练还排着/跑着 —— ``models.training_run_id``
+    2. 有训练把它的权重当预训练起点 —— ``training_runs.base_model``（可能是
+       绝对路径，也可能只是文件名，两种都认）
+    3. 有自动标注请求正在用它 —— ``requests.output_path`` 存的就是函数 id
+       （见 ``services/inference.py`` 创建 Request 处）
+    """
+    active = ("queued", "running")
+
+    if model.training_run_id is not None:
+        running_product = await db.scalar(
+            select(TrainingRun.id).where(
+                TrainingRun.status.in_(active), TrainingRun.id == model.training_run_id
+            )
+        )
+        if running_product is not None:
+            return "training"
+
+    weights = (model.weights_ref or "").strip()
+    if weights:
+        name = Path(weights).name
+        for run in await db.scalars(select(TrainingRun).where(TrainingRun.status.in_(active))):
+            base = (run.base_model or "").strip()
+            if base and (base == weights or Path(base).name == name):
+                return "training"
+
+    from app.services.inference import function_id
+
+    # requests 表的状态枚举与 training_runs 不同（见 ck_requests_status）：排队是 queued、
+    # 执行中是 started。这里不能复用上面的 active。
+    running_inference = await db.scalar(
+        select(Request.id).where(
+            Request.action == "autoannotate",
+            Request.status.in_(("queued", "started")),
+            Request.output_path == function_id(model),
+        )
+    )
+    return "inference" if running_inference is not None else None

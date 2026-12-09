@@ -106,6 +106,9 @@ def model_to_function(model: Model) -> dict:
         "startswith_box": False,
         "startswith_box_optional": is_interactor,
         "provider": "AIHUB",
+        # 系统自带模型（source='builtin'）：模型页据此隐藏「删除」入口。
+        # 与 /api/models 的 _model_json 同源判定，避免两处口径不一致。
+        "is_system": (model.source or "") == "builtin",
         # CVAT 的内置模型 owner 就是 null（`models-page` 只在第三方模型上显示
         # “Created by … / Added …”）。这里不虚构一个 system 账号，否则弹窗里会
         # 出现 “Created by system / Added 1 天前”，与官方卡片不一致。

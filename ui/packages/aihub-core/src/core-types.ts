@@ -52,6 +52,8 @@ export interface SerializedModel {
     min_neg_points?: number;
     startswith_box?: boolean;
     startswith_box_optional?: boolean;
+    // AIHUB 扩展：是否系统自带模型（后端 source='builtin'），模型页据此隐藏「删除」入口
+    is_system?: boolean;
     created_date?: string;
     updated_date?: string;
 }

@@ -272,6 +272,10 @@ function build(): CVATCore {
                 const result = await PluginRegistry.apiWrapper(cvat.lambda.cancel, requestID);
                 return result;
             },
+            async delete(model) {
+                const result = await PluginRegistry.apiWrapper(cvat.lambda.delete, model);
+                return result;
+            },
             async listen(requestID, onChange) {
                 const result = await PluginRegistry.apiWrapper(cvat.lambda.listen, requestID, onChange);
                 return result;

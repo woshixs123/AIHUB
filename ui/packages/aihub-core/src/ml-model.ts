@@ -91,8 +91,14 @@ export default class MLModel {
         return false;
     }
 
+    public get isSystem(): boolean {
+        // AIHUB 扩展：后端 source='builtin' 的模型（内置 SAM2）带 is_system=true。
+        // provider 在 CVAT 里是 cvat 表示官方托管卡片，这里同样视为系统模型。
+        return this.serialized?.is_system === true || this.provider === ModelProviders.CVAT;
+    }
+
     public get isDeletable(): boolean {
-        return this.provider !== ModelProviders.CVAT;
+        return !this.isSystem;
     }
 
     public get createdDate(): string | undefined {

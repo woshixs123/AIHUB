@@ -63,6 +63,7 @@ export default interface CVATCore {
         run: typeof lambdaManager.run;
         call: typeof lambdaManager.call;
         cancel: typeof lambdaManager.cancel;
+        delete: typeof lambdaManager.delete;
         listen: typeof lambdaManager.listen;
         requests: typeof lambdaManager.requests;
     };

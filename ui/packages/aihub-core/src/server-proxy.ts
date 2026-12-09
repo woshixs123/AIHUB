@@ -1922,6 +1922,22 @@ async function cancelLambdaRequest(requestId) {
     }
 }
 
+/**
+ * 删除模型（AIHUB 扩展；上游 CVAT 的模型页没有删除入口）。
+ *
+ * `modelId` 既可以是 `/api/models` 的主键，也可以是 `/api/lambda/functions`
+ * 下发的函数 id（末尾带主键），后端两种都认 —— 见 models_api._get_model。
+ */
+async function deleteModel(modelId: string | number): Promise<void> {
+    const { backendAPI } = config;
+
+    try {
+        await Axios.delete(`${backendAPI}/models/${modelId}`);
+    } catch (errorData) {
+        throw generateError(errorData);
+    }
+}
+
 async function installedApps() {
     const { backendAPI } = config;
     try {
@@ -2594,6 +2610,7 @@ export default Object.freeze({
         run: runLambdaRequest,
         call: callLambdaFunction,
         cancel: cancelLambdaRequest,
+        delete: deleteModel,
     }),
 
     issues: Object.freeze({
