@@ -97,6 +97,11 @@ class Settings(BaseSettings):
     # 是否允许自助注册。关闭后 /api/auth/register 返回 403，前端登录页也不再
     # 显示「注册账号」入口（cvat-ui 按 OpenAPI schema 里有没有该路由来判断）。
     allow_registration: bool = True
+    # 登录下发的 aihub_token cookie 是否带 Secure。
+    # 内网多为 http 直接访问（IP:8080），带 Secure 浏览器会拒收 cookie，
+    # 所以默认 False；将来前置 https 再置 AIHUB_COOKIE_SECURE=true。
+    # 下发（set_cookie）与清除（delete_cookie）必须读同一个值，否则两边属性不一致。
+    cookie_secure: bool = False
 
     @field_validator(
         "data_root",

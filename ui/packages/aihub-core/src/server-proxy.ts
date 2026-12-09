@@ -500,7 +500,24 @@ async function login(credential: string, password: string): Promise<void> {
 }
 
 async function logout(): Promise<void> {
-    removeToken();
+    // 上游 CVAT 的 logout 会 POST /auth/logout 销毁 Django session；本项目是 JWT，
+    // 除了删 localStorage 里的 token，还必须让后端把登录时下发的 httpOnly cookie
+    // 清掉 —— 否则后端 deps._extract_token 仍能从 cookie 认出用户，
+    // 表现为"登出后刷新又回到首页"（详情见 auth.py::logout 的注释）。
+    try {
+        await Axios.post(`${config.backendAPI}/auth/logout`);
+    } catch (errorData) {
+        const status = (errorData as any)?.response?.status;
+        // 401/404 视为成功：本来就没登录 / 老版本后端没有该端点。
+        // 其它错误（网络断开、5xx）也不阻断本地登出：cookie 清不掉是服务端的事，
+        // 本地 token 必须删，否则用户会卡在"看着已登录、实际所有请求都 401"的状态。
+        if (status !== 401 && status !== 404) {
+            // eslint-disable-next-line no-console
+            console.warn('Logout request failed, clearing the local token anyway:', errorData);
+        }
+    } finally {
+        removeToken();
+    }
 }
 
 async function changePassword(oldPassword: string, newPassword1: string, newPassword2: string): Promise<void> {

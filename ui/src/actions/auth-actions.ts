@@ -153,7 +153,14 @@ export const logoutAsync = (): ThunkAction => async (dispatch) => {
     dispatch(authActions.logout());
 
     try {
+        // 先清本地的组织上下文。这一步只是改内存配置，理论上不会抛，
+        // 但一旦抛了就会跳过下面的 logout（用户点了退出却还登录着），所以单独兜住。
         await cvat.organizations.deactivate();
+    } catch {
+        // 忽略：登出流程不允许被前置清理步骤打断
+    }
+
+    try {
         await cvat.server.logout();
         dispatch(authActions.logoutSuccess());
     } catch (error) {

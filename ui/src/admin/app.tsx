@@ -68,7 +68,14 @@ export default function AdminApp() {
             setOverview(data);
             setDenied(false);
         } catch (err) {
-            if (err instanceof AdminApiError && (err.status === 403 || err.status === 401)) {
+            if (err instanceof AdminApiError && err.status === 401) {
+                // 未登录 / 会话已失效 → 去登录页，登录后回到 /admin。
+                // 必须和 403 分开：把 401 也当"非超管"会把用户误导成权限问题
+                // （修好登出后，登出再进 /admin 就是这条路径）。
+                window.location.replace('/auth/login?next=/admin');
+                return;
+            }
+            if (err instanceof AdminApiError && err.status === 403) {
                 setDenied(true);
             } else {
                 setError((err as Error).message);

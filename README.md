@@ -458,7 +458,7 @@ SHARE_ROOT=\\192.168.1.10\datasets      # 或 /mnt/nas/datasets
 
 | 模块 | 端点 | 说明 |
 |---|---|---|
-| auth | `POST /auth/register` `POST /auth/login` `GET /auth/me` | 注册/登录（JWT）/当前用户 |
+| auth | `POST /auth/register` `POST /auth/login` `POST /auth/logout` `GET /auth/me` | 注册/登录（JWT）/登出（清 `aihub_token` cookie）/当前用户 |
 | users | `GET /users` `PATCH /users/{id}` | 管理员：用户列表 / 改角色 / 启停 / 重置口令 |
 | projects | `GET/POST /projects` `GET/PATCH/DELETE /projects/{id}` | 项目 CRUD |
 | tasks | `GET/POST /tasks` `GET/PATCH/DELETE /tasks/{id}` | 任务 CRUD |
@@ -534,5 +534,6 @@ CVAT 里这两件事是分开的，本项目照搬：
 | 组织 / 邀请 / 分析 | 按设计不做（单租户），相关入口已从 header 移除 |
 | 管理后台 P1/P2 | 存储用量面板、请求 TTL 可视化、训练预设编辑、用户自助改密、登录失败锁定、Access Token / Webhook 管理 |
 | 自动化测试 | 尚无自动化测试用例，只有 `server/scripts/smoke_test.py` 冒烟脚本 |
+| 登出立即失效（JWT 撤销） | 登出只清**浏览器侧**的两样东西：`aihub_token` cookie 与 `localStorage` 里的 token。JWT 是无状态的，**已经签发出去（或被复制走）的 token 在 `jwt_expires_minutes`（默认 7 天）内仍然可用**。要做到"服务端立即失效"得给用户加 `token_version`／黑名单并在每次鉴权时比对，内网部署暂不做该取舍 |
 | 部署镜像 | `docker-compose.yml` 三个服务：`db`（官方 postgres）、`server`（仓库根 `Dockerfile.server`，带健康检查）、`ui`（仓库根 `Dockerfile.ui`，node 构建 → 内置 nginx）；两者构建上下文都是仓库根。原生 Windows 走 `deploy/nginx` + `scripts/nginx-windows.ps1`（`NGINX_HOME` 指定目录） |
 | chunk 预取 | 翻页按 chunk 现拉 zip，未做预取或前端缓存 |

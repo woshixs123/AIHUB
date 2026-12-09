@@ -2,6 +2,7 @@
 
 与 CVAT 的对应关系（``cvat/apps/iam/urls.py``）：
     login            → LoginViewEx（dj-rest-auth）
+    logout           → LogoutView（dj-rest-auth 删 session；本项目改成清 cookie）
     register         → RegisterViewEx（受 IAM_TYPE / ACCOUNT_EMAIL_VERIFICATION 影响）
     password/change  → PasswordChangeView（dj-rest-auth，序列化器 PasswordChangeSerializerEx）
     password/reset   → PasswordResetView（同上，PasswordResetSerializerEx）
@@ -60,6 +61,22 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 EMAIL_TOKEN_MINUTES = 60 * 24
 
 
+def _cookie_attrs() -> dict:
+    """登录下发与登出清除**共用**的 cookie 属性。
+
+    为什么必须共用：浏览器按 (name, domain, path) 匹配旧 cookie，属性对不上时
+    ``delete_cookie`` 会静默失败，表现就是"点了退出、刷新一下又是登录态"。
+    ``secure`` 跟着 ``settings.cookie_secure`` 走，不在两处各写死一次 ——
+    内网 http 部署必须为 False，上了 https 由环境变量打开。
+    """
+    return {
+        "path": "/",
+        "httponly": True,
+        "samesite": "lax",
+        "secure": settings.cookie_secure,
+    }
+
+
 def _issue_token(response: Response, user: User) -> Token:
     """签发 JWT：body 里给前端 axios 用，同时写 cookie 供原生下载使用。"""
     token = create_access_token(user.id, user.role)
@@ -67,9 +84,7 @@ def _issue_token(response: Response, user: User) -> Token:
         COOKIE_NAME,
         token,
         max_age=settings.jwt_expires_minutes * 60,
-        httponly=True,
-        samesite="lax",
-        path="/",
+        **_cookie_attrs(),
     )
     return Token(access_token=token)
 
@@ -242,6 +257,29 @@ async def login(
             "auth.email_unverified",
         )
     return _issue_token(response, user)
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(response: Response) -> Response:
+    """登出：清除登录时下发的 ``aihub_token`` cookie。
+
+    与上游的关系：CVAT 走 dj-rest-auth 的 ``/auth/logout``（删 session）。
+    本项目是 JWT，服务端没有会话可销毁，能清的就是那枚 cookie；body 里的 Bearer
+    token 由前端自己从 localStorage 删除（``server-proxy.logout``）。
+
+    **幂等**：未登录、根本没带 cookie、token 已过期，统统返回 204。
+    前端把 204 当作"登出成功"的信号；这里回 401 会让登出流程卡在中间状态
+    （token 过期时恰恰是最常见的登出场景）。
+
+    不校验 Authorization：即使 Bearer 已失效也要能清 cookie。
+
+    已知限制：JWT 本身不可撤销，登出只是让**浏览器**忘掉它；已经泄露/备份出去的
+    token 在 ``jwt_expires_minutes``（默认 7 天）到期前仍然可用。内网部署接受该取舍，
+    见 README「尚未实现」表里「登出立即失效（JWT 撤销）」一行。
+    """
+    response.delete_cookie(COOKIE_NAME, **_cookie_attrs())
+    response.status_code = status.HTTP_204_NO_CONTENT
+    return response
 
 
 @router.post("/password/change")
