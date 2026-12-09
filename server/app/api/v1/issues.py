@@ -6,6 +6,11 @@
 CVAT 的实现（cvat/apps/engine/views.py: IssueViewSet / CommentViewSet）：
   - 列表用 `job_id` / `task_id` / `frame_id` / `resolved` 过滤，默认按 `-id` 排序
   - 创建时 `owner` 取当前用户；`position` 是画布上的多边形（帧坐标）
+  - 评论只有 create / list：上游 UI（issue-dialog.tsx / issues-list.tsx）没有
+    「编辑 / 删除某条回复」的入口，`cvat-core` 的 Comment 类也没有 save/delete
+    （只有 message setter）。因此 PATCH / DELETE `/comments/{id}` 以及
+    `GET /issues/{id}/comments`（与 `/comments?issue_id=` 重复）都已删除，
+    详见 decisions.md 阶段 6。
   - 只有 PATCH（partial）没有 PUT
 
 本模块按同一份契约实现 CRUD，权限沿用 access.py 的作业可见性判定。
@@ -222,21 +227,6 @@ async def delete_issue(issue_id: int, db: DbSession, user: CurrentUser) -> None:
 # ---------------------------------------------------------------------------
 
 
-@router.get("/issues/{issue_id}/comments")
-async def list_issue_comments(issue_id: int, db: DbSession, user: CurrentUser) -> dict[str, Any]:
-    """兼容入口：等价 `/comments?issue_id=`（CVAT 用它做嵌套读取）。"""
-    issue = await db.get(Issue, issue_id)
-    if issue is None:
-        raise api_error(status.HTTP_404_NOT_FOUND, "issue.not_found")
-    await require_job(await db.get(Job, issue.job_id), user, db)
-
-    rows = list(await db.scalars(
-        select(Comment).where(Comment.issue_id == issue_id).order_by(Comment.id)
-    ))
-    owners = await _owners(db, {r.owner_id for r in rows if r.owner_id})
-    return _page([_comment_json(r, owners.get(r.owner_id)) for r in rows])
-
-
 @router.get("/comments")
 async def list_comments(
     db: DbSession,
@@ -290,34 +280,3 @@ async def create_comment(payload: dict, db: DbSession, user: CurrentUser) -> dic
     await db.commit()
     await db.refresh(comment)
     return _comment_json(comment, user)
-
-
-@router.patch("/comments/{comment_id}")
-async def update_comment(
-    comment_id: int, payload: dict, db: DbSession, user: CurrentUser
-) -> dict[str, Any]:
-    comment = await db.get(Comment, comment_id)
-    if comment is None:
-        raise api_error(status.HTTP_404_NOT_FOUND, "comment.not_found")
-    issue = await db.get(Issue, comment.issue_id)
-    if issue is not None:
-        await require_job(await db.get(Job, issue.job_id), user, db)
-
-    if "message" in payload:
-        comment.message = str(payload["message"])
-    await db.commit()
-    await db.refresh(comment)
-    owner = await db.get(User, comment.owner_id) if comment.owner_id else None
-    return _comment_json(comment, owner)
-
-
-@router.delete("/comments/{comment_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_comment(comment_id: int, db: DbSession, user: CurrentUser) -> None:
-    comment = await db.get(Comment, comment_id)
-    if comment is None:
-        raise api_error(status.HTTP_404_NOT_FOUND, "comment.not_found")
-    issue = await db.get(Issue, comment.issue_id)
-    if issue is not None:
-        await require_job(await db.get(Job, issue.job_id), user, db)
-    await db.delete(comment)
-    await db.commit()

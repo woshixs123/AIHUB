@@ -466,7 +466,7 @@ SHARE_ROOT=\\192.168.1.10\datasets      # 或 /mnt/nas/datasets
 | labels | `GET/POST /labels` `DELETE /labels/{id}` | 标签树 + 属性 |
 | annotations | `GET/PUT /jobs/{id}/annotations` `PATCH /jobs/{id}/annotations?action=create\|update\|delete` | 标注快照读写 + 增量提交（写入前对作业行加 `FOR UPDATE`，与 CVAT 的 `select_for_update()` 等同） |
 | issues | `GET/POST /issues` `PATCH/DELETE /issues/{id}` `GET /issues/{id}/comments` | 标注问题单（帧上的多边形 + resolved） |
-| comments | `GET/POST /comments` `PATCH/DELETE /comments/{id}` | 问题单评论，支持 `job_id` / `issue_id` 过滤 |
+| comments | `GET/POST /comments` | 问题单评论（只增不改不删，对齐上游 UI 无编辑/删除入口），支持 `job_id` / `issue_id` 过滤 |
 | server(契约) | `GET /server/health/` `/server/about` `/server/annotation/formats` `/server/plugins` `/server/share` `/schema/` | 前端启动链路 + 能力探测；`/server/share` 列共享目录（见上节） |
 | 兼容桩 | `GET /user-agreements` `/organizations` `/invitations` `/consensus/merges` `/lambda/requests` `/validation_layout` `/events` `/auth/access_tokens` | 按 CVAT 契约返回空结果（AIHUB 不做多租户 / 质量校验 / 分析 / Webhook） |
 | datasets | `POST /{tasks|projects|jobs}/{id}/dataset/export` `POST /projects/{id}/dataset` `POST /{tasks|jobs}/{id}/annotations` | YOLO 1.1 数据集导出 / 导入 / 标注覆盖导入 |

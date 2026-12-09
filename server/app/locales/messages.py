@@ -179,10 +179,6 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "缺少 issue",
         "en": "An issue is required",
     },
-    "comment.not_found": {
-        "zh": "评论不存在",
-        "en": "Comment not found",
-    },
     # ---------------------------------------------------------------- 标注指南
     # 上游 cvat/apps/engine/serializers.py::AnnotationGuideWriteSerializer 的校验文案
     "guide.not_found": {
