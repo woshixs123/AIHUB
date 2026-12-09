@@ -13,14 +13,19 @@ UserAttributeSimilarity 与 CommonPassword 需要词表/相似度算法，留到
 
 from __future__ import annotations
 
+from app.core.i18n import LocalizedError
+
 MAX_LENGTH = 128
 
 
 def validate_password(password: str, min_length: int) -> None:
-    """不符合规则时抛 ValueError（调用方转 400）。"""
+    """不符合规则时抛 LocalizedError（调用方转 400）。
+
+    改造前抛 ValueError；现在统一成业务异常，接口层用 api_error_from 按请求语言翻译。
+    """
     if len(password) < min_length:
-        raise ValueError(f"密码至少 {min_length} 位")
+        raise LocalizedError("password.too_short", min_length=min_length)
     if len(password) > MAX_LENGTH:
-        raise ValueError(f"密码不能超过 {MAX_LENGTH} 位")
+        raise LocalizedError("password.too_long", max_length=MAX_LENGTH)
     if password.isdigit():
-        raise ValueError("密码不能全是数字")
+        raise LocalizedError("password.all_digits")

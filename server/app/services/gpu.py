@@ -13,18 +13,11 @@ TrainingError），接口层再统一转 400，用户能看到明确原因。
 
 from __future__ import annotations
 
+from app.core.i18n import LocalizedError
 
-class GpuUnavailable(RuntimeError):
+
+class GpuUnavailable(LocalizedError):
     """拿不到 CUDA 设备。调用方负责转成自己的业务异常类型。"""
-
-
-# 报错正文：给出可执行的排查顺序，避免只回一句 "cuda not available"。
-_HINT = (
-    "本平台只支持 GPU 推理与训练，没有 CPU 兜底。"
-    "排查顺序：1) nvidia-smi 能否看到显卡；"
-    "2) torch 是否 CUDA 版（uv sync --extra train；PyPI 的 Windows torch 是 +cpu）；"
-    "3) 驱动版本是否支持当前 CUDA 轮子。"
-)
 
 
 def require_cuda() -> str:
@@ -32,12 +25,10 @@ def require_cuda() -> str:
     try:
         import torch
     except ImportError as exc:  # 没装训练依赖
-        raise GpuUnavailable(
-            f"没装 torch（{exc}）。先执行 uv sync --extra train。"
-        ) from exc
+        raise GpuUnavailable("gpu.torch_missing", error=exc) from exc
 
     if not torch.cuda.is_available():
-        raise GpuUnavailable(_HINT)
+        raise GpuUnavailable("gpu.cuda_unavailable")
     return "cuda:0"
 
 

@@ -23,12 +23,13 @@ from __future__ import annotations
 import hashlib
 import logging
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, Request, Response, status
 from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import select
 
 from app.api.deps import COOKIE_NAME, CurrentUser, DbSession
 from app.core.config import settings
+from app.core.i18n import LocalizedError, api_error, api_error_from, translate
 from app.core.password import validate_password
 from app.core.security import (
     create_access_token,
@@ -170,19 +171,19 @@ async def register(
 ) -> Token:
     cfg = await system_settings.load(db)
     if not cfg["allow_registration"]:
-        raise HTTPException(
+        raise api_error(
             status.HTTP_403_FORBIDDEN,
-            "管理员已关闭自助注册，请联系管理员开通账号",
+            "auth.registration_disabled",
         )
 
     try:
         validate_password(payload.password, cfg["password_min_length"])
-    except ValueError as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except (ValueError, LocalizedError) as exc:
+        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
 
     exists = await db.scalar(select(User).where(User.username == payload.username))
     if exists is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "用户名已存在")
+        raise api_error(status.HTTP_409_CONFLICT, "auth.username_taken")
 
     verification = cfg["email_verification"]
     user = User(
@@ -219,9 +220,9 @@ async def login(
 ) -> Token:
     user = await db.scalar(select(User).where(User.username == payload.username))
     if user is None or not verify_password(payload.password, user.password_hash):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "用户名或密码错误")
+        raise api_error(status.HTTP_401_UNAUTHORIZED, "auth.bad_credentials")
     if not user.is_active:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "账号已禁用")
+        raise api_error(status.HTTP_403_FORBIDDEN, "auth.account_disabled")
 
     cfg = await system_settings.load(db)
     if cfg["email_verification"] == "mandatory" and not user.is_email_verified:
@@ -236,9 +237,9 @@ async def login(
             )
         except (mailer.MailNotConfigured, mailer.MailSendError) as exc:
             logger.warning("未验证账号登录时补发验证邮件失败：%s", exc)
-        raise HTTPException(
+        raise api_error(
             status.HTTP_400_BAD_REQUEST,
-            "Unverified email（邮箱尚未验证，已重新发送验证邮件，请查收）",
+            "auth.email_unverified",
         )
     return _issue_token(response, user)
 
@@ -261,23 +262,23 @@ async def change_password(
     """
     if not verify_password(payload.old_password, user.password_hash):
         # PasswordChangeSerializer.validate_old_password
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, "当前密码不正确，请重新输入"
+        raise api_error(
+            status.HTTP_400_BAD_REQUEST, "auth.current_password_incorrect"
         )
 
     if payload.new_password1 != payload.new_password2:
         # PasswordChangeSerializer.validate
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "两次输入的新密码不一致")
+        raise api_error(status.HTTP_400_BAD_REQUEST, "auth.password_mismatch")
 
     cfg = await system_settings.load(db)
     try:
         validate_password(payload.new_password1, cfg["password_min_length"])
-    except ValueError as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except (ValueError, LocalizedError) as exc:
+        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
 
     user.password_hash = hash_password(payload.new_password1)
     await db.commit()
-    return {"detail": "新密码已保存"}
+    return {"detail": translate("auth.password_saved")}
 
 
 @router.post("/password/reset")
@@ -307,7 +308,7 @@ async def request_password_reset(
                 expire_hours=PASSWORD_RESET_MINUTES // 60,
             )
         except mailer.MailNotConfigured as exc:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+            raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
         except mailer.MailSendError as exc:
             logger.warning("密码重置邮件发送失败（%s）：%s", user.email, exc)
     return {"detail": "Password reset e-mail has been sent."}
@@ -331,40 +332,40 @@ async def confirm_password_reset(
     try:
         claims = decode_token(payload.token)
         if claims.get("scope") != "password_reset":
-            raise ValueError("令牌用途不匹配")
+            raise ValueError("unexpected token scope")
         user_id = int(claims["sub"])
         fingerprint = str(claims.get("pfp") or "")
     except Exception:  # noqa: BLE001 过期 / 篡改 / 用途不符一律按无效链接处理
         return JSONResponse(
-            {"token": ["链接无效或已过期，请重新申请"]},
+            {"token": [translate("auth.reset_link_invalid")]},
             status_code=status.HTTP_400_BAD_REQUEST,
         )
 
     user = await db.get(User, user_id)
     if user is None or not user.is_active or str(user.id) != str(payload.uid):
         return JSONResponse(
-            {"uid": ["链接无效或已过期，请重新申请"]},
+            {"uid": [translate("auth.reset_link_invalid")]},
             status_code=status.HTTP_400_BAD_REQUEST,
         )
     if fingerprint != _password_fingerprint(user):
         # 密码已经被改过（或用过这条链接），上游的 token 在这种情况下同样失效
         return JSONResponse(
-            {"token": ["链接已失效，请重新申请"]},
+            {"token": [translate("auth.reset_link_used")]},
             status_code=status.HTTP_400_BAD_REQUEST,
         )
 
     if payload.new_password1 != payload.new_password2:
         return JSONResponse(
-            {"new_password2": ["两次输入的新密码不一致"]},
+            {"new_password2": [translate("auth.password_mismatch")]},
             status_code=status.HTTP_400_BAD_REQUEST,
         )
 
     cfg = await system_settings.load(db)
     try:
         validate_password(payload.new_password1, cfg["password_min_length"])
-    except ValueError as exc:
+    except (ValueError, LocalizedError) as exc:
         return JSONResponse(
-            {"new_password1": [str(exc)]},
+            {"new_password1": [translate(exc.key, **exc.params) if isinstance(exc, LocalizedError) else str(exc)]},
             status_code=status.HTTP_400_BAD_REQUEST,
         )
 
@@ -414,18 +415,18 @@ async def resend_verification(
     """
     user = await db.scalar(select(User).where(User.username == payload.username))
     if user is None or not verify_password(payload.password, user.password_hash):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "用户名或密码错误")
+        raise api_error(status.HTTP_401_UNAUTHORIZED, "auth.bad_credentials")
     if user.is_email_verified:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "邮箱已经验证过了")
+        raise api_error(status.HTTP_400_BAD_REQUEST, "auth.email_already_verified")
     if not user.email:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "该账号没有填写邮箱，请联系管理员")
+        raise api_error(status.HTTP_400_BAD_REQUEST, "auth.email_missing")
 
     try:
         await mailer.send_verification(
             db, user.email, user.username, _verification_link(request, user)
         )
     except mailer.MailNotConfigured as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
     except mailer.MailSendError as exc:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"发信失败：{exc}") from exc
-    return {"detail": f"验证邮件已重新发送到 {user.email}"}
+        raise api_error(status.HTTP_502_BAD_GATEWAY, "auth.mail_failed", error=exc) from exc
+    return {"detail": translate("auth.verification_resent", email=user.email)}

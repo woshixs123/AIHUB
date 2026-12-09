@@ -18,11 +18,12 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, Request, status
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from app.api.deps import CurrentUser, DbSession
 from app.core.config import settings
+from app.core.i18n import api_error, api_error_from, translate
 from app.models import Dataset, Job
 from app.models import Request as LongTask
 from app.services import yolo
@@ -39,9 +40,10 @@ def _check_format(fmt: str | None) -> None:
         return
     if fmt.strip().lower().startswith("yolo"):
         return
-    raise HTTPException(
+    raise api_error(
         status.HTTP_400_BAD_REQUEST,
-        f"AIHUB 仅支持 YOLO 格式，收到: {fmt}",
+        "dataset.format_unsupported",
+        format=fmt,
     )
 
 
@@ -106,7 +108,7 @@ async def _export(
     except yolo.DatasetError as exc:
         _failed_request(db, user, source_type, source_id, str(exc), started)
         await db.commit()
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
 
     now = datetime.now(UTC)
     dataset = Dataset(
@@ -117,7 +119,11 @@ async def _export(
         classes=result.classes,
         image_count=result.image_count,
         status="finished",
-        message=f"{result.image_count} 帧 / {result.shape_count} 框",
+        message=translate(
+            "dataset.preview_frames",
+            frames=result.image_count,
+            shapes=result.shape_count,
+        ),
         split=result.split,
     )
     db.add(dataset)
@@ -131,8 +137,16 @@ async def _export(
         status="finished",
         progress=1,
         message=(
-            f"已导出 {result.image_count} 帧、{result.shape_count} 个框"
-            + (f"，跳过 {result.skipped_shapes} 个不支持的对象" if result.skipped_shapes else "")
+            translate(
+                "dataset.exported",
+                frames=result.image_count,
+                shapes=result.shape_count,
+            )
+            + (
+                translate("dataset.exported_skipped", count=result.skipped_shapes)
+                if result.skipped_shapes
+                else ""
+            )
         ),
         output_path=str(result.zip_path),
         started_at=started,
@@ -225,7 +239,7 @@ async def _import_annotations(
     filename = request.query_params.get("filename") or "annotations.zip"
     tmp_zip = _tmp_zip(user, f"annot_{task.id}_{job_id or 0}")
     data, filename, should_import = await _receive_zip(
-        request, tmp_zip, filename, "没有收到标注文件，请重新上传"
+        request, tmp_zip, filename, "dataset.no_annotation_upload"
     )
     if not should_import:
         return {"status": "ok"}
@@ -239,7 +253,7 @@ async def _import_annotations(
         tmp_zip.unlink(missing_ok=True)
         _failed_request(db, user, "task", task.id, str(exc), started)
         await db.commit()
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
 
     now = datetime.now(UTC)
     rq = LongTask(
@@ -251,8 +265,16 @@ async def _import_annotations(
         status="finished",
         progress=1,
         message=(
-            f"已导入 {result.shapes} 个框，覆盖 {result.matched_frames} 帧"
-            + (f"，{result.unmatched_files} 个文件未匹配" if result.unmatched_files else "")
+            translate(
+                "dataset.imported_annotations",
+                shapes=result.shapes,
+                frames=result.matched_frames,
+            )
+            + (
+                translate("dataset.imported_unmatched", count=result.unmatched_files)
+                if result.unmatched_files
+                else ""
+            )
         ),
         started_at=started,
         ended_at=now,
@@ -279,7 +301,7 @@ async def _receive_zip(
     request: Request,
     tmp_zip: Path,
     default_name: str,
-    missing_message: str,
+    missing_key: str,
 ) -> tuple[bytes, str, bool]:
     """按 CVAT 三段式收下压缩包，返回 (字节, 文件名, 是否需要解析)。
 
@@ -303,7 +325,7 @@ async def _receive_zip(
 
     if is_finish and not is_start:
         if not tmp_zip.exists():
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, missing_message)
+            raise api_error(status.HTTP_400_BAD_REQUEST, missing_key)
         data = tmp_zip.read_bytes()
         tmp_zip.unlink(missing_ok=True)
         return data, filename, True
@@ -313,7 +335,7 @@ async def _receive_zip(
         value for _, value in form.multi_items() if isinstance(value, StarletteUploadFile)
     ]
     if not files:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "请求里没有文件")
+        raise api_error(status.HTTP_400_BAD_REQUEST, "dataset.no_file")
     upload = files[0]
     data = await upload.read()
     filename = request.query_params.get("filename") or upload.filename or default_name
@@ -340,7 +362,7 @@ async def import_project_dataset(
 
     tmp_zip = _tmp_zip(user, f"project{project_id}")
     data, filename, should_import = await _receive_zip(
-        request, tmp_zip, "dataset.zip", "没有收到数据集文件，请重新上传"
+        request, tmp_zip, "dataset.zip", "dataset.no_file_upload"
     )
     if not should_import:
         return {"status": "ok"}
@@ -358,7 +380,7 @@ async def import_project_dataset(
         tmp_zip.unlink(missing_ok=True)
         _failed_request(db, user, "project", project_id, str(exc), started)
         await db.commit()
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
 
     now = datetime.now(UTC)
     rq = LongTask(
@@ -369,8 +391,11 @@ async def import_project_dataset(
         subresource="dataset",
         status="finished",
         progress=1,
-        message=(
-            f"已导入 {result.size} 帧、{result.shapes} 个框，共 {len(result.labels)} 个类别"
+        message=translate(
+            "dataset.imported_dataset",
+            frames=result.size,
+            shapes=result.shapes,
+            labels=len(result.labels),
         ),
         started_at=started,
         ended_at=now,

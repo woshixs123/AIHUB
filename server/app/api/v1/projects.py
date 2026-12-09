@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
+from app.core.i18n import api_error
 from app.models import Project, Task
 from app.schemas.common import Page
 from app.schemas.engine import ProjectCreate, ProjectOut, ProjectUpdate
@@ -84,9 +85,9 @@ async def _get_visible_project(project_id: int, db: DbSession, user: CurrentUser
         .where(Project.id == project_id)
     )
     if project is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "项目不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "project.not_found")
     if user.role != "superuser" and user.id not in (project.owner_id, project.assignee_id):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "项目不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "project.not_found")
     return project
 
 
@@ -112,6 +113,6 @@ async def update_project(
 async def delete_project(project_id: int, db: DbSession, user: CurrentUser) -> None:
     project = await _get_visible_project(project_id, db, user)
     if user.role != "superuser" and project.owner_id != user.id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "仅创建人或管理员可删除")
+        raise api_error(status.HTTP_403_FORBIDDEN, "common.delete_owner_only")
     await db.delete(project)
     await db.commit()

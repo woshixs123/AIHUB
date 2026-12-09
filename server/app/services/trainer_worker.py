@@ -20,6 +20,15 @@ import traceback
 from datetime import UTC, datetime
 from pathlib import Path
 
+from app.core.i18n import translate
+
+# 训练子进程没有请求上下文，语言由父进程通过 config["locale"] 传进来
+_LOCALE = "zh"
+
+
+def _tr(key: str, **params) -> str:
+    return translate(key, locale=_LOCALE, **params)
+
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
@@ -59,6 +68,8 @@ def main() -> int:
     args = parser.parse_args()
 
     config = json.loads(Path(args.config).read_text(encoding="utf-8"))
+    global _LOCALE
+    _LOCALE = str(config.get("locale") or "zh")
     run_dir = Path(config["run_dir"])
     run_dir.mkdir(parents=True, exist_ok=True)
     state_path = run_dir / "state.json"
@@ -71,7 +82,7 @@ def main() -> int:
         "epochs": epochs,
         "progress": 0.0,
         "metrics": {},
-        "message": "训练进行中",
+        "message": _tr("training.running"),
         "weights": "",
         "pid": os.getpid(),
         "updated_at": _now(),
@@ -112,7 +123,11 @@ def main() -> int:
                         "mAP50-95": _metric(metrics, "metrics/mAP50-95(B)", "metrics/mAP50-95(M)"),
                         **losses,
                     },
-                    "message": f"第 {done} 轮 / 共 {getattr(trainer, 'epochs', epochs)} 轮",
+                    "message": _tr(
+                        "training.epoch_of",
+                        epoch=done,
+                        total=getattr(trainer, "epochs", epochs),
+                    ),
                     "updated_at": _now(),
                 }
             )
@@ -148,7 +163,7 @@ def main() -> int:
             current = max(float(state.get("progress") or 0), (epoch + frac) / total)
             state["progress"] = round(min(1.0, current), 4)
             state["epoch"] = max(int(state.get("epoch") or 0), epoch)
-            state["message"] = f"第 {epoch + 1} 轮训练中 / 共 {total} 轮"
+            state["message"] = _tr("training.epoch_current", epoch=epoch + 1, total=total)
             state["updated_at"] = _now()
             _write_state(state_path, state)
 
@@ -193,7 +208,7 @@ def main() -> int:
                 "progress": 1.0,
                 "epoch": state.get("epochs", epochs),
                 "metrics": metrics or state.get("metrics", {}),
-                "message": "训练完成",
+                "message": _tr("training.completed"),
                 "weights": str(best) if best.exists() else "",
                 "updated_at": _now(),
             }
@@ -206,7 +221,7 @@ def main() -> int:
         state.update(
             {
                 "status": "failed",
-                "message": f"训练失败：{exc}",
+                "message": _tr("training.failed", error=exc),
                 "updated_at": _now(),
             }
         )

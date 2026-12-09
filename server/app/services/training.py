@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.i18n import LocalizedError, get_locale, translate
 from app.models import Dataset, Model, Project, TrainingRun, User
 from app.services import task_state, yolo
 
@@ -22,17 +23,19 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 # 取消后仍落在 status="failed"（对外只有 4 种状态），用 message 区分。
 # 前端不再按这句中文文案判断，改为读 API 的 cancelled 字段（见 api/v1/trainings.py）。
-CANCELLED_MESSAGE = "已取消"
+# 稳定的英文常量：只用于服务端判断（api/v1/trainings.py 的 cancelled 字段），不参与展示
+CANCELLED_MESSAGE = "Cancelled"
 
 # 预设权重：局域网首次训练需要联网下载；离线环境把 .pt 放到 models_root 下再传路径。
+# label 存 key，接口层按请求语言 translate（模块常量在导入时求值，不能直接放译文）
 PRESET_MODELS = [
-    {"name": "yolo11n.pt", "label": "YOLO11n（最快，适合先跑通）"},
-    {"name": "yolo11s.pt", "label": "YOLO11s（速度/精度平衡）"},
-    {"name": "yolo11m.pt", "label": "YOLO11m（更准，显存要求高）"},
+    {"name": "yolo11n.pt", "label_key": "training.model_yolo11n_label"},
+    {"name": "yolo11s.pt", "label_key": "training.model_yolo11s_label"},
+    {"name": "yolo11m.pt", "label_key": "training.model_yolo11m_label"},
 ]
 
 
-class TrainingError(Exception):
+class TrainingError(LocalizedError):
     """训练相关的业务错误，接口层转 400。"""
 
 
@@ -76,7 +79,11 @@ async def _prepare_dataset(
         classes=result.classes,
         image_count=result.image_count,
         status="finished",
-        message=f"{result.image_count} 帧 / {result.shape_count} 框",
+        message=translate(
+            "dataset.preview_frames",
+            frames=result.image_count,
+            shapes=result.shape_count,
+        ),
         split=result.split,
     )
     db.add(dataset)
@@ -113,7 +120,7 @@ async def create_run(
     try:
         require_cuda()
     except GpuUnavailable as exc:
-        raise TrainingError(str(exc)) from exc
+        raise TrainingError(exc.key, **exc.params) from exc
 
     active = await db.scalar(
         select(TrainingRun).where(
@@ -122,12 +129,12 @@ async def create_run(
         )
     )
     if active is not None:
-        raise TrainingError(f"项目已有进行中的训练（#{active.id}），请等它结束或先取消")
+        raise TrainingError("training.active_exists", id=active.id)
 
     if params.epochs < 1 or params.epochs > 1000:
-        raise TrainingError("epochs 需在 1~1000 之间")
+        raise TrainingError("training.epochs_range")
     if params.imgsz < 64 or params.imgsz > 2048 or params.imgsz % 32 != 0:
-        raise TrainingError("imgsz 需为 32 的倍数且在 64~2048 之间")
+        raise TrainingError("training.imgsz_rule")
 
     run = TrainingRun(
         name=params.name.strip() or f"{project.name}-train",
@@ -151,11 +158,11 @@ async def create_run(
 
     export_dir, classes, image_count, shape_count = await _prepare_dataset(db, project, run)
     if image_count == 0:
-        raise TrainingError("项目里没有可训练的帧，请先上传图片并标注")
+        raise TrainingError("training.no_frames")
     if not classes:
-        raise TrainingError("项目没有标签，无法训练")
+        raise TrainingError("training.no_labels")
     if shape_count == 0:
-        raise TrainingError("项目还没有任何标注框，训出来是空模型，请先标注几帧再训练")
+        raise TrainingError("training.no_annotations")
 
     directory = run_dir(run.id)
     directory.mkdir(parents=True, exist_ok=True)
@@ -174,6 +181,8 @@ async def create_run(
         # Windows 上每轮都要重建 dataloader 进程，小数据集用 0（主进程加载）反而快；
         # 数据量大时才值得开多 worker 预取。
         "workers": 0 if image_count < 500 else 4,
+        # 子进程写 state.json 的 message 用哪种语言（它没有请求上下文，只能由父进程告诉它）
+        "locale": get_locale(),
     }
     config_path = directory / "config.json"
     config_path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
@@ -185,7 +194,7 @@ async def create_run(
             "epochs": params.epochs,
             "progress": 0.0,
             "metrics": {},
-            "message": "排队中",
+            "message": translate("training.queued"),
             "weights": "",
             "updated_at": datetime.now(UTC).isoformat(),
         },
@@ -193,7 +202,7 @@ async def create_run(
 
     run.status = "running"
     run.started_at = datetime.now(UTC)
-    run.message = "启动训练进程"
+    run.message = translate("training.starting")
     pid = _spawn(config_path)
     run.config = {**run.config, "pid": pid, "classes": classes, "frames": image_count}
     db.add(run)
@@ -319,7 +328,7 @@ async def watch_loop() -> None:
                     if pid and state.get("status") in ("queued", "running") and _state_stale(state):
                         if not _pid_alive(int(pid)):
                             run.status = "failed"
-                            run.message = "训练进程已退出（可能是服务重启或进程被杀），请查看日志"
+                            run.message = translate("training.process_gone")
                             run.ended_at = datetime.now(UTC)
                             await session.commit()
             task_state.mark("training_watch")

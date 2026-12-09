@@ -9,6 +9,18 @@ import axiosRetry from 'axios-retry';
 
 const TOKEN_STORAGE_KEY = 'aihub_token';
 
+// 语言偏好：主站在 ui/src/i18n 里读写 localStorage['aihub-language']，
+// aihub-core 是独立包（不反向依赖 ui/src），这里直接读同一个键。
+// 后端按 X-Locale 选一份译文（见 server/app/core/i18n.py）。
+const LANGUAGE_STORAGE_KEY = 'aihub-language';
+
+function currentLocale(): string {
+    if (typeof localStorage === 'undefined') {
+        return 'zh';
+    }
+    return localStorage.getItem(LANGUAGE_STORAGE_KEY) === 'en' ? 'en' : 'zh';
+}
+
 export function getToken(): string | null {
     if (typeof localStorage === 'undefined') {
         return null;
@@ -32,12 +44,15 @@ export function removeToken(): void {
 
 Axios.defaults.withCredentials = false;
 
-// 请求拦截器：附加 JWT Bearer 令牌
+// 请求拦截器：附加 JWT Bearer 令牌 + 当前语言
 Axios.interceptors.request.use((requestConfig) => {
     const token = getToken();
     if (token) {
         requestConfig.headers.Authorization = `Bearer ${token}`;
     }
+    // 后端用它决定错误消息与邮件用哪种语言；不依赖浏览器的 Accept-Language，
+    // 因为站内语言选择是 localStorage 偏好，而浏览器会自动发系统语言覆盖它。
+    requestConfig.headers['X-Locale'] = currentLocale();
     return requestConfig;
 });
 

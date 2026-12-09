@@ -12,10 +12,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Query, status
 from sqlalchemy import delete, select
 
 from app.api.deps import CurrentUser, DbSession
+from app.core.i18n import api_error
 from app.models import AnnotationSnapshot, Job, LabeledShape, LabeledTag
 from app.services.access import require_job
 
@@ -213,13 +214,13 @@ async def patch_annotations(
         for data in shapes:
             row = await db.get(LabeledShape, data.get("id"))
             if row is None or row.job_id != job_id:
-                raise HTTPException(status.HTTP_404_NOT_FOUND, "要更新的形状不存在")
+                raise api_error(status.HTTP_404_NOT_FOUND, "annotation.shape_not_found")
             await _apply_shape_update(row, data)
             affected_shapes.append(_shape_to_json(row))
         for data in tags:
             row = await db.get(LabeledTag, data.get("id"))
             if row is None or row.job_id != job_id:
-                raise HTTPException(status.HTTP_404_NOT_FOUND, "要更新的标签不存在")
+                raise api_error(status.HTTP_404_NOT_FOUND, "annotation.label_not_found")
             row.label_id = data.get("label_id", row.label_id)
             row.attributes = data.get("attributes") or []
             affected_tags.append(_tag_to_json(row))
@@ -239,7 +240,7 @@ async def patch_annotations(
     elif action == "put":
         return await save_annotations(job_id, payload, db, user)
     else:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"不支持的 action：{action}")
+        raise api_error(status.HTTP_400_BAD_REQUEST, "annotation.unsupported_action", action=action)
 
     version = await _bump_version(db, job_id) if (affected_shapes or affected_tags) else None
     await db.commit()

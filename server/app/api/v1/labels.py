@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, status
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
+from app.core.i18n import api_error
 from app.models import AttributeSpec, Label, Task
 from app.schemas.common import Page
 from app.schemas.engine import LabelCreate, LabelOut
@@ -33,7 +34,7 @@ async def list_labels(
         # 建标签，只查 task_id 会让标注页和自动标注的映射表都拿不到标签。
         task = await db.get(Task, task_id)
         if task is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "任务不存在")
+            raise api_error(status.HTTP_404_NOT_FOUND, "task.not_found")
         condition = Label.task_id == task_id
         if task.project_id is not None:
             condition = or_(
@@ -48,7 +49,7 @@ async def list_labels(
 @router.post("", response_model=LabelOut, status_code=status.HTTP_201_CREATED)
 async def create_label(payload: LabelCreate, db: DbSession, _: CurrentUser) -> Label:
     if (payload.project_id is None) == (payload.task_id is None):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "project_id 与 task_id 必须且只能提供一个")
+        raise api_error(status.HTTP_400_BAD_REQUEST, "label.scope_required")
 
     label = Label(
         project_id=payload.project_id,
@@ -82,6 +83,6 @@ async def create_label(payload: LabelCreate, db: DbSession, _: CurrentUser) -> L
 async def delete_label(label_id: int, db: DbSession, _: CurrentUser) -> None:
     label = await db.get(Label, label_id)
     if label is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "标签不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "label.not_found")
     await db.delete(label)
     await db.commit()

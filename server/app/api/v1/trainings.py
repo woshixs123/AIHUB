@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Query, status
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from app.api.deps import CurrentUser, DbSession
+from app.core.i18n import api_error, api_error_from, translate
 from app.models import Project, TrainingRun
 from app.services import training
 from app.services.access import get_visible_project
@@ -64,18 +65,23 @@ def _run_json(run: TrainingRun, project_name: str | None = None) -> dict:
 async def _get_visible_run(db: DbSession, user: CurrentUser, run_id: int) -> TrainingRun:
     run = await db.get(TrainingRun, run_id)
     if run is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "训练任务不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "training.not_found")
     if user.role == "superuser":
         return run
     if run.project_id is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "训练任务不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "training.not_found")
     await get_visible_project(run.project_id, db, user)
     return run
 
 
 @router.get("/presets")
 async def presets(_: CurrentUser) -> dict:
-    return {"base_models": training.PRESET_MODELS, "gpu": _gpu_hint()}
+    # PRESET_MODELS 里存的是 label_key（模块常量在导入时求值，不能放译文）
+    base_models = [
+        {"name": item["name"], "label": translate(item["label_key"])}
+        for item in training.PRESET_MODELS
+    ]
+    return {"base_models": base_models, "gpu": _gpu_hint()}
 
 
 def _gpu_hint() -> dict:
@@ -145,7 +151,7 @@ async def create_training(payload: TrainRequest, db: DbSession, user: CurrentUse
             ),
         )
     except training.TrainingError as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
     return _run_json(run, project.name)
 
 
@@ -169,7 +175,7 @@ async def training_log(run_id: int, db: DbSession, user: CurrentUser) -> str:
     await _get_visible_run(db, user, run_id)
     path = training.run_dir(run_id) / "train.log"
     if not path.is_file():
-        return "（还没有日志）"
+        return translate("training.no_log")
     text = path.read_text(encoding="utf-8", errors="replace")
     return "\n".join(text.splitlines()[-400:])
 
@@ -178,7 +184,7 @@ async def training_log(run_id: int, db: DbSession, user: CurrentUser) -> str:
 async def download_weights(run_id: int, db: DbSession, user: CurrentUser) -> FileResponse:
     run = await _get_visible_run(db, user, run_id)
     if not run.weights_ref or not Path(run.weights_ref).is_file():
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "该训练还没有产出权重")
+        raise api_error(status.HTTP_404_NOT_FOUND, "training.no_weights")
     return FileResponse(
         run.weights_ref,
         filename=f"{Path(run.weights_ref).parent.parent.name}_{run.id}_best.pt",
@@ -190,6 +196,6 @@ async def download_weights(run_id: int, db: DbSession, user: CurrentUser) -> Fil
 async def delete_training(run_id: int, db: DbSession, user: CurrentUser) -> None:
     run = await _get_visible_run(db, user, run_id)
     if run.status in ("queued", "running"):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "训练进行中，请先取消再删除")
+        raise api_error(status.HTTP_400_BAD_REQUEST, "training.in_progress")
     await db.delete(run)
     await db.commit()

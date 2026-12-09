@@ -65,6 +65,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.constants import CHUNK_SIZE, CHUNK_TYPE
+from app.core.i18n import LocalizedError
 from app.models import (
     Asset,
     AttributeSpec,
@@ -98,7 +99,7 @@ MEDIA_MANIFEST_FILENAME = "manifest.jsonl"
 _TASK_SUBDIR_RE = re.compile(r"^task_(\d+)/")
 
 
-class BackupError(Exception):
+class BackupError(LocalizedError):
     """备份 / 还原失败（调用方转 400）。"""
 
 
@@ -188,7 +189,7 @@ def _calculate_segment_size(jobs: list[dict]) -> tuple[int, int]:
     """
     annotation_jobs = [job for job in jobs if job.get("type", "annotation") == "annotation"]
     if not annotation_jobs:
-        raise BackupError("备份包的 jobs 里没有标注作业，无法推算 segment_size")
+        raise BackupError("backup.jobs_without_annotation_job")
 
     first = annotation_jobs[0]
     segment_size = int(first["stop_frame"]) - int(first["start_frame"]) + 1
@@ -210,15 +211,15 @@ def _parse_segment_frames(jobs: list[dict]) -> list[list[str]]:
         frames = segment.get("frames") or []
         if frames:
             if not set(frames).issubset(range(start, stop + 1)):
-                raise BackupError(f"备份里第 {index + 1} 个作业的 frames 超出 start/stop 区间")
+                raise BackupError("backup.job_frames_out_of_range", index=index + 1)
             size = len(set(frames))
         files = segment.get("files")
         if not files:
             raise BackupError(
-                "备份使用了自定义分段（custom_segments），但作业缺少 files 字段，无法确定帧顺序"
+                "backup.custom_segments_without_files"
             )
         if len(files) != size:
-            raise BackupError(f"备份里第 {index + 1} 个作业的文件数与帧数不一致")
+            raise BackupError("backup.job_files_mismatch", index=index + 1)
         segments.append([str(name) for name in files])
     return segments
 
@@ -253,7 +254,7 @@ def _manifest_entries(zf: zipfile.ZipFile, subdir: str) -> list[dict]:
         try:
             item = json.loads(line)
         except ValueError as exc:
-            raise BackupError(f"{path} 不是合法的 JSON Lines") from exc
+            raise BackupError("backup.invalid_jsonl", path=path) from exc
         if not isinstance(item, dict) or "name" not in item or "extension" not in item:
             continue
         entries.append(item)
@@ -740,20 +741,20 @@ def _read_json(zf: zipfile.ZipFile, path: str, *, required: bool) -> Any:
     except KeyError as exc:
         if not required:
             return {}
-        raise BackupError(f"备份包里缺少 {path}，可能不是有效的备份文件") from exc
+        raise BackupError("backup.missing_path", path=path) from exc
     try:
         return json.loads(raw.decode("utf-8"))
     except ValueError as exc:
-        raise BackupError(f"{path} 不是合法 JSON") from exc
+        raise BackupError("backup.invalid_json", path=path) from exc
 
 
 def _check_version(manifest: dict, *, filename: str) -> None:
     """``_ImporterBase._read_version``：只接受 V1。"""
     version = manifest.get("version")
     if version is None:
-        raise BackupError(f"{filename} 缺少 version 字段，可能不是 CVAT/AIHUB 备份")
+        raise BackupError("backup.missing_version", filename=filename)
     if str(version) != BACKUP_VERSION:
-        raise BackupError(f"不支持的备份版本 {version}（本系统仅支持 {BACKUP_VERSION}）")
+        raise BackupError("backup.unsupported_version", version=version, supported=BACKUP_VERSION)
 
 
 def _natural_key(name: str) -> list:
@@ -899,7 +900,7 @@ def _annotation_payloads(annotations: Any) -> list[dict]:
         return [annotations[key] if isinstance(annotations[key], dict) else {} for key in keys]
     if not annotations:
         return []
-    raise BackupError("annotations.json 结构无法识别（既不是数组也不是对象）")
+    raise BackupError("backup.annotations_unrecognized")
 
 
 def _import_annotations(
@@ -1035,19 +1036,21 @@ async def import_task(
         extensions = {str(entry.get("extension") or "").lower() for entry in entries}
         if chunk_type == "video" or extensions & _VIDEO_SUFFIXES:
             raise BackupError(
-                f"任务「{name}」是视频任务（chunk_type={chunk_type or 'video'}），"
-                "本系统只支持图片任务；请先在 CVAT 里切成图片帧再备份"
+                "backup.video_unsupported",
+                name=name,
+                chunk_type=chunk_type or "video",
             )
         if ".pcd" in extensions:
-            raise BackupError(f"任务「{name}」是三维点云任务，本系统只支持二维图片")
+            raise BackupError("backup.pointcloud_unsupported", name=name)
 
         plan, missing = _plan_media(
             entries, pool, _ordered_media_names(zf, subdir, jobs_payload)
         )
         if not plan:
             raise BackupError(
-                f"任务「{name}」的备份里没有可导入的图片"
-                f"（{len(ignored) + len(missing)} 项无法识别，可能是压缩包内格式不受支持）"
+                "backup.no_importable_images",
+                name=name,
+                count=len(ignored) + len(missing),
             )
 
         # segment_size / overlap：本项目导出的备份带原始值；上游把它们裁掉了，按 jobs 反推

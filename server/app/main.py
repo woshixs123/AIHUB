@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api.v1.router import api_router
 from app.core.config import settings
+from app.core.i18n import LocaleMiddleware
 from app.db.base import async_session_factory
 from app.services import builtin_models, cache_cleanup, request_cleanup, training
 
@@ -49,6 +50,11 @@ app = FastAPI(
     openapi_url=f"{settings.api_prefix}/openapi.json",
     lifespan=lifespan,
 )
+
+# 请求语言（X-Locale → Accept-Language → zh），见 core/i18n.py。
+# 必须在 include_router 之前加：Starlette 的中间件栈在第一次请求前构建，
+# 这里写在模块级，顺序上天然满足，注释只是提醒后来者别把它挪到路由之后。
+app.add_middleware(LocaleMiddleware)
 
 app.include_router(api_router, prefix=settings.api_prefix)
 

@@ -1,0 +1,943 @@
+"""后端消息字典（对应 docs/i18n-plan.md §4.8）。
+
+为什么不用 gettext/Babel：本项目只有 617 条文案、两种语言、也没有 .po 工作流，
+一个 dict + `i18n.translate()` 足够；CVAT 上游 `USE_I18N=True` 实际也只用了 4 处 gettext、
+没有 locale/ 目录，照搬它反而会造出「看起来一样其实不通用」的假象。
+
+key 规范：`<域>.<语义>`，全小写 + 下划线，参数用 `{name}` 占位。
+中文译文**逐字沿用**改造前的硬编码文案（用户会对照旧版检查）；
+英文优先照 `cvat-src` 同路径源码取，上游没有对应的写自然英文并在条目上标注。
+"""
+
+from __future__ import annotations
+
+DEFAULT_LOCALE = "zh"
+LOCALES = ("zh", "en")
+
+MESSAGES: dict[str, dict[str, str]] = {
+    # ---------------------------------------------------------------- 认证 / 用户
+    # DRF 默认文案，上游同款
+    "auth.credentials_missing": {
+        "zh": "未提供认证令牌",
+        "en": "Authentication credentials were not provided.",
+    },
+    # dj-rest-auth / DRF 的 Invalid token.（前端 server-proxy 也认这句，见 generalFieldsHelpers）
+    "auth.token_invalid": {
+        "zh": "无效或过期的令牌",
+        "en": "Invalid token.",
+    },
+    "auth.user_not_found_or_inactive": {
+        "zh": "用户不存在或已禁用",
+        "en": "User not found or inactive.",
+    },
+    # DRF PermissionDenied 的自定义说法，比默认 "You do not have permission to perform this action." 更明确
+    "auth.admin_required": {
+        "zh": "需要管理员权限",
+        "en": "Administrator permission is required.",
+    },
+    "auth.registration_disabled": {
+        "zh": "管理员已关闭自助注册，请联系管理员开通账号",
+        "en": "Self-registration is disabled, please contact an administrator.",
+    },
+    # djoser: "A user with that username already exists."
+    "auth.username_taken": {
+        "zh": "用户名已存在",
+        "en": "A user with that username already exists.",
+    },
+    # djoser: "Unable to log in with provided credentials."
+    "auth.bad_credentials": {
+        "zh": "用户名或密码错误",
+        "en": "Unable to log in with provided credentials.",
+    },
+    # djoser: "User account is disabled."
+    "auth.account_disabled": {
+        "zh": "账号已禁用",
+        "en": "User account is disabled.",
+    },
+    # 前端 actions/auth-actions.ts 用 message.includes('Unverified email') 判断「是否重发了验证邮件」，
+    # 因此英文档必须保留这个前缀；中文档沿用原文（改造前就是中英混排）。
+    "auth.email_unverified": {
+        "zh": "Unverified email（邮箱尚未验证，已重新发送验证邮件，请查收）",
+        "en": "Unverified email. A new verification email has been sent, please check your inbox.",
+    },
+    "auth.current_password_incorrect": {
+        "zh": "当前密码不正确，请重新输入",
+        "en": "The current password is incorrect.",
+    },
+    # Django 表单原文: "The two password fields didn't match."
+    "auth.password_mismatch": {
+        "zh": "两次输入的新密码不一致",
+        "en": "The two password fields didn't match.",
+    },
+    "auth.email_already_verified": {
+        "zh": "邮箱已经验证过了",
+        "en": "The email address is already verified.",
+    },
+    "auth.email_missing": {
+        "zh": "该账号没有填写邮箱，请联系管理员",
+        "en": "This account has no email address, please contact an administrator.",
+    },
+    "auth.mail_failed": {
+        "zh": "发信失败：{error}",
+        "en": "Failed to send the email: {error}",
+    },
+    "user.not_found": {
+        "zh": "用户不存在",
+        "en": "User not found",
+    },
+    "user.self_only": {
+        "zh": "只能修改自己的资料",
+        "en": "You can only modify your own profile",
+    },
+    # 对齐 cvat/apps/engine/rules/users.rego 的「角色只由管理员改」：本人越权时给出可执行建议
+    "user.role_admin_only": {
+        "zh": "不能修改自己的角色或启用状态，请让另一位管理员操作",
+        "en": "You cannot change your own role or active state, please ask another administrator to do it",
+    },
+    "user.email_admin_only": {
+        "zh": "邮箱只能由管理员修改",
+        "en": "Only an administrator can change the email address",
+    },
+    "user.role_active_admin_only": {
+        "zh": "角色与启用状态只能由管理员修改",
+        "en": "Only an administrator can change the role or active state",
+    },
+    "user.password_via_endpoint": {
+        "zh": "请通过修改密码接口（/api/auth/password/change）操作",
+        "en": "Use the password change endpoint (/api/auth/password/change) instead",
+    },
+    "user.email_taken": {
+        "zh": "邮箱已被其他账号使用",
+        "en": "This email address is already used by another account",
+    },
+    # ---------------------------------------------------------------- 管理后台
+    "admin.mail_verification_precondition": {
+        "zh": "开启「强制邮箱验证」前，请先填好系统邮箱地址与授权码，并发送一封测试邮件确认可用",
+        "en": (
+            "Before enabling mandatory email verification, configure the system email address "
+            "and auth code, then send a test email to confirm it works"
+        ),
+    },
+    "admin.cannot_delete_self": {
+        "zh": "不能删除自己的账号",
+        "en": "You cannot delete your own account",
+    },
+    "admin.cannot_change_own_role": {
+        "zh": "不能修改自己的角色，请让另一位管理员操作",
+        "en": "You cannot change your own role, please ask another administrator to do it",
+    },
+    "admin.cannot_disable_self": {
+        "zh": "不能停用自己的账号",
+        "en": "You cannot disable your own account",
+    },
+    # 同时用于 admin 与 users 接口的「最后一个管理员」保护
+    "admin.last_admin": {
+        "zh": "至少要保留一个启用中的管理员",
+        "en": "At least one active administrator must remain",
+    },
+    "mail.template_unknown": {
+        "zh": "未知邮件模板：{name}",
+        "en": "Unknown mail template: {name}",
+    },
+    # ---------------------------------------------------------------- 资源域
+    "task.not_found": {
+        "zh": "任务不存在",
+        "en": "Task not found",
+    },
+    "project.not_found": {
+        "zh": "项目不存在",
+        "en": "Project not found",
+    },
+    "job.not_found": {
+        "zh": "作业不存在",
+        "en": "Job not found",
+    },
+    # CVAT 删除权限由 rules/*.rego 判定，越权时是 DRF 的 "You do not have permission to perform this action."；
+    # 本项目把「仅创建人或管理员」这一条规则的具体说法直接告诉用户
+    "common.delete_owner_only": {
+        "zh": "仅创建人或管理员可删除",
+        "en": "Only the owner or an administrator can delete it",
+    },
+    "issue.not_found": {
+        "zh": "问题单不存在",
+        "en": "Issue not found",
+    },
+    "issue.target_required": {
+        "zh": "缺少 job 或 frame",
+        "en": "A job or a frame is required",
+    },
+    "issue.position_even": {
+        "zh": "position 必须是偶数个坐标",
+        "en": "Position must contain an even number of coordinates",
+    },
+    "issue.required": {
+        "zh": "缺少 issue",
+        "en": "An issue is required",
+    },
+    "comment.not_found": {
+        "zh": "评论不存在",
+        "en": "Comment not found",
+    },
+    "label.not_found": {
+        "zh": "标签不存在",
+        "en": "Label not found",
+    },
+    "label.scope_required": {
+        "zh": "project_id 与 task_id 必须且只能提供一个",
+        "en": "Exactly one of project_id or task_id must be provided",
+    },
+    "annotation.shape_not_found": {
+        "zh": "要更新的形状不存在",
+        "en": "The shape to update does not exist",
+    },
+    "annotation.label_not_found": {
+        "zh": "要更新的标签不存在",
+        "en": "The label to update does not exist",
+    },
+    "annotation.unsupported_action": {
+        "zh": "不支持的 action：{action}",
+        "en": "Unsupported action: {action}",
+    },
+    # ---------------------------------------------------------------- 数据 / 数据集
+    "data.upload_forbidden": {
+        "zh": "仅创建人/分配人可上传",
+        "en": "Only the owner or the assignee can upload data",
+    },
+    "data.ready": {
+        "zh": "任务数据已就绪",
+        "en": "Task data is ready",
+    },
+    "data.chunk_only": {
+        "zh": "仅支持 type=chunk",
+        "en": "Only type=chunk is supported",
+    },
+    "data.chunk_not_found": {
+        "zh": "chunk 不存在",
+        "en": "Chunk not found",
+    },
+    "data.image_unrecognized": {
+        "zh": "无法识别的图片: {name}",
+        "en": "Unrecognized image: {name}",
+    },
+    "data.remote_unsupported": {
+        "zh": "暂不支持远程 URL / 云存储导入，请用「共享目录」或本地上传",
+        "en": (
+            "Remote URL and cloud storage import are not supported yet, "
+            "use a shared directory or upload local files"
+        ),
+    },
+    "dataset.format_unsupported": {
+        "zh": "AIHUB 仅支持 YOLO 格式，收到: {format}",
+        "en": "AIHUB only supports the YOLO format, got: {format}",
+    },
+    "dataset.no_file": {
+        "zh": "请求里没有文件",
+        "en": "No file in the request",
+    },
+    "dataset.no_annotation_upload": {
+        "zh": "没有收到标注文件，请重新上传",
+        "en": "No annotation file was received, please upload it again",
+    },
+    "dataset.preview_frames": {
+        "zh": "{frames} 帧 / {shapes} 框",
+        "en": "{frames} frames / {shapes} boxes",
+    },
+    "dataset.exported": {
+        "zh": "已导出 {frames} 帧、{shapes} 个框",
+        "en": "Exported {frames} frames, {shapes} boxes",
+    },
+    "dataset.exported_skipped": {
+        "zh": "，跳过 {count} 个不支持的对象",
+        "en": ", skipped {count} unsupported objects",
+    },
+    "dataset.imported_annotations": {
+        "zh": "已导入 {shapes} 个框，覆盖 {frames} 帧",
+        "en": "Imported {shapes} boxes covering {frames} frames",
+    },
+    "dataset.imported_unmatched": {
+        "zh": "，{count} 个文件未匹配",
+        "en": ", {count} files unmatched",
+    },
+    "dataset.imported_dataset": {
+        "zh": "已导入 {frames} 帧、{shapes} 个框，共 {labels} 个类别",
+        "en": "Imported {frames} frames, {shapes} boxes in {labels} classes",
+    },
+    "dataset.no_file_upload": {
+        "zh": "没有收到数据集文件，请重新上传",
+        "en": "No dataset file was received, please upload it again",
+    },
+    "dataset.source_unsupported": {
+        "zh": "不支持的数据源类型: {type}",
+        "en": "Unsupported data source type: {type}",
+    },
+    "dataset.no_exportable_frames": {
+        "zh": "没有可导出的帧，请先上传图片",
+        "en": "No frames to export, upload images first",
+    },
+    "dataset.exported_nothing": {
+        "zh": "没有成功导出任何图片（源文件缺失或无法读取）",
+        "en": "No image was exported successfully (source files are missing or unreadable)",
+    },
+    "dataset.upload_empty": {
+        "zh": "上传内容为空",
+        "en": "The uploaded content is empty",
+    },
+    "dataset.no_tasks": {
+        "zh": "项目下没有任务，先创建任务并上传图片",
+        "en": "The project has no tasks, create one and upload images first",
+    },
+    "dataset.illegal_path": {
+        "zh": "压缩包包含非法路径: {name}",
+        "en": "The archive contains an illegal path: {name}",
+    },
+    "dataset.no_images": {
+        "zh": "压缩包里没有图片（支持 jpg/png/bmp/webp/tif）",
+        "en": "The archive contains no images (jpg/png/bmp/webp/tif are supported)",
+    },
+    "dataset.unreadable_images": {
+        "zh": "压缩包里的图片都无法解析",
+        "en": "None of the images in the archive can be decoded",
+    },
+    "dataset.no_label_files": {
+        "zh": "压缩包里没有 YOLO 标签文件（*.txt）",
+        "en": "The archive contains no YOLO label files (*.txt)",
+    },
+    "dataset.no_frame_match": {
+        "zh": "没有匹配上任何帧：标签文件名需与图片名一致（不含扩展名）",
+        "en": "No frames matched: label files must be named after the images (without extension)",
+    },
+    "dataset.export_warning_shapes": {
+        "zh": "存在遮挡(occluded)/移出画面(outside)对象，已跳过；多边形按外接矩形导出",
+        "en": (
+            "Occluded and outside objects were skipped; "
+            "polygons are exported as their bounding rectangles"
+        ),
+    },
+    "dataset.image_unreadable": {
+        "zh": "{name}: 无法识别的图片",
+        "en": "{name}: unrecognized image",
+    },
+    "dataset.invalid_zip": {
+        "zh": "不是有效的 zip 压缩包",
+        "en": "Not a valid zip archive",
+    },
+    # ---------------------------------------------------------------- 请求 / 导出产物
+    "request.not_found": {
+        "zh": "请求不存在",
+        "en": "Request not found",
+    },
+    "request.expired": {
+        "zh": "请求已过期",
+        "en": "Request has expired",
+    },
+    "request.expired_cleaned": {
+        "zh": "请求已过期，产物已清理",
+        "en": "Request has expired and its artifacts have been cleaned up",
+    },
+    "request.no_artifact": {
+        "zh": "该请求没有可下载的产物",
+        "en": "This request has no downloadable artifacts",
+    },
+    "request.cancelled": {
+        "zh": "已取消",
+        "en": "Cancelled",
+    },
+    "request.artifact_missing": {
+        "zh": "产物文件已不存在，请重新导出",
+        "en": "The artifact file no longer exists, please export it again",
+    },
+    # ---------------------------------------------------------------- 备份导入
+    "backup.exported": {
+        "zh": "已备份 {frames} 帧、{shapes} 个对象",
+        "en": "Backed up {frames} frames, {shapes} objects",
+    },
+    "backup.restored": {
+        "zh": "已从备份还原 {frames} 帧、{shapes} 个对象",
+        "en": "Restored {frames} frames, {shapes} objects from the backup",
+    },
+    "backup.restored_skipped": {
+        "zh": "，跳过 {count} 项",
+        "en": ", skipped {count} items",
+    },
+    "backup.no_file": {
+        "zh": "没有收到备份文件，请重新上传",
+        "en": "No backup file was received, please upload it again",
+    },
+    "backup.parse_failed": {
+        "zh": "备份解析失败：{error}",
+        "en": "Failed to parse the backup: {error}",
+    },
+    "backup.annotations_unrecognized": {
+        "zh": "annotations.json 结构无法识别（既不是数组也不是对象）",
+        "en": "Unrecognized annotations.json structure (neither an array nor an object)",
+    },
+    "backup.jobs_without_annotation_job": {
+        "zh": "备份包的 jobs 里没有标注作业，无法推算 segment_size",
+        "en": "The backup has no annotation job, cannot derive segment_size",
+    },
+    "backup.missing_version": {
+        "zh": "{filename} 缺少 version 字段，可能不是 CVAT/AIHUB 备份",
+        "en": "{filename} has no version field, it may not be a CVAT/AIHUB backup",
+    },
+    "backup.unsupported_version": {
+        "zh": "不支持的备份版本 {version}（本系统仅支持 {supported}）",
+        "en": "Unsupported backup version {version} (this system supports only {supported})",
+    },
+    "backup.custom_segments_without_files": {
+        "zh": "备份使用了自定义分段（custom_segments），但作业缺少 files 字段，无法确定帧顺序",
+        "en": (
+            "The backup uses custom segments, but the job has no files field, "
+            "so the frame order cannot be determined"
+        ),
+    },
+    "backup.job_files_mismatch": {
+        "zh": "备份里第 {index} 个作业的文件数与帧数不一致",
+        "en": "The file count and frame count of job #{index} in the backup do not match",
+    },
+    "backup.job_frames_out_of_range": {
+        "zh": "备份里第 {index} 个作业的 frames 超出 start/stop 区间",
+        "en": "The frames of job #{index} in the backup are outside its start/stop range",
+    },
+    "backup.missing_path": {
+        "zh": "备份包里缺少 {path}，可能不是有效的备份文件",
+        "en": "The backup is missing {path}, it may not be a valid backup file",
+    },
+    "backup.invalid_json": {
+        "zh": "{path} 不是合法 JSON",
+        "en": "{path} is not valid JSON",
+    },
+    "backup.invalid_jsonl": {
+        "zh": "{path} 不是合法的 JSON Lines",
+        "en": "{path} is not valid JSON Lines",
+    },
+    "backup.video_unsupported": {
+        "zh": (
+            "任务「{name}」是视频任务（chunk_type={chunk_type}），本系统只支持图片任务；"
+            "请先在 CVAT 里切成图片帧再备份"
+        ),
+        "en": (
+            "Task \"{name}\" is a video task (chunk_type={chunk_type}), this system only supports "
+            "image tasks; split it into image frames in CVAT and back it up again"
+        ),
+    },
+    "backup.pointcloud_unsupported": {
+        "zh": "任务「{name}」是三维点云任务，本系统只支持二维图片",
+        "en": "Task \"{name}\" is a 3D point cloud task, only 2D images are supported",
+    },
+    "backup.no_importable_images": {
+        "zh": (
+            "任务「{name}」的备份里没有可导入的图片"
+            "（{count} 项无法识别，可能是压缩包内格式不受支持）"
+        ),
+        "en": (
+            "The backup of task \"{name}\" has no importable images "
+            "({count} items were not recognized, the format inside the archive may be unsupported)"
+        ),
+    },
+    # ---------------------------------------------------------------- 训练 / 推理
+    "training.model_yolo11n_label": {
+        "zh": "YOLO11n（最快，适合先跑通）",
+        "en": "YOLO11n (fastest, good for a first run)",
+    },
+    "training.model_yolo11s_label": {
+        "zh": "YOLO11s（速度/精度平衡）",
+        "en": "YOLO11s (balanced speed and accuracy)",
+    },
+    "training.model_yolo11m_label": {
+        "zh": "YOLO11m（更准，显存要求高）",
+        "en": "YOLO11m (more accurate, needs more VRAM)",
+    },
+    "training.running": {
+        "zh": "训练进行中",
+        "en": "Training",
+    },
+    "training.epoch_of": {
+        "zh": "第 {epoch} 轮 / 共 {total} 轮",
+        "en": "Epoch {epoch} of {total}",
+    },
+    "training.epoch_current": {
+        "zh": "第 {epoch} 轮训练中 / 共 {total} 轮",
+        "en": "Running epoch {epoch} of {total}",
+    },
+    "training.completed": {
+        "zh": "训练完成",
+        "en": "Training completed",
+    },
+    "training.failed": {
+        "zh": "训练失败：{error}",
+        "en": "Training failed: {error}",
+    },
+    "training.queued": {
+        "zh": "排队中",
+        "en": "Queued",
+    },
+    "training.starting": {
+        "zh": "启动训练进程",
+        "en": "Starting the training process",
+    },
+    "training.process_gone": {
+        "zh": "训练进程已退出（可能是服务重启或进程被杀），请查看日志",
+        "en": (
+            "The training process has exited (the service may have restarted "
+            "or the process was killed), check the log"
+        ),
+    },
+    "training.not_found": {
+        "zh": "训练任务不存在",
+        "en": "Training not found",
+    },
+    "training.no_log": {
+        "zh": "（还没有日志）",
+        "en": "(no log yet)",
+    },
+    "training.no_weights": {
+        "zh": "该训练还没有产出权重",
+        "en": "This training has not produced any weights yet",
+    },
+    "training.in_progress": {
+        "zh": "训练进行中，请先取消再删除",
+        "en": "The training is in progress, cancel it before deleting",
+    },
+    "training.active_exists": {
+        "zh": "项目已有进行中的训练（#{id}），请等它结束或先取消",
+        "en": "The project already has a training in progress (#{id}), wait for it to finish or cancel it first",
+    },
+    "training.epochs_range": {
+        "zh": "epochs 需在 1~1000 之间",
+        "en": "epochs must be between 1 and 1000",
+    },
+    "training.imgsz_rule": {
+        "zh": "imgsz 需为 32 的倍数且在 64~2048 之间",
+        "en": "imgsz must be a multiple of 32 and between 64 and 2048",
+    },
+    "training.no_frames": {
+        "zh": "项目里没有可训练的帧，请先上传图片并标注",
+        "en": "The project has no trainable frames, upload and annotate images first",
+    },
+    "training.no_labels": {
+        "zh": "项目没有标签，无法训练",
+        "en": "The project has no labels, cannot train",
+    },
+    "training.no_annotations": {
+        "zh": "项目还没有任何标注框，训出来是空模型，请先标注几帧再训练",
+        "en": (
+            "The project has no annotated boxes yet, the result would be an empty model, "
+            "annotate a few frames first"
+        ),
+    },
+    "inference.local_yolo_model": {
+        "zh": "本地 YOLO 模型",
+        "en": "Local YOLO model",
+    },
+    "inference.local_yolo_model_named": {
+        "zh": "本地 YOLO 模型（{name}）",
+        "en": "Local YOLO model ({name})",
+    },
+    # 英文照 cvat-src 的 SAM2 托管模型描述（services/inference.py 原常量）
+    "inference.interactor_description": {
+        "zh": "基于 Segment-Anything 2.0 的交互式目标分割",
+        "en": "Interactive object segmentation with Segment-Anything 2.0",
+    },
+    "inference.interactor_help": {
+        "zh": "拖动矩形框选目标，或直接点目标内部；绿色是正样本、红色是负样本",
+        "en": (
+            "Drag a box around the object, or click inside it; "
+            "green points are positive samples, red ones are negative"
+        ),
+    },
+    "inference.queued": {
+        "zh": "{name} 排队中",
+        "en": "{name} queued",
+    },
+    "inference.preparing": {
+        "zh": "准备模型…",
+        "en": "Preparing the model…",
+    },
+    "inference.frame_failed": {
+        "zh": "第 {frame} 帧推理失败：{error}",
+        "en": "Inference failed on frame {frame}: {error}",
+    },
+    "inference.progress_message": {
+        "zh": "已处理 {done}/{total} 帧，产生 {made} 个框",
+        "en": "Processed {done}/{total} frames, {made} boxes",
+    },
+    "inference.finished": {
+        "zh": "完成：{frames} 帧，{shapes} 个框",
+        "en": "Done: {frames} frames, {shapes} boxes",
+    },
+    "inference.failed": {
+        "zh": "自动标注失败：{error}",
+        "en": "Automatic annotation failed: {error}",
+    },
+    "inference.unknown_model": {
+        "zh": "不认识的模型 id：{model_id}",
+        "en": "Unknown model id: {model_id}",
+    },
+    "inference.model_missing": {
+        "zh": "模型不存在或权重文件已丢失",
+        "en": "The model does not exist or its weights are missing",
+    },
+    "inference.busy": {
+        "zh": "这个任务已有自动标注在跑，请等它结束",
+        "en": "An automatic annotation is already running for this task, wait for it to finish",
+    },
+    "inference.no_label_match": {
+        "zh": "模型标签和任务标签一个都对不上，请在映射表里指定",
+        "en": "None of the model labels match the task labels, please specify them in the mapping",
+    },
+    "inference.no_frames": {
+        "zh": "任务里没有帧，先上传图片",
+        "en": "The task has no frames, upload images first",
+    },
+    # ---------------------------------------------------------------- 模型
+    "model.not_found": {
+        "zh": "模型不存在",
+        "en": "Model not found",
+    },
+    "model.cover_suffix": {
+        "zh": "封面只支持 {allowed}，收到的是 {suffix}",
+        "en": "The cover supports only {allowed}, got: {suffix}",
+    },
+    "model.cover_empty": {
+        "zh": "封面文件是空的",
+        "en": "The cover file is empty",
+    },
+    "model.cover_too_large": {
+        "zh": "封面超过 8MB，先压一下",
+        "en": "The cover exceeds 8 MB, compress it first",
+    },
+    "model.weight_suffix": {
+        "zh": "只支持 {allowed}，收到的是 {suffix}",
+        "en": "Only {allowed} are supported, got: {suffix}",
+    },
+    "model.file_empty": {
+        "zh": "文件是空的",
+        "en": "The file is empty",
+    },
+    "model.file_too_large": {
+        "zh": "文件超过 2GB",
+        "en": "The file exceeds 2 GB",
+    },
+    "model.training_running": {
+        "zh": "训练还在跑，先等它结束",
+        "en": "The training is still running, wait for it to finish",
+    },
+    "model.weight_unreadable": {
+        "zh": "读不出这个权重的类别信息：{error}",
+        "en": "Cannot read the class information from these weights: {error}",
+    },
+    # ---------------------------------------------------------------- 预览 / 品牌
+    "preview.empty": {
+        "zh": "暂无预览图",
+        "en": "No preview image",
+    },
+    "branding.suffix": {
+        "zh": "{kind} 只支持 {allowed}，收到的是 {suffix}",
+        "en": "{kind} supports only {allowed}, got: {suffix}",
+    },
+    "branding.empty": {
+        "zh": "{kind} 文件是空的",
+        "en": "The {kind} file is empty",
+    },
+    "branding.too_large": {
+        "zh": "{kind} 超过 2MB，先压一下",
+        "en": "The {kind} exceeds 2 MB, compress it first",
+    },
+    "branding.invalid_svg": {
+        "zh": "不是有效的 SVG 文件",
+        "en": "Not a valid SVG file",
+    },
+    "branding.kind.logo": {
+        "zh": "导航栏 logo",
+        "en": "navbar logo",
+    },
+    "branding.kind.favicon": {
+        "zh": "站点图标",
+        "en": "favicon",
+    },
+    "branding.favicon_not_found": {
+        "zh": "站点图标不存在",
+        "en": "Favicon not found",
+    },
+    # CVAT: "{org_slug or org_id} organization does not exist."（cvat/apps/iam/middleware.py:57）
+    "organization.not_found": {
+        "zh": "组织不存在",
+        "en": "Organization does not exist",
+    },
+    "server.yolo_plugin_description": {
+        "zh": "YOLO 检测数据集（labels/*.txt + data.yaml）",
+        "en": "YOLO detection dataset (labels/*.txt + data.yaml)",
+    },
+    "invitation.not_found": {
+        "zh": "邀请不存在",
+        "en": "Invitation not found",
+    },
+    # ---------------------------------------------------------------- 交互式分割（SAM）
+    "sam.no_prompt": {
+        "zh": "没有提示：至少提供一个框或一个点",
+        "en": "No prompt: provide at least one box or one point",
+    },
+    "sam.no_predictor": {
+        "zh": "SAM 权重加载后拿不到 predictor，请确认 ultralytics 版本",
+        "en": "Cannot get a predictor after loading the SAM weights, check the ultralytics version",
+    },
+    "sam.frame_unreadable": {
+        "zh": "读不到这一帧的图片",
+        "en": "Cannot read the image of this frame",
+    },
+    "sam.encode_failed": {
+        "zh": "图像编码失败",
+        "en": "Failed to encode the image",
+    },
+    "lambda.unsupported_type": {
+        "zh": "暂不支持的请求类型：{type}（只支持 annotate_task）",
+        "en": "Unsupported request type: {type} (only annotate_task is supported)",
+    },
+    "lambda.task_function_required": {
+        "zh": "缺少 task 或 function",
+        "en": "A task or a function is required",
+    },
+    "lambda.task_frame_required": {
+        "zh": "缺少 task 或 frame",
+        "en": "A task or a frame is required",
+    },
+    "lambda.frame_not_found": {
+        "zh": "这个任务里没有第 {frame} 帧",
+        "en": "Frame {frame} does not exist in this task",
+    },
+    "lambda.image_missing": {
+        "zh": "这一帧的图片文件已丢失",
+        "en": "The image file for this frame is missing",
+    },
+    "lambda.segment_failed": {
+        "zh": "分割失败：{error}",
+        "en": "Segmentation failed: {error}",
+    },
+    "lambda.not_interactor": {
+        "zh": "这个模型不是交互式分割模型（kind=interactor）",
+        "en": "This model is not an interactive segmentation model (kind=interactor)",
+    },
+    # ---------------------------------------------------------------- GPU（无 CPU 兜底，见 services/gpu.py）
+    "gpu.torch_missing": {
+        "zh": "没装 torch（{error}）。先执行 uv sync --extra train。",
+        "en": "torch is not installed ({error}). Run `uv sync --extra train` first.",
+    },
+    "gpu.cuda_unavailable": {
+        "zh": (
+            "本平台只支持 GPU 推理与训练，没有 CPU 兜底。"
+            "排查顺序：1) nvidia-smi 能否看到显卡；"
+            "2) torch 是否 CUDA 版（uv sync --extra train；PyPI 的 Windows torch 是 +cpu）；"
+            "3) 驱动版本是否支持当前 CUDA 轮子。"
+        ),
+        "en": (
+            "This platform only supports GPU inference and training, there is no CPU fallback. "
+            "Check in order: 1) can nvidia-smi see the card; "
+            "2) is torch a CUDA build (uv sync --extra train; Windows torch from PyPI is +cpu); "
+            "3) does the driver support the CUDA wheels in use."
+        ),
+    },
+    # ---------------------------------------------------------------- 共享目录 / 邮件
+    "share.path_out_of_range": {
+        "zh": "路径超出共享目录范围",
+        "en": "The path is outside the shared directory",
+    },
+    "share.not_found_in_dir": {
+        "zh": "共享目录里找不到：{path}",
+        "en": "Not found in the shared directory: {path}",
+    },
+    "share.unsupported_type": {
+        "zh": "不支持的文件类型：{name}（只支持图片或 zip）",
+        "en": "Unsupported file type: {name} (only images or zip are supported)",
+    },
+    "mail.plain_text_hint": {
+        "zh": "请用支持 HTML 的邮件客户端查看。",
+        "en": "Please view this email in a mail client that supports HTML.",
+    },
+    "mail.not_configured": {
+        "zh": "还没有配置系统邮箱（需要邮箱地址 + 授权码）",
+        "en": "The system mailbox is not configured yet (an email address and auth code are required)",
+    },
+    "mail.auth_code_invalid": {
+        "zh": (
+            "授权码校验失败。请确认填的是邮箱的「授权码」而不是登录密码"
+            "（QQ/163 需要在网页版邮箱设置里开启 SMTP 服务并生成授权码）"
+        ),
+        "en": (
+            "Auth code verification failed. Make sure you entered the mail service auth code "
+            "instead of the login password (for QQ/163, enable SMTP in the webmail settings "
+            "and generate an auth code)"
+        ),
+    },
+    "mail.connect_failed": {
+        "zh": "连接 {host}:{port} 失败：{error}",
+        "en": "Failed to connect to {host}:{port}: {error}",
+    },
+    # ---------------------------------------------------------------- 密码策略
+    # 对应 CVAT settings/base.py 的 MinimumLengthValidator / MaximumLengthValidator /
+    # NumericPasswordValidator（Django 默认文案的中文化）
+    "password.too_short": {
+        "zh": "密码至少 {min_length} 位",
+        "en": "The password must be at least {min_length} characters long",
+    },
+    "password.too_long": {
+        "zh": "密码不能超过 {max_length} 位",
+        "en": "The password must be at most {max_length} characters long",
+    },
+    "password.all_digits": {
+        "zh": "密码不能全是数字",
+        "en": "The password is entirely numeric",
+    },
+    # ---------------------------------------------------------------- 配置项校验
+    "settings.must_be_bool": {
+        "zh": "{label} 必须是布尔值",
+        "en": "{label} must be a boolean",
+    },
+    "settings.must_be_int": {
+        "zh": "{label} 必须是整数",
+        "en": "{label} must be an integer",
+    },
+    "settings.out_of_range": {
+        "zh": "{label} 需要在 {min}~{max} 之间",
+        "en": "{label} must be between {min} and {max}",
+    },
+    "settings.not_in_choices": {
+        "zh": "{label} 只能取 {choices}",
+        "en": "{label} must be one of {choices}",
+    },
+    "settings.too_long": {
+        "zh": "{label} 超过 {max} 个字符",
+        "en": "{label} must be at most {max} characters",
+    },
+    "settings.unknown_key": {
+        "zh": "未知配置项：{name}",
+        "en": "Unknown setting: {name}",
+    },
+    # ---------------------------------------------------------------- 操作回执
+    "common.saved": {
+        "zh": "已保存",
+        "en": "Saved",
+    },
+    "common.default_restored": {
+        "zh": "已恢复默认",
+        "en": "Defaults restored",
+    },
+    "auth.reset_link_invalid": {
+        "zh": "链接无效或已过期，请重新申请",
+        "en": "The link is invalid or has expired, please request a new one",
+    },
+    "auth.reset_link_used": {
+        "zh": "链接已失效，请重新申请",
+        "en": "The link is no longer valid, please request a new one",
+    },
+    "auth.password_saved": {
+        "zh": "新密码已保存",
+        "en": "New password has been saved.",
+    },
+    "auth.verification_resent": {
+        "zh": "验证邮件已重新发送到 {email}",
+        "en": "A new verification email has been sent to {email}",
+    },
+    "mail.test_sent": {
+        "zh": "已发送到 {to}，请查收（含垃圾箱）",
+        "en": "Sent to {to}, please check your inbox (and spam folder)",
+    },
+    # ---------------------------------------------------------------- 审计摘要
+    # 审计摘要按「写入时」的语言落库，历史记录不随界面语言重写（与 Git commit message 同理）
+    "audit.user_changes": {
+        "zh": "{username}：{changes}",
+        "en": "{username}: {changes}",
+    },
+    "audit.change_email": {
+        "zh": "邮箱→{value}",
+        "en": "email → {value}",
+    },
+    "audit.change_role": {
+        "zh": "角色→{value}",
+        "en": "role → {value}",
+    },
+    "audit.change_enabled": {
+        "zh": "启用",
+        "en": "enabled",
+    },
+    "audit.change_disabled": {
+        "zh": "停用",
+        "en": "disabled",
+    },
+    "audit.change_email_verified": {
+        "zh": "邮箱已验证",
+        "en": "email verified",
+    },
+    "audit.change_email_unverified": {
+        "zh": "邮箱未验证",
+        "en": "email not verified",
+    },
+    "audit.user_deleted": {
+        "zh": "删除账号 {username}（遗留无主项目 {projects} 个、任务 {tasks} 个）",
+        "en": "Deleted account {username} (leaving {projects} ownerless projects and {tasks} tasks)",
+    },
+    "audit.settings_updated": {
+        "zh": "修改配置：{keys}",
+        "en": "Updated settings: {keys}",
+    },
+    "audit.test_mail": {
+        "zh": "测试发信 → {to}",
+        "en": "Test email → {to}",
+    },
+    "audit.mail_template_updated": {
+        "zh": "修改邮件模板：{label}（{lang}）",
+        "en": "Updated mail template: {label} ({lang})",
+    },
+    "audit.mail_template_reset": {
+        "zh": "恢复默认邮件模板：{label}（{locales}）",
+        "en": "Reset mail template: {label} ({locales})",
+    },
+    "audit.user_created": {
+        "zh": "新建账号 {username}（{role}）",
+        "en": "Created account {username} ({role})",
+    },
+    "audit.password_reset": {
+        "zh": "重置 {username} 的密码",
+        "en": "Reset the password of {username}",
+    },
+    "audit.users_batch_status": {
+        "zh": "{action}：{users}",
+        "en": "{action}: {users}",
+    },
+    "audit.branding_replaced": {
+        "zh": "替换{kind}（{filename}）",
+        "en": "Replaced the {kind} ({filename})",
+    },
+    "audit.branding_reset": {
+        "zh": "恢复默认 {kind}",
+        "en": "Reset the {kind} to default",
+    },
+    "common.enabled": {
+        "zh": "启用",
+        "en": "Enabled",
+    },
+    "common.disabled": {
+        "zh": "停用",
+        "en": "Disabled",
+    },
+    # ---------------------------------------------------------------- 通用
+    "common.item_separator": {
+        "zh": "、",
+        "en": ", ",
+    },
+    "common.unknown": {
+        "zh": "未知",
+        "en": "Unknown",
+    },
+    "common.empty": {
+        "zh": "空",
+        "en": "empty",
+    },
+    "admin.cache_cleanup_schedule": {
+        "zh": "每天 0:00 / 12:00",
+        "en": "daily at 00:00 and 12:00",
+    },
+    "common.no_suffix": {
+        "zh": "无后缀",
+        "en": "no extension",
+    },
+}

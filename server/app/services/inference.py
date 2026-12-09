@@ -19,6 +19,7 @@ from pathlib import Path
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.i18n import LocalizedError, translate
 from app.models import Job, Label, LabeledShape, Model, Request, Task, User
 from app.models.asset import Asset
 from app.services import storage
@@ -34,7 +35,7 @@ _SEMAPHORE = asyncio.Semaphore(1)
 SAM_INTERACTOR_DESCRIPTION = "Interactive object segmentation with Segment-Anything 2.0"
 
 
-class InferenceError(Exception):
+class InferenceError(LocalizedError):
     """自动标注的业务错误，接口层转 400。"""
 
 
@@ -80,19 +81,22 @@ def model_to_function(model: Model) -> dict:
         "name": model.name,
         "kind": kind,
         "description": (
-            SAM_INTERACTOR_DESCRIPTION
+            translate("inference.interactor_description")
             if is_interactor
             else (
-                f"本地 YOLO 模型（{Path(model.weights_ref).name}）"
+                translate(
+                    "inference.local_yolo_model_named",
+                    name=Path(model.weights_ref).name,
+                )
                 if model.weights_ref
-                else "本地 YOLO 模型"
+                else translate("inference.local_yolo_model")
             )
         ),
         "version": 2 if is_interactor else 1,
         "labels_v2": [] if is_interactor else _labels_v2(model),
         "supported_shape_types": ["mask"] if is_interactor else ["rectangle"],
         "help_message": (
-            "拖动矩形框选目标，或直接点目标内部；绿色是正样本、红色是负样本"
+            translate("inference.interactor_help")
             if is_interactor
             else ""
         ),
@@ -153,10 +157,10 @@ def _warm_sam(weights: str) -> None:
 async def resolve_function(db: AsyncSession, fun_id: str) -> Model:
     model_pk = parse_function_id(fun_id)
     if model_pk is None:
-        raise InferenceError(f"不认识的模型 id：{fun_id}")
+        raise InferenceError("inference.unknown_model", model_id=fun_id)
     model = await db.get(Model, model_pk)
     if model is None or model.status != "ready" or not Path(model.weights_ref or "").is_file():
-        raise InferenceError("模型不存在或权重文件已丢失")
+        raise InferenceError("inference.model_missing")
     return model
 
 
@@ -187,7 +191,7 @@ def _predict_frame(model_path: str, image_path: str, conf: float) -> list[dict]:
     try:
         device = require_cuda()
     except GpuUnavailable as exc:
-        raise InferenceError(str(exc)) from exc
+        raise InferenceError(exc.key, **exc.params) from exc
 
     model = _MODEL_CACHE.get(model_path)
     if model is None:
@@ -260,7 +264,7 @@ async def start_annotation(
     """建请求行并甩出一个后台任务，立刻返回给前端轮询。"""
     task = await db.get(Task, task_id)
     if task is None:
-        raise InferenceError("任务不存在")
+        raise InferenceError("task.not_found")
     model = await resolve_function(db, fun_id)
 
     # 前置拦一道：没有 GPU 就别建请求行了，否则用户会看到「排队中 → 每帧推理失败」
@@ -270,7 +274,7 @@ async def start_annotation(
     try:
         require_cuda()
     except GpuUnavailable as exc:
-        raise InferenceError(str(exc)) from exc
+        raise InferenceError(exc.key, **exc.params) from exc
 
     running = await db.scalar(
         select(Request).where(
@@ -281,11 +285,11 @@ async def start_annotation(
         )
     )
     if running is not None:
-        raise InferenceError("这个任务已有自动标注在跑，请等它结束")
+        raise InferenceError("inference.busy")
 
     label_ids = await _label_map(db, task, mapping, model)
     if not label_ids:
-        raise InferenceError("模型标签和任务标签一个都对不上，请在映射表里指定")
+        raise InferenceError("inference.no_label_match")
 
     item = Request(
         owner_id=user.id,
@@ -295,7 +299,7 @@ async def start_annotation(
         subresource="annotations",
         status="queued",
         progress=0,
-        message=f"{model.name} 排队中",
+        message=translate("inference.queued", name=model.name),
         output_path=fun_id,
     )
     db.add(item)
@@ -327,12 +331,12 @@ async def _run_annotation(
             try:
                 item.status = "started"
                 item.started_at = datetime.now(UTC)
-                item.message = "准备模型…"
+                item.message = translate("inference.preparing")
                 await db.commit()
 
                 rows = await _collect_frames(db, task)
                 if not rows:
-                    raise InferenceError("任务里没有帧，先上传图片")
+                    raise InferenceError("inference.no_frames")
 
                 job_frames: dict[int, list[int]] = {}
                 for row in rows:
@@ -360,7 +364,9 @@ async def _run_annotation(
                             _predict_frame, weights, str(path), threshold
                         )
                     except Exception as exc:  # noqa: BLE001 单帧失败不该整单崩
-                        item.message = f"第 {row['frame']} 帧推理失败：{exc}"
+                        item.message = translate(
+                            "inference.frame_failed", frame=row["frame"], error=exc
+                        )
                         await db.commit()
                         continue
 
@@ -389,7 +395,9 @@ async def _run_annotation(
 
                     if index % 10 == 0 or index == total:
                         item.progress = index / total
-                        item.message = f"已处理 {index}/{total} 帧，产生 {made} 个框"
+                        item.message = translate(
+                            "inference.progress_message", done=index, total=total, made=made
+                        )
                         await db.commit()
                         # 取消是在另一个会话里改状态的，刷一下才能及时停下
                         await db.refresh(item, ["status"])
@@ -399,12 +407,12 @@ async def _run_annotation(
                 item.status = "finished"
                 item.progress = 1.0
                 item.ended_at = datetime.now(UTC)
-                item.message = f"完成：{total} 帧，{made} 个框"
+                item.message = translate("inference.finished", frames=total, shapes=made)
                 await db.commit()
             except Exception as exc:  # noqa: BLE001 后台任务必须把失败落库
                 item.status = "failed"
                 item.ended_at = datetime.now(UTC)
-                item.message = f"自动标注失败：{exc}"
+                item.message = translate("inference.failed", error=exc)
                 await db.commit()
 
 

@@ -15,10 +15,11 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, status
 from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DbSession
+from app.core.i18n import api_error, api_error_from, translate
 from app.models import Request as RequestRow
 from app.models import Task
 from app.models.asset import Asset
@@ -39,11 +40,11 @@ async def create_request(payload: dict, db: DbSession, user: CurrentUser) -> dic
     fun_id = payload.get("function")
     body_type = payload.get("type") or "annotate_task"
     if body_type != "annotate_task":
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, f"暂不支持的请求类型：{body_type}（只支持 annotate_task）"
+        raise api_error(
+            status.HTTP_400_BAD_REQUEST, "lambda.unsupported_type", type=body_type
         )
     if not isinstance(task_id, int) or not fun_id:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "缺少 task 或 function")
+        raise api_error(status.HTTP_400_BAD_REQUEST, "lambda.task_function_required")
 
     await get_visible_task(task_id, db, user)
     try:
@@ -57,7 +58,7 @@ async def create_request(payload: dict, db: DbSession, user: CurrentUser) -> dic
             cleanup=bool(payload.get("cleanup")),
         )
     except inference.InferenceError as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
     return inference.request_to_json(item, task_id)
 
 
@@ -74,9 +75,9 @@ async def list_requests(db: DbSession, user: CurrentUser) -> list[dict]:
 async def get_request(request_id: int, db: DbSession, user: CurrentUser) -> dict:
     item = await db.get(RequestRow, request_id)
     if item is None or item.action != "autoannotate":
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "请求不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "request.not_found")
     if user.role != "superuser" and item.owner_id != user.id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "请求不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "request.not_found")
     return inference.request_to_json(item)
 
 
@@ -84,13 +85,13 @@ async def get_request(request_id: int, db: DbSession, user: CurrentUser) -> dict
 async def cancel_request(request_id: int, db: DbSession, user: CurrentUser) -> None:
     item = await db.get(RequestRow, request_id)
     if item is None or item.action != "autoannotate":
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "请求不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "request.not_found")
     if user.role != "superuser" and item.owner_id != user.id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "请求不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "request.not_found")
     if item.status in ("queued", "started"):
         # 后台循环会在下一次 commit 时看到 failed 状态并提前退出
         item.status = "failed"
-        item.message = "已取消"
+        item.message = translate("request.cancelled")
         await db.commit()
 
 
@@ -106,17 +107,17 @@ async def call_function(fun_id: str, payload: dict, db: DbSession, user: Current
     try:
         model = await inference.resolve_function(db, fun_id)
     except inference.InferenceError as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
 
     if (getattr(model, "kind", None) or "detector") != "interactor":
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, "这个模型不是交互式分割模型（kind=interactor）"
+        raise api_error(
+            status.HTTP_400_BAD_REQUEST, "lambda.not_interactor"
         )
 
     task_id = payload.get("task")
     frame = payload.get("frame")
     if not isinstance(task_id, int) or not isinstance(frame, int):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "缺少 task 或 frame")
+        raise api_error(status.HTTP_400_BAD_REQUEST, "lambda.task_frame_required")
 
     await get_visible_task(task_id, db, user)
 
@@ -124,10 +125,10 @@ async def call_function(fun_id: str, payload: dict, db: DbSession, user: Current
         select(Asset).where(Asset.task_id == task_id, Asset.frame == frame)
     )
     if asset is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"这个任务里没有第 {frame} 帧")
+        raise api_error(status.HTTP_404_NOT_FOUND, "lambda.frame_not_found", frame=frame)
     image_path = storage.resolve_path(asset.rel_path)
     if not image_path.is_file():
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "这一帧的图片文件已丢失")
+        raise api_error(status.HTTP_404_NOT_FOUND, "lambda.image_missing")
 
     try:
         result = await asyncio.to_thread(
@@ -140,10 +141,10 @@ async def call_function(fun_id: str, payload: dict, db: DbSession, user: Current
             neg_points=payload.get("neg_points"),
         )
     except sam.SamError as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
     except Exception as exc:  # noqa: BLE001 权重/显存问题要给出可读的原因
-        raise HTTPException(
-            status.HTTP_500_INTERNAL_SERVER_ERROR, f"分割失败：{exc}"
+        raise api_error(
+            status.HTTP_500_INTERNAL_SERVER_ERROR, "lambda.segment_failed", error=exc
         ) from exc
 
     if result.rle == [0, 0, 0, 0, 0]:

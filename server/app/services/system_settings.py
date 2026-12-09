@@ -25,6 +25,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core.config import settings
+from app.core.i18n import LocalizedError, label_of
 from app.models import SystemSetting
 from app.services import mail_template
 
@@ -38,28 +39,28 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "site_name": {
         "type": "str",
         "group": "branding",
-        "label": "站点全称",
+        "label": {"zh": "站点全称", "en": "Site name"},
         "default": "Artificial Intelligence Hub",
         "max": 128,
     },
     "site_short_name": {
         "type": "str",
         "group": "branding",
-        "label": "站点短名",
+        "label": {"zh": "站点短名", "en": "Short name"},
         "default": "AIHUB",
         "max": 64,
     },
     "site_subtitle": {
         "type": "str",
         "group": "branding",
-        "label": "副标题",
+        "label": {"zh": "副标题", "en": "Tagline"},
         "default": "图片标注 · YOLO 训练 · 自动标注",
         "max": 256,
     },
     "site_description": {
         "type": "str",
         "group": "branding",
-        "label": "站点描述",
+        "label": {"zh": "站点描述", "en": "Site description"},
         "default": (
             "AIHUB 是面向 YOLO 的图片标注与训练一体化平台，标注工作台移植自 CVAT"
             "（MIT License），新增数据集导出、模型训练与自动标注闭环。"
@@ -75,20 +76,20 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "mail_address": {
         "type": "str",
         "group": "mail",
-        "label": "系统邮箱地址",
+        "label": {"zh": "系统邮箱地址", "en": "System email address"},
         "default": "",
         "max": 255,
     },
     "mail_auth_code": {
         "type": "secret",
         "group": "mail",
-        "label": "邮箱授权码",
+        "label": {"zh": "邮箱授权码", "en": "Mailbox auth code"},
         "default": "",
     },
     "mail_from_name": {
         "type": "str",
         "group": "mail",
-        "label": "发件人名称",
+        "label": {"zh": "发件人名称", "en": "Sender name"},
         "default": "AIHUB",
         "max": 128,
     },
@@ -96,14 +97,14 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "mail_host": {
         "type": "str",
         "group": "mail_advanced",
-        "label": "SMTP 服务器（留空自动）",
+        "label": {"zh": "SMTP 服务器（留空自动）", "en": "SMTP server (empty = automatic)"},
         "default": "",
         "max": 255,
     },
     "mail_port": {
         "type": "int",
         "group": "mail_advanced",
-        "label": "端口（0 自动）",
+        "label": {"zh": "端口（0 自动）", "en": "Port (0 = automatic)"},
         "default": 0,
         "min": 0,
         "max": 65535,
@@ -111,56 +112,56 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "mail_security": {
         "type": "str",
         "group": "mail_advanced",
-        "label": "加密方式（自动）",
+        "label": {"zh": "加密方式（自动）", "en": "Encryption (automatic)"},
         "default": "",
         "choices": ["", "none", "starttls", "ssl"],
     },
     "email_verification": {
         "type": "str",
         "group": "mail",
-        "label": "邮箱验证策略",
+        "label": {"zh": "邮箱验证策略", "en": "Email verification policy"},
         # 对应 CVAT settings/base.py: ACCOUNT_EMAIL_VERIFICATION = "none"
         "default": "none",
         "choices": ["none", "optional", "mandatory"],
     },
     # ---- 旧版 SMTP 配置（仅用于读取迁移，后台不展示）----
     "smtp_host": {
-        "type": "str", "group": "mail_legacy", "label": "SMTP 服务器", "default": "", "max": 255, "hidden": True,
+        "type": "str", "group": "mail_legacy", "label": {"zh": "SMTP 服务器", "en": "SMTP server"}, "default": "", "max": 255, "hidden": True,
     },
     "smtp_port": {
-        "type": "int", "group": "mail_legacy", "label": "端口", "default": 587, "min": 1, "max": 65535, "hidden": True,
+        "type": "int", "group": "mail_legacy", "label": {"zh": "端口", "en": "Port"}, "default": 587, "min": 1, "max": 65535, "hidden": True,
     },
     "smtp_security": {
         "type": "str",
         "group": "mail_legacy",
-        "label": "加密方式",
+        "label": {"zh": "加密方式", "en": "Encryption"},
         "default": "starttls",
         "choices": ["none", "starttls", "ssl"],
         "hidden": True,
     },
     "smtp_username": {
-        "type": "str", "group": "mail_legacy", "label": "登录账号", "default": "", "max": 255, "hidden": True,
+        "type": "str", "group": "mail_legacy", "label": {"zh": "登录账号", "en": "Username"}, "default": "", "max": 255, "hidden": True,
     },
     "smtp_password": {
-        "type": "secret", "group": "mail_legacy", "label": "登录密码", "default": "", "hidden": True,
+        "type": "secret", "group": "mail_legacy", "label": {"zh": "登录密码", "en": "Password"}, "default": "", "hidden": True,
     },
     "smtp_from_email": {
-        "type": "str", "group": "mail_legacy", "label": "发件人地址", "default": "", "max": 255, "hidden": True,
+        "type": "str", "group": "mail_legacy", "label": {"zh": "发件人地址", "en": "From address"}, "default": "", "max": 255, "hidden": True,
     },
     "smtp_from_name": {
-        "type": "str", "group": "mail_legacy", "label": "发件人名称", "default": "AIHUB", "max": 128, "hidden": True,
+        "type": "str", "group": "mail_legacy", "label": {"zh": "发件人名称", "en": "Sender name"}, "default": "AIHUB", "max": 128, "hidden": True,
     },
     # ---- 账号策略 ----
     "allow_registration": {
         "type": "bool",
         "group": "account",
-        "label": "允许自助注册",
+        "label": {"zh": "允许自助注册", "en": "Allow self-registration"},
         "default": settings.allow_registration,
     },
     "password_min_length": {
         "type": "int",
         "group": "account",
-        "label": "密码最小长度",
+        "label": {"zh": "密码最小长度", "en": "Minimum password length"},
         # 对应 CVAT cvat/apps/iam/password_validation.py: DEFAULT_MIN_PASSWORD_LENGTH = 8
         "default": 8,
         "min": 4,
@@ -178,7 +179,10 @@ for _name, _spec in mail_template.TEMPLATES.items():
         SCHEMA[_subject_key] = {
             "type": "str",
             "group": "mail_template",
-            "label": f"{_label} · 主题（{_locale}）",
+            "label": {
+                "zh": f"{_spec['label']['zh']} · 主题（{_locale}）",
+                "en": f"{_spec['label']['en']} · subject ({_locale})",
+            },
             "default": _spec["subject"][_locale],
             "max": 512,
             "hidden": True,
@@ -186,7 +190,10 @@ for _name, _spec in mail_template.TEMPLATES.items():
         SCHEMA[_body_key] = {
             "type": "str",
             "group": "mail_template",
-            "label": f"{_label} · 正文（{_locale}）",
+            "label": {
+                "zh": f"{_spec['label']['zh']} · 正文（{_locale}）",
+                "en": f"{_spec['label']['en']} · body ({_locale})",
+            },
             "default": _spec["body"][_locale],
             "max": 20000,
             "hidden": True,
@@ -197,7 +204,10 @@ for _name, _spec in mail_template.TEMPLATES.items():
     SCHEMA[_legacy_subject] = {
         "type": "str",
         "group": "mail_template",
-        "label": f"{_spec['label']['zh']} · 主题（旧键，仅读取）",
+        "label": {
+            "zh": f"{_spec['label']['zh']} · 主题（旧键，仅读取）",
+            "en": f"{_spec['label']['en']} · subject (legacy key, read only)",
+        },
         "default": "",
         "max": 512,
         "hidden": True,
@@ -205,7 +215,10 @@ for _name, _spec in mail_template.TEMPLATES.items():
     SCHEMA[_legacy_body] = {
         "type": "str",
         "group": "mail_template",
-        "label": f"{_spec['label']['zh']} · 正文（旧键，仅读取）",
+        "label": {
+            "zh": f"{_spec['label']['zh']} · 正文（旧键，仅读取）",
+            "en": f"{_spec['label']['en']} · body (legacy key, read only)",
+        },
         "default": "",
         "max": 20000,
         "hidden": True,
@@ -252,25 +265,26 @@ def _coerce(key: str, value: Any) -> Any:
     """按 schema 校验并归一化，非法值抛 ValueError（由 API 层转 400）。"""
     spec = SCHEMA[key]
     kind = spec["type"]
+    label = label_of(spec["label"])
     if kind == "bool":
         if isinstance(value, bool):
             return value
         if isinstance(value, str) and value.lower() in ("true", "false", "1", "0"):
             return value.lower() in ("true", "1")
-        raise ValueError(f"{spec['label']} 必须是布尔值")
+        raise LocalizedError("settings.must_be_bool", label=label)
     if kind == "int":
         try:
             number = int(value)
         except (TypeError, ValueError) as exc:
-            raise ValueError(f"{spec['label']} 必须是整数") from exc
+            raise LocalizedError("settings.must_be_int", label=label) from exc
         if not spec["min"] <= number <= spec["max"]:
-            raise ValueError(f"{spec['label']} 需要在 {spec['min']}~{spec['max']} 之间")
+            raise LocalizedError("settings.out_of_range", label=label, min=spec["min"], max=spec["max"])
         return number
     text = "" if value is None else str(value).strip()
     if "choices" in spec and text not in spec["choices"]:
-        raise ValueError(f"{spec['label']} 只能取 {', '.join(spec['choices'])}")
+        raise LocalizedError("settings.not_in_choices", label=label, choices=", ".join(spec["choices"]))
     if len(text) > spec.get("max", 4096):
-        raise ValueError(f"{spec['label']} 超过 {spec['max']} 个字符")
+        raise LocalizedError("settings.too_long", label=label, max=spec["max"])
     return text
 
 
@@ -300,7 +314,7 @@ async def update(db, changes: dict[str, Any], actor_id: int | None) -> list[str]
     touched: list[str] = []
     for key, value in changes.items():
         if key not in SCHEMA:
-            raise ValueError(f"未知配置项：{key}")
+            raise LocalizedError("settings.unknown_key", name=key)
         if value is None:
             continue
         normalized = _coerce(key, value)
@@ -321,7 +335,7 @@ async def update(db, changes: dict[str, Any], actor_id: int | None) -> list[str]
     return touched
 
 
-def public_schema() -> list[dict[str, Any]]:
+def public_schema(locale: str | None = None) -> list[dict[str, Any]]:
     """给前端渲染用的配置元信息（不含默认值中的敏感内容）。
 
     ``hidden`` 的项（旧版 SMTP 配置、邮件模板正文）不返回：
@@ -331,7 +345,7 @@ def public_schema() -> list[dict[str, Any]]:
         {
             "key": key,
             "group": spec["group"],
-            "label": spec["label"],
+            "label": label_of(spec["label"], locale),
             "type": spec["type"],
             "choices": spec.get("choices"),
             "min": spec.get("min"),

@@ -15,13 +15,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, File, Form, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import CurrentUser, DbSession
 from app.core.config import settings
+from app.core.i18n import api_error, translate
 from app.models import Model, TrainingRun
 
 router = APIRouter(prefix="/models", tags=["models"])
@@ -88,15 +89,17 @@ def _cover_path(cover: str) -> Path | None:
 async def _store_cover(model_id: int, cover: UploadFile) -> str:
     suffix = Path(cover.filename or "").suffix.lower()
     if suffix not in COVER_SUFFIXES:
-        raise HTTPException(
+        raise api_error(
             status.HTTP_400_BAD_REQUEST,
-            f"封面只支持 {', '.join(sorted(COVER_SUFFIXES))}，收到的是 {suffix or '无后缀'}",
+            "model.cover_suffix",
+            allowed=", ".join(sorted(COVER_SUFFIXES)),
+            suffix=suffix or translate("common.no_suffix"),
         )
     data = await cover.read()
     if not data:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "封面文件是空的")
+        raise api_error(status.HTTP_400_BAD_REQUEST, "model.cover_empty")
     if len(data) > MAX_COVER_BYTES:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "封面超过 8MB，先压一下")
+        raise api_error(status.HTTP_400_BAD_REQUEST, "model.cover_too_large")
 
     name = f"{model_id}{suffix}"
     (_covers_root() / name).write_bytes(data)
@@ -121,11 +124,11 @@ async def _get_model(db: DbSession, user: CurrentUser, model_ref: int | str) -> 
     else:
         model_id = model_ref
     if model_id is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "模型不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "model.not_found")
 
     model = await db.get(Model, model_id)
     if model is None or (user.role != "superuser" and model.owner_id not in (None, user.id)):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "模型不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "model.not_found")
     return model
 
 
@@ -181,16 +184,18 @@ async def import_model(
     filename = file.filename or "model.onnx"
     suffix = Path(filename).suffix.lower()
     if suffix not in ALLOWED_SUFFIXES:
-        raise HTTPException(
+        raise api_error(
             status.HTTP_400_BAD_REQUEST,
-            f"只支持 {', '.join(sorted(ALLOWED_SUFFIXES))}，收到的是 {suffix or '无后缀'}",
+            "model.weight_suffix",
+            allowed=", ".join(sorted(ALLOWED_SUFFIXES)),
+            suffix=suffix or translate("common.no_suffix"),
         )
 
     data = await file.read()
     if not data:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "文件是空的")
+        raise api_error(status.HTTP_400_BAD_REQUEST, "model.file_empty")
     if len(data) > MAX_BYTES:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "文件超过 2GB")
+        raise api_error(status.HTTP_400_BAD_REQUEST, "model.file_too_large")
 
     root = Path(settings.models_root)
     root.mkdir(parents=True, exist_ok=True)
@@ -202,8 +207,8 @@ async def import_model(
         model_type, kind, labels = await run_in_threadpool(_inspect_weights, str(target))
     except Exception as exc:  # noqa: BLE001 权重坏了要给出可读的原因
         target.unlink(missing_ok=True)
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, f"读不出这个权重的类别信息：{exc}"
+        raise api_error(
+            status.HTTP_400_BAD_REQUEST, "model.weight_unreadable", error=exc
         ) from exc
 
     model = Model(
@@ -282,7 +287,7 @@ async def delete_model(model_id: str, db: DbSession, user: CurrentUser) -> None:
         )
     )
     if running is not None:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "训练还在跑，先等它结束")
+        raise api_error(status.HTTP_400_BAD_REQUEST, "model.training_running")
     weights = model.weights_ref
     cover = _cover_path(model.cover)
     await db.delete(model)

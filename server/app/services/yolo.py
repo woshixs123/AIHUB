@@ -36,6 +36,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.i18n import LocalizedError, translate
 from app.models import (
     AnnotationSnapshot,
     Asset,
@@ -64,7 +65,7 @@ _PALETTE = [
 _UNSAFE = re.compile(r"[^\w.\-]+", re.UNICODE)
 
 
-class DatasetError(Exception):
+class DatasetError(LocalizedError):
     """数据集导出/导入的可预期失败（映射成 400）。"""
 
 
@@ -144,15 +145,15 @@ async def _resolve_scope(
     if source_type == "job":
         job = await db.get(Job, source_id)
         if job is None:
-            raise DatasetError("作业不存在")
+            raise DatasetError("job.not_found")
         task = await db.get(Task, job.task_id)
         if task is None:
-            raise DatasetError("任务不存在")
+            raise DatasetError("task.not_found")
         return [task], [job], task.name
     if source_type == "task":
         task = await db.get(Task, source_id)
         if task is None:
-            raise DatasetError("任务不存在")
+            raise DatasetError("task.not_found")
         jobs = list(
             await db.scalars(select(Job).where(Job.task_id == task.id).order_by(Job.start_frame))
         )
@@ -160,12 +161,12 @@ async def _resolve_scope(
     if source_type == "project":
         project = await db.get(Project, source_id)
         if project is None:
-            raise DatasetError("项目不存在")
+            raise DatasetError("project.not_found")
         tasks = list(
             await db.scalars(select(Task).where(Task.project_id == project.id).order_by(Task.id))
         )
         if not tasks:
-            raise DatasetError("项目下没有任务，先创建任务并上传图片")
+            raise DatasetError("dataset.no_tasks")
         jobs = list(
             await db.scalars(
                 select(Job)
@@ -174,7 +175,7 @@ async def _resolve_scope(
             )
         )
         return tasks, jobs, project.name
-    raise DatasetError(f"不支持的数据源类型: {source_type}")
+    raise DatasetError("dataset.source_unsupported", type=source_type)
 
 
 async def _frame_rows(
@@ -278,7 +279,7 @@ async def export_dataset(
     tasks, jobs, source_name = await _resolve_scope(db, source_type, source_id)
     rows = await _frame_rows(db, tasks, jobs)
     if not rows:
-        raise DatasetError("没有可导出的帧，请先上传图片")
+        raise DatasetError("dataset.no_exportable_frames")
 
     labels = await _labels_for(db, tasks)
     classes = [lb.name for lb in labels]
@@ -378,7 +379,7 @@ async def export_dataset(
         )
 
     if not manifest_frames:
-        raise DatasetError("没有成功导出任何图片（源文件缺失或无法读取）")
+        raise DatasetError("dataset.exported_nothing")
 
     image_count = len(manifest_frames)
     # 少于 5 帧时没有验证集，val 指向 train，避免 ultralytics 校验报 empty
@@ -413,7 +414,7 @@ async def export_dataset(
             "split": split_count,
         },
         "warnings": (
-            ["存在遮挡(occluded)/移出画面(outside)对象，已跳过；多边形按外接矩形导出"]
+            [translate("dataset.export_warning_shapes")]
             if skipped_shapes
             else []
         ),
@@ -460,9 +461,9 @@ def _safe_extract(zf: zipfile.ZipFile, target: Path) -> None:
     for info in zf.infolist():
         name = info.filename
         if name.startswith("/") or ".." in Path(name).parts:
-            raise DatasetError(f"压缩包包含非法路径: {name}")
+            raise DatasetError("dataset.illegal_path", name=name)
         if not (root / name).resolve().is_relative_to(root):
-            raise DatasetError(f"压缩包包含非法路径: {name}")
+            raise DatasetError("dataset.illegal_path", name=name)
     zf.extractall(root)
 
 
@@ -576,7 +577,7 @@ async def import_dataset_zip(
     owner: User | None,
 ) -> ImportResult:
     if not data:
-        raise DatasetError("上传内容为空")
+        raise DatasetError("dataset.upload_empty")
 
     tmp_root = Path(tempfile.mkdtemp(prefix="aihub-yolo-"))
     try:
@@ -588,7 +589,7 @@ async def import_dataset_zip(
             with zipfile.ZipFile(zip_path) as zf:
                 _safe_extract(zf, work)
         except zipfile.BadZipFile as exc:
-            raise DatasetError("不是有效的 zip 压缩包") from exc
+            raise DatasetError("dataset.invalid_zip") from exc
 
         images = sorted(
             (p for p in work.rglob("*") if p.is_file() and p.suffix.lower() in IMAGE_EXTS),
@@ -596,7 +597,7 @@ async def import_dataset_zip(
         )
         label_files = sorted(p for p in work.rglob("*.txt") if p.is_file())
         if not images:
-            raise DatasetError("压缩包里没有图片（支持 jpg/png/bmp/webp/tif）")
+            raise DatasetError("dataset.no_images")
 
         txt_index: dict[str, list[Path]] = {}
         for txt in label_files:
@@ -664,7 +665,7 @@ async def import_dataset_zip(
                     width, height = im.size
                     fmt = (im.format or image_path.suffix.lstrip(".")).lower()
             except Exception:
-                skipped.append(f"{image_path.name}: 无法识别的图片")
+                skipped.append(translate("dataset.image_unreadable", name=image_path.name))
                 continue
 
             rel_path, sha256 = storage.save_image(raw, fmt)
@@ -716,7 +717,7 @@ async def import_dataset_zip(
             frame += 1
 
         if frame == 0:
-            raise DatasetError("压缩包里的图片都无法解析")
+            raise DatasetError("dataset.unreadable_images")
 
         task.size = frame
         task.stop_frame = frame - 1
@@ -764,7 +765,7 @@ async def import_annotations_zip(
     与数据集导入的区别：帧和标签已经存在，这里只写标注，不碰图片存储。
     """
     if not data:
-        raise DatasetError("上传内容为空")
+        raise DatasetError("dataset.upload_empty")
 
     tmp_root = Path(tempfile.mkdtemp(prefix="aihub-yolo-ann-"))
     try:
@@ -776,11 +777,11 @@ async def import_annotations_zip(
             with zipfile.ZipFile(zip_path) as zf:
                 _safe_extract(zf, work)
         except zipfile.BadZipFile as exc:
-            raise DatasetError("不是有效的 zip 压缩包") from exc
+            raise DatasetError("dataset.invalid_zip") from exc
 
         label_files = [p for p in work.rglob("*.txt") if p.is_file() and p.name != "classes.txt"]
         if not label_files:
-            raise DatasetError("压缩包里没有 YOLO 标签文件（*.txt）")
+            raise DatasetError("dataset.no_label_files")
 
         classes = _collect_classes(work, label_files)
 
@@ -856,7 +857,7 @@ async def import_annotations_zip(
                 )
 
         if not matched:
-            raise DatasetError("没有匹配上任何帧：标签文件名需与图片名一致（不含扩展名）")
+            raise DatasetError("dataset.no_frame_match")
 
         total = 0
         touched_frames: set[int] = set()

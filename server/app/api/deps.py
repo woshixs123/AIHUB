@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.i18n import api_error
 from app.core.security import decode_token
 from app.db.base import get_db
 from app.models import User
@@ -40,16 +41,16 @@ async def get_current_user(
 ) -> User:
     token = _extract_token(request, credentials)
     if not token:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "未提供认证令牌")
+        raise api_error(status.HTTP_401_UNAUTHORIZED, "auth.credentials_missing")
     try:
         payload = decode_token(token)
         user_id = int(payload["sub"])
     except Exception as exc:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "无效或过期的令牌") from exc
+        raise api_error(status.HTTP_401_UNAUTHORIZED, "auth.token_invalid") from exc
 
     user = await db.get(User, user_id)
     if user is None or not user.is_active:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "用户不存在或已禁用")
+        raise api_error(status.HTTP_401_UNAUTHORIZED, "auth.user_not_found_or_inactive")
     return user
 
 
@@ -57,7 +58,7 @@ async def get_current_superuser(
     user: Annotated[User, Depends(get_current_user)],
 ) -> User:
     if user.role != "superuser":
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "需要管理员权限")
+        raise api_error(status.HTTP_403_FORBIDDEN, "auth.admin_required")
     return user
 
 

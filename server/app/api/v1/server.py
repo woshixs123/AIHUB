@@ -20,13 +20,14 @@ from hashlib import sha1
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFile, status
+from fastapi import APIRouter, File, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DbSession, SuperUser
 from app.core import request_ttl
 from app.core.config import settings
+from app.core.i18n import api_error, translate
 from app.models import Request as LongTask
 from app.models import User
 from app.schemas.server import AboutOut, PluginsOut
@@ -136,17 +137,20 @@ def _branding_url(request: Request, kind: str) -> str:
 async def _store_branding(kind: str, file: UploadFile) -> None:
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in BRANDING_SUFFIXES[kind]:
-        raise HTTPException(
+        raise api_error(
             status.HTTP_400_BAD_REQUEST,
-            f"{kind} 只支持 {', '.join(BRANDING_SUFFIXES[kind])}，收到的是 {suffix or '无后缀'}",
+            "branding.suffix",
+            kind=kind,
+            allowed=", ".join(BRANDING_SUFFIXES[kind]),
+            suffix=suffix or translate("common.no_suffix"),
         )
     data = await file.read()
     if not data:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{kind} 文件是空的")
+        raise api_error(status.HTTP_400_BAD_REQUEST, "branding.empty", kind=kind)
     if len(data) > MAX_BRANDING_BYTES:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{kind} 超过 2MB，先压一下")
+        raise api_error(status.HTTP_400_BAD_REQUEST, "branding.too_large", kind=kind)
     if suffix == ".svg" and b"<svg" not in data.lower():
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "不是有效的 SVG 文件")
+        raise api_error(status.HTTP_400_BAD_REQUEST, "branding.invalid_svg")
 
     root = Path(settings.branding_root)
     root.mkdir(parents=True, exist_ok=True)
@@ -174,7 +178,7 @@ async def favicon() -> FileResponse:
     """
     path, _ = _resolved_branding("favicon")
     if not path.is_file():
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "站点图标不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "branding.favicon_not_found")
     return FileResponse(
         path,
         media_type=_BRANDING_MEDIA.get(path.suffix.lower(), "application/octet-stream"),
@@ -197,7 +201,11 @@ async def set_logo(
         action="branding.update",
         target_type="branding",
         target_id="logo",
-        summary=f"替换导航栏 logo（{file.filename}）",
+        summary=translate(
+            "audit.branding_replaced",
+            kind=translate("branding.kind.logo"),
+            filename=file.filename,
+        ),
         request=request,
     )
     await db.commit()
@@ -214,7 +222,7 @@ async def reset_logo(request: Request, admin: SuperUser, db: DbSession) -> None:
         action="branding.reset",
         target_type="branding",
         target_id="logo",
-        summary="恢复默认 logo",
+        summary=translate("audit.branding_reset", kind=translate("branding.kind.logo")),
         request=request,
     )
     await db.commit()
@@ -235,7 +243,11 @@ async def set_favicon(
         action="branding.update",
         target_type="branding",
         target_id="favicon",
-        summary=f"替换站点图标（{file.filename}）",
+        summary=translate(
+            "audit.branding_replaced",
+            kind=translate("branding.kind.favicon"),
+            filename=file.filename,
+        ),
         request=request,
     )
     await db.commit()
@@ -252,7 +264,7 @@ async def reset_favicon(request: Request, admin: SuperUser, db: DbSession) -> No
         action="branding.reset",
         target_type="branding",
         target_id="favicon",
-        summary="恢复默认站点图标",
+        summary=translate("audit.branding_reset", kind=translate("branding.kind.favicon")),
         request=request,
     )
     await db.commit()
@@ -272,7 +284,7 @@ async def annotation_formats() -> dict[str, list]:
         "enabled": True,
         "dimension": "2d",
         "display_name": "YOLO",
-        "description": "YOLO 检测数据集（labels/*.txt + data.yaml）",
+        "description": translate("server.yolo_plugin_description"),
     }
     return {"importers": [yolo], "exporters": [yolo]}
 
@@ -316,7 +328,7 @@ async def organizations() -> dict[str, Any]:
 
 @router.get("/organizations/{org_id}")
 async def organization_detail(org_id: int) -> dict[str, Any]:
-    raise HTTPException(status.HTTP_404_NOT_FOUND, "组织不存在")
+    raise api_error(status.HTTP_404_NOT_FOUND, "organization.not_found")
 
 
 @router.get("/invitations")
@@ -326,12 +338,12 @@ async def invitations() -> dict[str, Any]:
 
 @router.post("/invitations/{key}/accept", status_code=status.HTTP_204_NO_CONTENT)
 async def accept_invitation(key: str) -> None:
-    raise HTTPException(status.HTTP_404_NOT_FOUND, "邀请不存在")
+    raise api_error(status.HTTP_404_NOT_FOUND, "invitation.not_found")
 
 
 @router.post("/invitations/{key}/decline", status_code=status.HTTP_204_NO_CONTENT)
 async def decline_invitation(key: str) -> None:
-    raise HTTPException(status.HTTP_404_NOT_FOUND, "邀请不存在")
+    raise api_error(status.HTTP_404_NOT_FOUND, "invitation.not_found")
 
 
 @router.get("/consensus/merges")
@@ -420,10 +432,10 @@ async def list_requests(db: DbSession, user: CurrentUser) -> dict[str, Any]:
 async def get_request(request_id: int, db: DbSession, user: CurrentUser) -> dict[str, Any]:
     item = await db.get(LongTask, request_id)
     if item is None or (user.role != "superuser" and item.owner_id != user.id):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "请求不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "request.not_found")
     if request_ttl.is_expired(item.action, item.status, item.ended_at):
         # CVAT 里过期 job 已从 Redis 删除，fetch 不到 → 404
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "请求已过期")
+        raise api_error(status.HTTP_404_NOT_FOUND, "request.expired")
     owner = await db.get(User, item.owner_id) if item.owner_id else None
     return _request_to_json(item, owner)
 
@@ -439,15 +451,15 @@ async def download_request_result(
     """
     item = await db.get(LongTask, request_id)
     if item is None or (user.role != "superuser" and item.owner_id != user.id):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "请求不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "request.not_found")
     if request_ttl.is_expired(item.action, item.status, item.ended_at):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "请求已过期，产物已清理")
+        raise api_error(status.HTTP_404_NOT_FOUND, "request.expired_cleaned")
     if not item.output_path:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "该请求没有可下载的产物")
+        raise api_error(status.HTTP_404_NOT_FOUND, "request.no_artifact")
 
     path = Path(item.output_path)
     if not path.is_file():
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "产物文件已不存在，请重新导出")
+        raise api_error(status.HTTP_404_NOT_FOUND, "request.artifact_missing")
     return FileResponse(path, filename=path.name, media_type="application/zip")
 
 
@@ -455,10 +467,10 @@ async def download_request_result(
 async def cancel_request(request_id: int, db: DbSession, user: CurrentUser) -> None:
     item = await db.get(LongTask, request_id)
     if item is None or (user.role != "superuser" and item.owner_id != user.id):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "请求不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "request.not_found")
     if item.status in ("queued", "started"):
         item.status = "failed"
-        item.message = f"{item.message}\n已取消".strip()
+        item.message = f"{item.message}\n{translate('request.cancelled')}".strip()
         await db.commit()
 
 

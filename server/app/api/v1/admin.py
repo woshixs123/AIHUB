@@ -25,12 +25,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, Query, Request, status
 from sqlalchemy import delete, func, or_, select, text
 
 from app.api.deps import DbSession, SuperUser
 from app.api.v1 import server as server_api
 from app.core.config import settings
+from app.core.i18n import LocalizedError, api_error, api_error_from, label_of, translate
 from app.core.password import validate_password
 from app.core.security import hash_password
 from app.models import (
@@ -75,8 +76,8 @@ VERSION = server_api.VERSION
 def _check_password(password: str, min_length: int) -> None:
     try:
         validate_password(password, min_length)
-    except ValueError as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except (ValueError, LocalizedError) as exc:
+        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
 
 
 _GPU_CACHE: dict[str, Any] = {"at": 0.0, "cards": []}
@@ -148,7 +149,7 @@ async def _db_version(db) -> str:
     try:
         raw = str(await db.scalar(select(func.version())))
     except Exception:  # noqa: BLE001 取不到版本不该让整页 500
-        return "未知"
+        return translate("common.unknown")
     return raw.split(",")[0]
 
 
@@ -169,7 +170,7 @@ async def overview(request: Request, db: DbSession, _: SuperUser) -> dict[str, A
     for name in ("training_watch", "request_cleanup", "export_cache_cleanup"):
         tasks.setdefault(name, {})
     # 导出缓存清理是 cron 语义（0 点 / 12 点），把时刻告诉前端，避免误解成"没在跑"
-    tasks["export_cache_cleanup"]["schedule"] = "每天 0:00 / 12:00"
+    tasks["export_cache_cleanup"]["schedule"] = translate("admin.cache_cleanup_schedule")
 
     return {
         "version": VERSION,
@@ -232,15 +233,15 @@ async def update_settings(
     preview = await system_settings.load(db)
     preview.update({key: value for key, value in payload.values.items() if value is not None})
     if preview.get("email_verification") == "mandatory" and not mailer.resolve_config(preview)["configured"]:
-        raise HTTPException(
+        raise api_error(
             status.HTTP_400_BAD_REQUEST,
-            "开启「强制邮箱验证」前，请先填好系统邮箱地址与授权码，并发送一封测试邮件确认可用",
+            "admin.mail_verification_precondition",
         )
 
     try:
         touched = await system_settings.update(db, payload.values, admin.id)
-    except ValueError as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except (ValueError, LocalizedError) as exc:
+        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
 
     if touched:
         # 只记键名，不记值（里面有 SMTP 密码）
@@ -250,7 +251,7 @@ async def update_settings(
             action="setting.update",
             target_type="settings",
             target_id=",".join(touched)[:64],
-            summary=f"修改配置：{', '.join(touched)}",
+            summary=translate("audit.settings_updated", keys=", ".join(touched)),
             request=request,
         )
     await db.commit()
@@ -267,9 +268,9 @@ async def test_mail(
     try:
         await mailer.send_test(db, payload.to, payload.locale)
     except mailer.MailNotConfigured as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
     except mailer.MailSendError as exc:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"发信失败：{exc}") from exc
+        raise api_error(status.HTTP_502_BAD_GATEWAY, "auth.mail_failed", error=exc) from exc
 
     audit.record(
         db,
@@ -277,11 +278,11 @@ async def test_mail(
         action="mail.test",
         target_type="settings",
         target_id="smtp",
-        summary=f"测试发信 → {payload.to}",
+        summary=translate("audit.test_mail", to=payload.to),
         request=request,
     )
     await db.commit()
-    return {"detail": f"已发送到 {payload.to}，请查收（含垃圾箱）"}
+    return {"detail": translate("mail.test_sent", to=payload.to)}
 
 
 # ---------------------------------------------------------------------------
@@ -315,7 +316,7 @@ def _template_payload(name: str, cfg: dict[str, Any]) -> dict[str, Any]:
 
 def _require_template(name: str) -> None:
     if name not in mail_template.TEMPLATES:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"未知邮件模板：{name}")
+        raise api_error(status.HTTP_404_NOT_FOUND, "mail.template_unknown", name=name)
 
 
 @router.get("/mail-templates")
@@ -343,8 +344,8 @@ async def save_mail_template(
             },
             admin.id,
         )
-    except ValueError as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except (ValueError, LocalizedError) as exc:
+        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
 
     audit.record(
         db,
@@ -352,11 +353,15 @@ async def save_mail_template(
         action="mail_template.update",
         target_type="mail_template",
         target_id=name,
-        summary=f"修改邮件模板：{mail_template.TEMPLATES[name]['label']['zh']}（{payload.locale}）",
+        summary=translate(
+            "audit.mail_template_updated",
+            label=label_of(mail_template.TEMPLATES[name]["label"]),
+            lang=payload.locale,
+        ),
         request=request,
     )
     await db.commit()
-    return {"detail": "已保存"}
+    return {"detail": translate("common.saved")}
 
 
 @router.delete("/mail-templates/{name}")
@@ -384,11 +389,15 @@ async def reset_mail_template(
         action="mail_template.reset",
         target_type="mail_template",
         target_id=name,
-        summary=f"恢复默认邮件模板：{mail_template.TEMPLATES[name]['label']['zh']}（{'/'.join(targets)}）",
+        summary=translate(
+            "audit.mail_template_reset",
+            label=label_of(mail_template.TEMPLATES[name]["label"]),
+            locales="/".join(targets),
+        ),
         request=request,
     )
     await db.commit()
-    return {"detail": "已恢复默认"}
+    return {"detail": translate("common.default_restored")}
 
 
 @router.post("/mail-templates/{name}/preview")
@@ -506,9 +515,9 @@ async def create_user(
     _check_password(payload.password, cfg["password_min_length"])
 
     if await db.scalar(select(User).where(User.username == payload.username)):
-        raise HTTPException(status.HTTP_409_CONFLICT, "用户名已存在")
+        raise api_error(status.HTTP_409_CONFLICT, "auth.username_taken")
     if payload.email and await db.scalar(select(User).where(User.email == payload.email)):
-        raise HTTPException(status.HTTP_409_CONFLICT, "邮箱已被其他账号使用")
+        raise api_error(status.HTTP_409_CONFLICT, "user.email_taken")
 
     user = User(
         username=payload.username,
@@ -527,7 +536,7 @@ async def create_user(
         action="user.create",
         target_type="user",
         target_id=user.id,
-        summary=f"新建账号 {user.username}（{payload.role}）",
+        summary=translate("audit.user_created", username=user.username, role=payload.role),
         request=request,
     )
     await db.commit()
@@ -553,7 +562,7 @@ async def update_user(
 ) -> AdminUserOut:
     user = await db.get(User, user_id)
     if user is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "用户不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "user.not_found")
 
     changes: list[str] = []
     fields = payload.model_fields_set
@@ -562,29 +571,31 @@ async def update_user(
         email = (payload.email or "").strip() or None
         if email and email != user.email:
             if await db.scalar(select(User).where(User.email == email, User.id != user.id)):
-                raise HTTPException(status.HTTP_409_CONFLICT, "邮箱已被其他账号使用")
+                raise api_error(status.HTTP_409_CONFLICT, "user.email_taken")
         user.email = email
-        changes.append(f"邮箱→{email or '空'}")
+        changes.append(translate("audit.change_email", value=email or translate("common.empty")))
 
     if payload.role is not None and payload.role != user.role:
         if user.id == admin.id:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "不能修改自己的角色，请让另一位管理员操作")
+            raise api_error(status.HTTP_400_BAD_REQUEST, "admin.cannot_change_own_role")
         # 只在「把仍是启用状态的最后一个超管」降权时拦截；
         # 已经停用的超管不构成登录入口，因而不占这个名额。
         if user.role == "superuser" and user.is_active and await _superuser_count(db) <= 1:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "至少要保留一个启用中的管理员")
+            raise api_error(status.HTTP_400_BAD_REQUEST, "admin.last_admin")
         user.role = payload.role
-        changes.append(f"角色→{payload.role}")
+        changes.append(translate("audit.change_role", value=payload.role))
 
     if payload.is_active is not None and payload.is_active != user.is_active:
         if user.id == admin.id:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "不能停用自己的账号")
+            raise api_error(status.HTTP_400_BAD_REQUEST, "admin.cannot_disable_self")
         user.is_active = payload.is_active
-        changes.append("启用" if payload.is_active else "停用")
+        changes.append(translate("audit.change_enabled" if payload.is_active else "audit.change_disabled"))
 
     if payload.is_email_verified is not None and payload.is_email_verified != user.is_email_verified:
         user.is_email_verified = payload.is_email_verified
-        changes.append("邮箱已验证" if payload.is_email_verified else "邮箱未验证")
+        changes.append(
+            translate("audit.change_email_verified" if payload.is_email_verified else "audit.change_email_unverified")
+        )
 
     if changes:
         audit.record(
@@ -593,7 +604,11 @@ async def update_user(
             action="user.update",
             target_type="user",
             target_id=user.id,
-            summary=f"{user.username}：{'、'.join(changes)}",
+            summary=translate(
+                "audit.user_changes",
+                username=user.username,
+                changes=translate("common.item_separator").join(changes),
+            ),
             request=request,
         )
     await db.commit()
@@ -635,7 +650,7 @@ async def reset_password(
 
     user = await db.get(User, user_id)
     if user is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "用户不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "user.not_found")
 
     user.password_hash = hash_password(payload.password)
     audit.record(
@@ -644,7 +659,7 @@ async def reset_password(
         action="user.password",
         target_type="user",
         target_id=user.id,
-        summary=f"重置 {user.username} 的密码",
+        summary=translate("audit.password_reset", username=user.username),
         request=request,
     )
     await db.commit()
@@ -684,7 +699,11 @@ async def batch_status(
             action="user.batch_status",
             target_type="user",
             target_id=",".join(str(i) for i in payload.ids)[:64],
-            summary=f"{'启用' if payload.is_active else '停用'}：{', '.join(updated)}",
+            summary=translate(
+                "audit.users_batch_status",
+                action=translate("common.enabled" if payload.is_active else "common.disabled"),
+                users=", ".join(updated),
+            ),
             request=request,
         )
     await db.commit()
@@ -700,11 +719,11 @@ async def delete_user(
 ) -> None:
     user = await db.get(User, user_id)
     if user is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "用户不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "user.not_found")
     if user.id == admin.id:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "不能删除自己的账号")
+        raise api_error(status.HTTP_400_BAD_REQUEST, "admin.cannot_delete_self")
     if user.role == "superuser" and user.is_active and await _superuser_count(db) <= 1:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "至少要保留一个启用中的管理员")
+        raise api_error(status.HTTP_400_BAD_REQUEST, "admin.last_admin")
 
     # 外键是 ondelete="SET NULL"（project.py:38），删人不会连带删任务，
     # 但对方名下的项目/任务会变成"无主"。这里把数量写进审计，事后可追溯。
@@ -715,9 +734,11 @@ async def delete_user(
         action="user.delete",
         target_type="user",
         target_id=user.id,
-        summary=(
-            f"删除账号 {user.username}（遗留无主项目 {project_counts.get(user.id, 0)} 个、"
-            f"任务 {task_counts.get(user.id, 0)} 个）"
+        summary=translate(
+            "audit.user_deleted",
+            username=user.username,
+            projects=project_counts.get(user.id, 0),
+            tasks=task_counts.get(user.id, 0),
         ),
         request=request,
     )

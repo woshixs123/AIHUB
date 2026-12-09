@@ -23,6 +23,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from app.core.config import settings
+from app.core.i18n import LocalizedError
 
 # 与 data.py 的上传白名单保持一致：只要 PIL 能解的常见位图
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
@@ -30,7 +31,7 @@ IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
 ARCHIVE_EXTENSIONS = {".zip"}
 
 
-class ShareError(Exception):
+class ShareError(LocalizedError):
     """共享目录相关错误（路径越界、目录不存在等），由调用方转成 400。"""
 
 
@@ -44,7 +45,7 @@ def _resolve(relative: str) -> Path:
     cleaned = (relative or "").strip().replace("\\", "/").lstrip("/")
     target = (base / cleaned).resolve() if cleaned else base
     if target != base and base not in target.parents:
-        raise ShareError("路径超出共享目录范围")
+        raise ShareError("share.path_out_of_range")
     return target
 
 
@@ -95,7 +96,7 @@ def iter_images(server_files: list[str]) -> Iterator[tuple[str, bytes]]:
     for raw in server_files:
         path = _resolve(raw)
         if not path.exists():
-            raise ShareError(f"共享目录里找不到：{raw}")
+            raise ShareError("share.not_found_in_dir", path=raw)
         if path.is_file() and path.suffix.lower() in ARCHIVE_EXTENSIONS:
             with zipfile.ZipFile(path) as archive:
                 for member in sorted(archive.namelist()):
@@ -107,4 +108,4 @@ def iter_images(server_files: list[str]) -> Iterator[tuple[str, bytes]]:
             for image in _dir_images(path):
                 yield image.relative_to(base).as_posix(), image.read_bytes()
         else:
-            raise ShareError(f"不支持的文件类型：{path.name}（只支持图片或 zip）")
+            raise ShareError("share.unsupported_type", name=path.name)

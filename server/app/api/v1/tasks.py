@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
+from app.core.i18n import api_error
 from app.models import Job, Project, Task
 from app.schemas.common import Page
 from app.schemas.engine import TaskCreate, TaskOut, TaskUpdate
@@ -82,7 +83,7 @@ async def list_tasks(
 @router.post("", response_model=TaskOut, status_code=status.HTTP_201_CREATED)
 async def create_task(payload: TaskCreate, db: DbSession, user: CurrentUser) -> Task:
     if payload.project_id is not None and await db.get(Project, payload.project_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "项目不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "project.not_found")
 
     task = Task(
         project_id=payload.project_id,
@@ -106,7 +107,7 @@ async def _get_visible_task(task_id: int, db: DbSession, user: CurrentUser) -> T
         .where(Task.id == task_id)
     )
     if task is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "任务不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "task.not_found")
     if user.role != "superuser":
         project = await db.get(Project, task.project_id) if task.project_id else None
         visible = (
@@ -115,7 +116,7 @@ async def _get_visible_task(task_id: int, db: DbSession, user: CurrentUser) -> T
             or (project is not None and user.id in (project.owner_id, project.assignee_id))
         )
         if not visible:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "任务不存在")
+            raise api_error(status.HTTP_404_NOT_FOUND, "task.not_found")
     await _attach_progress([task], db)
     return task
 
@@ -140,6 +141,6 @@ async def update_task(
 async def delete_task(task_id: int, db: DbSession, user: CurrentUser) -> None:
     task = await _get_visible_task(task_id, db, user)
     if user.role != "superuser" and task.owner_id != user.id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "仅创建人或管理员可删除")
+        raise api_error(status.HTTP_403_FORBIDDEN, "common.delete_owner_only")
     await db.delete(task)
     await db.commit()

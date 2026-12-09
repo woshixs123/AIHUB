@@ -14,9 +14,10 @@ selectinload 取好了对象（避免序列化时触发懒加载报 MissingGreen
 
 from __future__ import annotations
 
-from fastapi import HTTPException, status
+from fastapi import status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.i18n import api_error
 from app.models import Job, Project, Task, User
 
 
@@ -44,14 +45,14 @@ async def is_job_visible(job: Job, user: User, db: AsyncSession) -> bool:
 async def require_job(job: Job | None, user: User, db: AsyncSession) -> Job:
     """作业不可见时统一按 404 处理（不暴露资源是否存在）。"""
     if job is None or not await is_job_visible(job, user, db):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "作业不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "job.not_found")
     return job
 
 
 async def get_visible_task(task_id: int, db: AsyncSession, user: User) -> Task:
     task = await db.get(Task, task_id)
     if task is None or not await is_task_visible(task, user, db):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "任务不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "task.not_found")
     return task
 
 
@@ -64,5 +65,5 @@ async def is_project_visible(project: Project, user: User) -> bool:
 async def get_visible_project(project_id: int, db: AsyncSession, user: User) -> Project:
     project = await db.get(Project, project_id)
     if project is None or not await is_project_visible(project, user):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "项目不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "project.not_found")
     return project

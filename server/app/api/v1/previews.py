@@ -7,11 +7,12 @@ AIHUB 的图片本身就在本地条目里，直接返回该对象首帧图片�
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, status
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DbSession
+from app.core.i18n import api_error
 from app.models import Asset, Job, Project, Task
 from app.services import storage
 
@@ -20,10 +21,10 @@ router = APIRouter(tags=["previews"])
 
 def _preview_response(asset: Asset | None) -> FileResponse:
     if asset is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "暂无预览图")
+        raise api_error(status.HTTP_404_NOT_FOUND, "preview.empty")
     path = storage.resolve_path(asset.rel_path)
     if not path.exists():
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "暂无预览图")
+        raise api_error(status.HTTP_404_NOT_FOUND, "preview.empty")
     return FileResponse(path, media_type=asset.mime or "image/jpeg")
 
 
@@ -41,7 +42,7 @@ async def task_preview(
     task_id: int, db: DbSession, _: CurrentUser
 ) -> FileResponse:
     if await db.get(Task, task_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "任务不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "task.not_found")
     return _preview_response(await _first_asset(task_id, db))
 
 
@@ -49,7 +50,7 @@ async def task_preview(
 async def job_preview(job_id: int, db: DbSession, _: CurrentUser) -> FileResponse:
     job = await db.get(Job, job_id)
     if job is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "作业不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "job.not_found")
     return _preview_response(await _first_asset(job.task_id, db, job.start_frame))
 
 
@@ -58,11 +59,11 @@ async def project_preview(
     project_id: int, db: DbSession, _: CurrentUser
 ) -> FileResponse:
     if await db.get(Project, project_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "项目不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "project.not_found")
     # 项目没有自己的图片，取项目下第一个任务的图片；没有任务就 404
     task_id = await db.scalar(
         select(Task.id).where(Task.project_id == project_id).order_by(Task.id).limit(1)
     )
     if task_id is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "暂无预览图")
+        raise api_error(status.HTTP_404_NOT_FOUND, "preview.empty")
     return _preview_response(await _first_asset(task_id, db))

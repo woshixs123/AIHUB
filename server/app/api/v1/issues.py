@@ -15,10 +15,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, status
 from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DbSession
+from app.core.i18n import api_error
 from app.models import Comment, Issue, Job, Project, Task, User
 from app.services.access import is_job_visible, require_job
 
@@ -150,13 +151,13 @@ async def create_issue(payload: dict, db: DbSession, user: CurrentUser) -> dict[
     job_id = payload.get("job")
     frame = payload.get("frame")
     if not isinstance(job_id, int) or not isinstance(frame, int):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "缺少 job 或 frame")
+        raise api_error(status.HTTP_400_BAD_REQUEST, "issue.target_required")
 
     await require_job(await db.get(Job, job_id), user, db)
 
     position = payload.get("position") or []
     if not isinstance(position, list) or len(position) < 4 or len(position) % 2:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "position 必须是偶数个坐标")
+        raise api_error(status.HTTP_400_BAD_REQUEST, "issue.position_even")
 
     issue = Issue(
         job_id=job_id,
@@ -192,7 +193,7 @@ async def update_issue(
 ) -> dict[str, Any]:
     issue = await db.get(Issue, issue_id)
     if issue is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "问题单不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "issue.not_found")
     await require_job(await db.get(Job, issue.job_id), user, db)
 
     if "resolved" in payload:
@@ -210,7 +211,7 @@ async def update_issue(
 async def delete_issue(issue_id: int, db: DbSession, user: CurrentUser) -> None:
     issue = await db.get(Issue, issue_id)
     if issue is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "问题单不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "issue.not_found")
     await require_job(await db.get(Job, issue.job_id), user, db)
     await db.delete(issue)
     await db.commit()
@@ -226,7 +227,7 @@ async def list_issue_comments(issue_id: int, db: DbSession, user: CurrentUser) -
     """兼容入口：等价 `/comments?issue_id=`（CVAT 用它做嵌套读取）。"""
     issue = await db.get(Issue, issue_id)
     if issue is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "问题单不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "issue.not_found")
     await require_job(await db.get(Job, issue.job_id), user, db)
 
     rows = list(await db.scalars(
@@ -253,7 +254,7 @@ async def list_comments(
     elif issue_id is not None:
         issue = await db.get(Issue, issue_id)
         if issue is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "问题单不存在")
+            raise api_error(status.HTTP_404_NOT_FOUND, "issue.not_found")
         await require_job(await db.get(Job, issue.job_id), user, db)
         stmt = stmt.where(Comment.issue_id == issue_id)
     elif allowed is not None:
@@ -271,14 +272,14 @@ async def list_comments(
 async def create_comment(payload: dict, db: DbSession, user: CurrentUser) -> dict[str, Any]:
     issue_id = payload.get("issue")
     if not isinstance(issue_id, int):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "缺少 issue")
+        raise api_error(status.HTTP_400_BAD_REQUEST, "issue.required")
 
     issue = await db.get(Issue, issue_id)
     if issue is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "问题单不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "issue.not_found")
     job = await db.get(Job, issue.job_id)
     if job is None or not await is_job_visible(job, user, db):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "问题单不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "issue.not_found")
 
     comment = Comment(
         issue_id=issue_id,
@@ -297,7 +298,7 @@ async def update_comment(
 ) -> dict[str, Any]:
     comment = await db.get(Comment, comment_id)
     if comment is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "评论不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "comment.not_found")
     issue = await db.get(Issue, comment.issue_id)
     if issue is not None:
         await require_job(await db.get(Job, issue.job_id), user, db)
@@ -314,7 +315,7 @@ async def update_comment(
 async def delete_comment(comment_id: int, db: DbSession, user: CurrentUser) -> None:
     comment = await db.get(Comment, comment_id)
     if comment is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "评论不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "comment.not_found")
     issue = await db.get(Issue, comment.issue_id)
     if issue is not None:
         await require_job(await db.get(Job, issue.job_id), user, db)

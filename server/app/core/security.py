@@ -57,5 +57,5 @@ def decode_scoped_token(token: str, scope: str) -> int:
     """校验 scope 后返回 user_id；scope 不符或过期抛异常。"""
     payload = decode_token(token)
     if payload.get("scope") != scope:
-        raise ValueError("令牌用途不匹配")
+        raise ValueError("unexpected token scope")
     return int(payload["sub"])

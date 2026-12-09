@@ -13,10 +13,11 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, status
 from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DbSession
+from app.core.i18n import LocalizedError, api_error, api_error_from
 from app.core.password import validate_password
 from app.core.security import hash_password
 from app.models import User
@@ -46,38 +47,38 @@ async def update_user(
 ) -> User:
     user = await db.get(User, user_id)
     if user is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "用户不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "user.not_found")
 
     is_admin = current.role == "superuser"
     is_self = user.id == current.id
     # users.rego：view 允许自己；update 只对 UPDATE_PERSONAL_DATA 放行给自己
     if not (is_admin or is_self):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "只能修改自己的资料")
+        raise api_error(status.HTTP_403_FORBIDDEN, "user.self_only")
 
     if not is_admin:
         # update:email / update:permissions 没有 self 分支，只有 admin 有
         if payload.email is not None and payload.email != user.email:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, "邮箱只能由管理员修改")
+            raise api_error(status.HTTP_403_FORBIDDEN, "user.email_admin_only")
         if payload.role is not None or payload.is_active is not None:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, "角色与启用状态只能由管理员修改")
+            raise api_error(status.HTTP_403_FORBIDDEN, "user.role_active_admin_only")
         # password 不在 rego 的 personal_data 映射里：本人改口令走
         # POST /api/auth/password/change（要校验旧口令），不能从 PATCH 绕过去
         if payload.password:
-            raise HTTPException(
-                status.HTTP_403_FORBIDDEN, "请通过修改密码接口（/api/auth/password/change）操作"
+            raise api_error(
+                status.HTTP_403_FORBIDDEN, "user.password_via_endpoint"
             )
 
     # 防止管理员把自己降权/停用后再也进不来（只能用脚本救）
     if is_admin and is_self and (payload.role is not None or payload.is_active is not None):
-        raise HTTPException(
+        raise api_error(
             status.HTTP_400_BAD_REQUEST,
-            "不能修改自己的角色或启用状态，请让另一位管理员操作",
+            "user.role_admin_only",
         )
 
     if payload.email is not None and payload.email != user.email:
         dup = await db.scalar(select(User).where(User.email == payload.email, User.id != user.id))
         if dup is not None:
-            raise HTTPException(status.HTTP_409_CONFLICT, "邮箱已被其他账号使用")
+            raise api_error(status.HTTP_409_CONFLICT, "user.email_taken")
         user.email = payload.email or None
 
     if payload.role is not None:
@@ -93,8 +94,8 @@ async def update_user(
         cfg = await system_settings.load(db)
         try:
             validate_password(payload.password, cfg["password_min_length"])
-        except ValueError as exc:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        except (ValueError, LocalizedError) as exc:
+            raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
         user.password_hash = hash_password(payload.password)
 
     await db.commit()

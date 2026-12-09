@@ -26,11 +26,13 @@ from typing import Any
 
 import numpy as np
 
+from app.core.i18n import LocalizedError
+
 # 同时缓存多少帧的图像特征：sam2.1_t 约 16MB/帧，SAM1 约 4MB/帧
 MAX_CACHED_FRAMES = 6
 
 
-class SamError(Exception):
+class SamError(LocalizedError):
     """交互式分割的业务错误，接口层转 400。"""
 
 
@@ -93,7 +95,7 @@ class _Engine:
         try:
             self.device = require_cuda()
         except GpuUnavailable as exc:
-            raise SamError(str(exc)) from exc
+            raise SamError(exc.key, **exc.params) from exc
         self.model.to(self.device)
         self.frames: OrderedDict[Any, tuple[dict, tuple[int, int]]] = OrderedDict()
         self.lock = threading.Lock()
@@ -105,7 +107,7 @@ class _Engine:
         with self.torch.inference_mode():
             self.model.predict(dummy, points=[[8, 8]], labels=[1], verbose=False)
         if self.model.predictor is None:  # 老版本可能不缓存 predictor
-            raise SamError("SAM 权重加载后拿不到 predictor，请确认 ultralytics 版本")
+            raise SamError("sam.no_predictor")
         return self.model.predictor
 
     def _threshold(self) -> float:
@@ -120,12 +122,12 @@ class _Engine:
 
         image = _imread(image_path)
         if image is None:
-            raise SamError("读不到这一帧的图片")
+            raise SamError("sam.frame_unreadable")
         with self.torch.inference_mode():
             self.predictor.set_image(image)
         features = self.predictor.features
         if features is None:
-            raise SamError("图像编码失败")
+            raise SamError("sam.encode_failed")
         entry = (features, (int(image.shape[0]), int(image.shape[1])))
         self.frames[key] = entry
         while len(self.frames) > MAX_CACHED_FRAMES:
@@ -239,7 +241,7 @@ def segment(
         label_values.extend([0.0] * len(flat))
 
     if not coords:
-        raise SamError("没有提示：至少提供一个框或一个点")
+        raise SamError("sam.no_prompt")
 
     points = np.asarray(coords, dtype=np.float32)[None]  # (1, K, 2)
     labels = np.asarray(label_values, dtype=np.float32)[None]  # (1, K)

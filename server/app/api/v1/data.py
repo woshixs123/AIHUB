@@ -7,7 +7,7 @@ import io
 import zipfile
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, Query, Request, status
 from fastapi.responses import Response
 from PIL import Image
 from sqlalchemy import select
@@ -15,6 +15,7 @@ from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from app.api.deps import CurrentUser, DbSession
 from app.core.constants import CHUNK_SIZE
+from app.core.i18n import api_error, api_error_from, translate
 from app.models import Asset, Job, Task
 from app.models import Request as LongTask
 from app.services import share, storage
@@ -79,8 +80,8 @@ def _register_image(task: Task, data: bytes, name: str, frame: int, db: DbSessio
         width, height = img.size
         ext = (img.format or "jpg").lower()
     except Exception as exc:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, f"无法识别的图片: {name}"
+        raise api_error(
+            status.HTTP_400_BAD_REQUEST, "data.image_unrecognized", name=name
         ) from exc
 
     rel_path, sha256 = storage.save_image(data, ext)
@@ -112,8 +113,8 @@ def _ingest_share_files(start_frame: int, server_files: list[str]) -> list[dict]
             width, height = img.size
             ext = (img.format or "jpg").lower()
         except Exception as exc:
-            raise HTTPException(
-                status.HTTP_400_BAD_REQUEST, f"无法识别的图片: {name}"
+            raise api_error(
+                status.HTTP_400_BAD_REQUEST, "data.image_unrecognized", name=name
             ) from exc
         rel_path, sha256 = storage.save_image(data, ext)
         rows.append({
@@ -135,7 +136,7 @@ async def _store_share_files(task: Task, server_files: list[str], db: DbSession)
     try:
         rows = await asyncio.to_thread(_ingest_share_files, start_frame, server_files)
     except share.ShareError as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
 
     for row in rows:
         db.add(Asset(task_id=task.id, **row))
@@ -164,7 +165,7 @@ async def upload_images(
     """
     task = await _get_visible_task(task_id, db, user)
     if user.role != "superuser" and task.owner_id != user.id and task.assignee_id != user.id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "仅创建人/分配人可上传")
+        raise api_error(status.HTTP_403_FORBIDDEN, "data.upload_forbidden")
 
     is_start = bool(request.headers.get("Upload-Start"))
     is_finish = bool(request.headers.get("Upload-Finish"))
@@ -205,9 +206,9 @@ async def upload_images(
         if isinstance(remote, list) and any(str(item).strip() for item in remote):
             # 远程 URL 要服务端反抓 + 校验，云存储要整套 cloud_provider，目前都没做。
             # 给一条明确的错误，别让用户拿到一个 0 帧的空任务。
-            raise HTTPException(
+            raise api_error(
                 status.HTTP_400_BAD_REQUEST,
-                "暂不支持远程 URL / 云存储导入，请用「共享目录」或本地上传",
+                "data.remote_unsupported",
             )
 
     if server_files and not files:
@@ -233,7 +234,7 @@ async def upload_images(
             subresource="dataset",
             status="finished",
             progress=1,
-            message="任务数据已就绪",
+            message=translate("data.ready"),
             started_at=now,
             ended_at=now,
         )
@@ -271,11 +272,11 @@ async def get_chunk(
     assets = await _job_assets(job, db)
 
     if type != "chunk":
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "仅支持 type=chunk")
+        raise api_error(status.HTTP_400_BAD_REQUEST, "data.chunk_only")
 
     chunk_assets = assets[index * CHUNK_SIZE:(index + 1) * CHUNK_SIZE]
     if not chunk_assets:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "chunk 不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "data.chunk_not_found")
 
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as zf:

@@ -342,6 +342,43 @@ const STATUS_LABEL: Record<string, string> = { annotation: t('Annotation'), ... 
   取自 `cvat/apps/iam/templates/authentication/password_reset_key_{subject.txt,message.html}`；
   上游没有的（账号创建通知、测试邮件、按钮文案）自撰并在代码注释里标注。
 
+**P6 落地情况（2026-12-09）**：
+
+- 新增 `app/locales/messages.py`（`MESSAGES: {key: {zh, en}}`，约 200 条）与
+  `app/core/i18n.py`（`translate()` / `api_error()` / `api_error_from()` / `LocalizedError` /
+  `LocaleMiddleware`）。**契约不变**，仍是 `{"detail": "..."}`，只是按请求语言选一份译文。
+- 语言来源：`X-Locale` → `Accept-Language` → `zh`。优先 `X-Locale` 是因为浏览器会自动给
+  `Accept-Language` 填系统语言，会把站内偏好覆盖掉；主站 `aihub-core/src/axios-config.ts` 的
+  请求拦截器与后台 `admin/api.ts` 都注入这个头（库层直接读 `localStorage['aihub-language']`，
+  不反向依赖 `ui/src/i18n`）。
+- `LocaleMiddleware` 是**纯 ASGI 中间件**（不是 `BaseHTTPMiddleware`），用 `ContextVar` 传语言，
+  不额外拷贝上下文。
+- API 层：123 处 `HTTPException(中文)` 全部改为 `api_error(status, "key", **params)`；
+  服务层异常的 `str(exc)` 改用 `api_error_from()`，自动识别 `LocalizedError` 并重取译文。
+- 服务层：`BackupError` / `DatasetError` / `TrainingError` / `SamError` / `InferenceError` /
+  `ShareError` / `GpuUnavailable` / `MailSendError` / `MailNotConfigured` 统一继承
+  `LocalizedError`，构造改为 `(key, **params)`；`str(exc)` 仍返回当前语言译文，日志观感不变。
+- 顺带本地化的"非错误"文案：`Request.message`（导出/导入/自动标注进度与结果）、训练
+  `state.json` 的 message、`audit_logs.summary`（**按写入时的语言落库**，历史记录不随界面
+  语言重写）、操作回执（`{"detail": "已保存"}` 等）、重置密码链接提示、配置项校验消息。
+- 配置项：`system_settings.SCHEMA` 的 `label` 改成 `{zh, en}`，新增 `label_of()`；
+  `public_schema()` 按当前语言出 label；`_coerce()` 改抛 `LocalizedError`（原 `ValueError`），
+  捕获点改为 `except (ValueError, LocalizedError)`。`core/password.py` 同改。
+- 邮件：`render_mail` / `send_*` 的 `locale` 默认改为 `None`（= 取当前请求语言），
+  P5 留的"调用点暂不传"已接上；训练子进程通过 `config["locale"]` 拿到父进程语言
+  （子进程没有请求上下文）。
+- 占位符命名约束：`translate(key, locale=..., **params)` 的 `locale` / `key` 是形参名，
+  **消息里不能出现 `{locale}` / `{key}`**，用 `{lang}` / `{name}` 代替（已踩过一次）。
+
+**已知边界（P6 未覆盖，P7 视需要补）**：
+
+- `cli.py`（约 100 条）：`aihub init/run/doctor` 的终端输出，面向运维，保持中文。
+- `services/backup.py`（约 28 条）：导入时 `ignored` 清单的原因说明（"标签「X」本系统不支持"
+  之类），随导出产物落在 zip 里，属一次性文档。
+- `services/trainer_worker.py` 的逐轮日志与 `print`（`[aihub] ... 开始训练`）：训练日志流，
+  与 ultralytics 自己的英文输出混排。
+- 所有 `logger.*` 的运维日志保持中文（不面向终端用户）。
+
 ### 4.10 用户偏好持久化
 
 **一期（推荐先做）**：仅 `localStorage`，零迁移。
@@ -361,7 +398,7 @@ const STATUS_LABEL: Record<string, string> = { annotation: t('Annotation'), ... 
 | **P3 标注页** ✅ | `components/annotation-page` + `containers/annotation-page` + `labels-editor` + `aihub-canvas` 画布文本 | ~700 | ~80 | 3.5 天 |
 | **P4 新增功能** ✅ | `trainings-page`、`models-page`、`model-runner-modal`、`storage`、`file-manager`、`shortcuts-dialog` | ~250 | ~25 | 1.5 天 |
 | **P5 管理后台** ✅ | `src/admin/**`（170 条）+ 双语邮件模板编辑 | ~180 | ~15 | 1.5 天 |
-| **P6 后端** | `api/v1`(214) + `services`(256) + `schemas/models`(30) + 邮件模板 | ~500 | ~45 | 2.5 天 |
+| **P6 后端** ✅ | `api/v1`(214) + `services`(256) + `schemas/models`(30) + 邮件模板 | ~500 | ~45 | 2.5 天 |
 | **P7 收尾** | 全量残留扫描、双语截图回归、文档（key 规范/新增语言流程） | — | — | 1 天 |
 | **合计** | | **~2167 + 617** | **~260** | **~15.5 天** |
 

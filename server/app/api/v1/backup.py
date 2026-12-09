@@ -27,11 +27,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, Request, Response, status
 from fastapi.responses import FileResponse
 
 from app.api.deps import CurrentUser, DbSession
 from app.core.config import settings
+from app.core.i18n import api_error, api_error_from, translate
 from app.models import Request as LongTask
 from app.services import backup
 from app.services.access import get_visible_project, get_visible_task
@@ -180,7 +181,7 @@ async def _export(
             started=started,
         )
         await db.commit()
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
 
     # 前端在导出弹窗里让用户填备份文件名（默认 backup_task_{{id}}.zip），
     # 上游把它当下载时的文件名；本项目直接把产物命名成它，请求页下载即所见。
@@ -201,7 +202,7 @@ async def _export(
         subresource="backup",
         status="finished",
         progress=1,
-        message=f"已备份 {result.frames} 帧、{result.shapes} 个对象",
+        message=translate("backup.exported", frames=result.frames, shapes=result.shapes),
         output_path=str(result.zip_path),
         started_at=started,
         ended_at=datetime.now(UTC),
@@ -248,15 +249,15 @@ async def _download(db: DbSession, user: CurrentUser, *, rq_id: int, target_type
     """``BackupMixin.download_backup``：按 rq_id 取回导出产物。"""
     rq = await db.get(LongTask, rq_id)
     if rq is None or (user.role != "superuser" and rq.owner_id != user.id):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "请求不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "request.not_found")
     if rq.target_type != target_type or rq.target_id != target_id or rq.subresource != "backup":
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "请求不存在")
+        raise api_error(status.HTTP_404_NOT_FOUND, "request.not_found")
     if not rq.output_path:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "该请求没有可下载的产物")
+        raise api_error(status.HTTP_404_NOT_FOUND, "request.no_artifact")
 
     path = Path(rq.output_path)
     if not path.is_file():
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "产物文件已不存在，请重新导出")
+        raise api_error(status.HTTP_404_NOT_FOUND, "request.artifact_missing")
     return FileResponse(path, filename=path.name, media_type="application/zip")
 
 
@@ -310,8 +311,8 @@ async def _import(
     owner_id = user.id
     archive = await _receive_archive(request, user)
     if archive is None:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, "没有收到备份文件，请重新上传"
+        raise api_error(
+            status.HTTP_400_BAD_REQUEST, "backup.no_file"
         )
 
     try:
@@ -332,7 +333,7 @@ async def _import(
             started=started,
         )
         await db.commit()
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
     except Exception as exc:  # noqa: BLE001 包体损坏等未预期错误也要落痕
         archive.unlink(missing_ok=True)
         await db.rollback()
@@ -342,15 +343,15 @@ async def _import(
             action="import",
             target_type=target_type,
             target_id=None,
-            message=f"备份解析失败：{exc}",
+            message=translate("backup.parse_failed", error=exc),
             started=started,
         )
         await db.commit()
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"备份解析失败：{exc}") from exc
+        raise api_error(status.HTTP_400_BAD_REQUEST, "backup.parse_failed", error=exc) from exc
 
-    message = f"已从备份还原 {result.frames} 帧、{result.shapes} 个对象"
+    message = translate("backup.restored", frames=result.frames, shapes=result.shapes)
     if result.skipped:
-        message += f"，跳过 {len(result.skipped)} 项"
+        message += translate("backup.restored_skipped", count=len(result.skipped))
 
     rq = LongTask(
         owner_id=owner_id,

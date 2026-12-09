@@ -29,6 +29,8 @@ async function request<T>(path: string, init: RequestInit = {}, prefix = '/api/a
     if (init.body && typeof init.body === 'string') {
         headers['Content-Type'] = 'application/json';
     }
+    // 后端按 X-Locale 选译文（见 server/app/core/i18n.py）；主站的 axios 拦截器做同一件事
+    headers['X-Locale'] = i18n.language === 'en' ? 'en' : 'zh';
 
     const response = await fetch(`${prefix}${path}`, { ...init, headers });
     if (response.status === 204) {

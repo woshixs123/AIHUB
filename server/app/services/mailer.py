@@ -20,16 +20,17 @@ from datetime import datetime
 from email.message import EmailMessage
 from email.utils import formataddr
 
+from app.core.i18n import LocalizedError, get_locale, translate
 from app.services import mail_template, system_settings
 
 logger = logging.getLogger(__name__)
 
 
-class MailNotConfigured(RuntimeError):
+class MailNotConfigured(LocalizedError):
     """还没有配置邮箱地址 / 授权码。"""
 
 
-class MailSendError(RuntimeError):
+class MailSendError(LocalizedError):
     """SMTP 连上了但发信失败（认证错、收件人被拒等）。"""
 
 
@@ -141,7 +142,7 @@ def _send_sync(resolved: dict, to: str, subject: str, html: str, text: str) -> N
     message["Subject"] = subject
     message["From"] = formataddr((resolved["from_name"] or "AIHUB", resolved["from_email"]))
     message["To"] = to
-    message.set_content(text or "请用支持 HTML 的邮件客户端查看。")
+    message.set_content(text or translate("mail.plain_text_hint"))
     message.add_alternative(html, subtype="html")
 
     host, port = resolved["host"], int(resolved["port"])
@@ -162,19 +163,16 @@ def _send_sync(resolved: dict, to: str, subject: str, html: str, text: str) -> N
                 client.login(username, password)
             client.send_message(message)
     except smtplib.SMTPAuthenticationError as exc:
-        raise MailSendError(
-            "授权码校验失败。请确认填的是邮箱的「授权码」而不是登录密码"
-            "（QQ/163 需要在网页版邮箱设置里开启 SMTP 服务并生成授权码）",
-        ) from exc
+        raise MailSendError("mail.auth_code_invalid") from exc
     except smtplib.SMTPException as exc:
         raise MailSendError(str(exc)) from exc
     except OSError as exc:
-        raise MailSendError(f"连接 {host}:{port} 失败：{exc}") from exc
+        raise MailSendError("mail.connect_failed", host=host, port=port, error=exc) from exc
 
 
 async def _deliver(resolved: dict, to: str, subject: str, html: str, text: str = "") -> None:
     if not resolved["configured"]:
-        raise MailNotConfigured("还没有配置系统邮箱（需要邮箱地址 + 授权码）")
+        raise MailNotConfigured("mail.not_configured")
     # smtplib 是同步阻塞的，丢到线程池避免卡住事件循环（单次最长 20s）
     await asyncio.to_thread(_send_sync, resolved, to, subject, html, text)
 
@@ -196,13 +194,15 @@ def render_mail(
     cfg: dict,
     name: str,
     variables: dict,
-    locale: str = mail_template.DEFAULT_LOCALE,
+    locale: str | None = None,
 ) -> tuple[str, str]:
     """渲染模板，返回 (主题, HTML)。主题里的换行会被压掉，避免被邮件客户端截断。
 
     ``locale`` 决定用哪一份语言档（docs/i18n-plan.md §4.9）；缺该档内容时
     ``mail_template.resolve`` 内部会回落中文。
     """
+    # 调用点不传 locale 时按当前请求语言（X-Locale → Accept-Language → zh）
+    locale = locale or get_locale()
     subject_tpl, body_tpl = _template_parts(cfg, name, locale)
     merged = {**_base_variables(cfg), **variables}
     subject = mail_template.render(subject_tpl, merged).replace("\n", " ").strip()
@@ -221,7 +221,7 @@ def plain_text(html: str) -> str:
     return text.strip()
 
 
-async def send_test(db, to: str, locale: str = mail_template.DEFAULT_LOCALE) -> None:
+async def send_test(db, to: str, locale: str | None = None) -> None:
     """后台「发送测试邮件」按钮。"""
     cfg = await system_settings.load(db)
     resolved = resolve_config(cfg)
@@ -233,7 +233,7 @@ async def send_test(db, to: str, locale: str = mail_template.DEFAULT_LOCALE) -> 
 
 async def send_verification(
     db, to: str, username: str, link: str, expire_hours: int = 24,
-    locale: str = mail_template.DEFAULT_LOCALE,
+    locale: str | None = None,
 ) -> None:
     """注册后的邮箱验证邮件（对应 CVAT 的 email_confirmation）。"""
     cfg = await system_settings.load(db)
@@ -249,7 +249,7 @@ async def send_verification(
 
 async def send_password_reset(
     db, to: str, username: str, link: str, expire_hours: int = 2,
-    locale: str = mail_template.DEFAULT_LOCALE,
+    locale: str | None = None,
 ) -> None:
     """密码重置邮件（P1 的忘记密码流程会用到）。"""
     cfg = await system_settings.load(db)
@@ -265,7 +265,7 @@ async def send_password_reset(
 
 async def send_account_created(
     db, to: str, username: str, password: str, link: str,
-    locale: str = mail_template.DEFAULT_LOCALE,
+    locale: str | None = None,
 ) -> None:
     """管理员建号后的通知邮件。"""
     cfg = await system_settings.load(db)
