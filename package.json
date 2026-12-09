@@ -14,7 +14,8 @@
   "scripts": {
     "dev:ui": "npm run dev -w aihub-ui",
     "build": "npm run build -w aihub-data && npm run build -w aihub-core && npm run build -w aihub-canvas && npm run build -w aihub-ui",
-    "typecheck": "npm run typecheck -ws --if-present"
+    "typecheck": "npm run typecheck -ws --if-present",
+    "api:check": "node scripts/api-check.mjs"
   },
   "allowScripts": {
     "esbuild@0.25.12": true
