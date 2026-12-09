@@ -12,8 +12,10 @@ import Progress from 'antd/lib/progress';
 
 import { shallowEqual } from 'utils/redux';
 import { CombinedState } from 'reducers';
+import { useTranslation } from 'react-i18next';
 
 function UploadFileStatusModal(): JSX.Element {
+    const { t } = useTranslation();
     const {
         id: importingId,
         progress: importingProgress,
@@ -29,7 +31,7 @@ function UploadFileStatusModal(): JSX.Element {
 
     return (
         <Modal
-            title='正在上传文件'
+            title={t('Uploading the file')}
             open={!!importingId && importingProgress < 100}
             closable={false}
             footer={null}

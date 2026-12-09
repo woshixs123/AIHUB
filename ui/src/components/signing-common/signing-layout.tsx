@@ -7,9 +7,13 @@ import React from 'react';
 import { useSelector } from 'react-redux';
 import { CombinedState } from 'reducers';
 import Layout from 'antd/lib/layout';
+import Button from 'antd/lib/button';
 import { Col, Row } from 'antd/lib/grid';
 import Title from 'antd/lib/typography/Title';
+import { useTranslation } from 'react-i18next';
 import CVATLogo from 'components/common/cvat-logo';
+import { getLanguage, normalizeLanguage, setLanguage } from 'i18n';
+import type { Language } from 'i18n';
 import SVGSigningBackground from '../../assets/signing-background.svg';
 
 interface SignInLayoutComponentProps {
@@ -53,6 +57,10 @@ function SignInLayout(props: SignInLayoutComponentProps): JSX.Element {
     const { children } = props;
     const { Content, Header } = Layout;
     const subtitle = useSelector((state: CombinedState) => state.about.server.subtitle);
+    const { i18n } = useTranslation();
+    // 登录页没有 header 用户菜单，语言入口只能放在这里；
+    // 用 i18n.language 而不是 getLanguage()，切换后 useTranslation 会触发重渲染
+    const language: Language = normalizeLanguage(i18n.language || getLanguage());
 
     const titleSizes = {
         xs: { span: 0 },
@@ -74,6 +82,23 @@ function SignInLayout(props: SignInLayoutComponentProps): JSX.Element {
         <Layout>
             <SVGSigningBackground className='cvat-signing-background' />
             <Header className='cvat-signing-header'>
+                <div className='cvat-signing-language'>
+                    <Button
+                        type='text'
+                        className={language === 'zh' ? 'cvat-signing-language-active' : ''}
+                        onClick={() => setLanguage('zh')}
+                    >
+                        中文
+                    </Button>
+                    <span className='cvat-signing-language-divider'>/</span>
+                    <Button
+                        type='text'
+                        className={language === 'en' ? 'cvat-signing-language-active' : ''}
+                        onClick={() => setLanguage('en')}
+                    >
+                        English
+                    </Button>
+                </div>
                 <Row className='cvat-signing-header-logo-wrapper' justify='center' align='middle'>
                     <Col {...logoSizes}>
                         <CVATLogo />

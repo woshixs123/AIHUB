@@ -17,6 +17,8 @@ import CVATSigningInput, { CVATInputType } from 'components/signing-common/cvat-
 import { useAuthQuery } from 'utils/hooks';
 import patterns from 'utils/validation-patterns';
 import validationRules from 'utils/validation-rules';
+import i18n from 'i18n';
+import { useTranslation } from 'react-i18next';
 
 interface UserConfirmation {
     name: string;
@@ -67,7 +69,7 @@ export const validateConfirmation: ((firstFieldName: string) => RuleRender) = (
 ): RuleRender => ({ getFieldValue }): RuleObject => ({
     validator(_: RuleObject, value: string): Promise<void> {
         if (value && value !== getFieldValue(firstFieldName)) {
-            return Promise.reject(new Error('两次输入的密码不一致！'));
+            return Promise.reject(new Error(i18n.t('Two passwords that you enter is inconsistent!')));
         }
 
         return Promise.resolve();
@@ -82,7 +84,9 @@ const validateAgreement: ((userAgreements: UserAgreement[]) => RuleRender) = (
         const [agreement] = userAgreements
             .filter((userAgreement: UserAgreement): boolean => userAgreement.name === name);
         if (agreement.required && !value) {
-            return Promise.reject(new Error(`您必须接受${agreement.urlDisplayText}才能继续！`));
+            return Promise.reject(new Error(i18n.t('You must accept {{agreement}} to continue!', {
+                agreement: agreement.urlDisplayText,
+            })));
         }
 
         return Promise.resolve();
@@ -90,6 +94,7 @@ const validateAgreement: ((userAgreements: UserAgreement[]) => RuleRender) = (
 });
 
 function RegisterFormComponent(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const {
         fetching, onSubmit, userAgreements, hideLoginLink,
     } = props;
@@ -146,7 +151,7 @@ function RegisterFormComponent(props: Props): JSX.Element {
                         >
                             <CVATSigningInput
                                 id='lastName'
-                                placeholder='姓'
+                                placeholder={t('First name')}
                                 autoComplete='family-name'
                                 onReset={() => form.setFieldsValue({ lastName: '' })}
                             />
@@ -160,7 +165,7 @@ function RegisterFormComponent(props: Props): JSX.Element {
                         >
                             <CVATSigningInput
                                 id='firstName'
-                                placeholder='名'
+                                placeholder={t('Last name')}
                                 autoComplete='given-name'
                                 onReset={() => form.setFieldsValue({ firstName: '' })}
                             />
@@ -175,7 +180,7 @@ function RegisterFormComponent(props: Props): JSX.Element {
                     <CVATSigningInput
                         id='email'
                         autoComplete='email'
-                        placeholder='邮箱'
+                        placeholder={t('Email')}
                         disabled={!!predefinedEmail}
                         value={predefinedEmail}
                         onReset={() => form.setFieldsValue({ email: '', username: '' })}
@@ -195,7 +200,7 @@ function RegisterFormComponent(props: Props): JSX.Element {
                 >
                     <CVATSigningInput
                         id='username'
-                        placeholder='用户名'
+                        placeholder={t('Username')}
                         autoComplete='username'
                         onReset={() => form.setFieldsValue({ username: '' })}
                         onChange={() => setUsernameEdited(true)}
@@ -207,14 +212,14 @@ function RegisterFormComponent(props: Props): JSX.Element {
                     rules={[
                         {
                             required: true,
-                            message: '请输入您的密码！',
+                            message: t('Please input your password!'),
                         }, validatePassword,
                     ]}
                 >
                     <CVATSigningInput
                         type={CVATInputType.PASSWORD}
                         id='password1'
-                        placeholder='密码'
+                        placeholder={t('Password')}
                         autoComplete='new-password'
                     />
                 </Form.Item>
@@ -228,7 +233,7 @@ function RegisterFormComponent(props: Props): JSX.Element {
                         rules={[
                             {
                                 required: true,
-                                message: '您必须接受才能继续！',
+                                message: t('You must accept to continue!'),
                             }, validateAgreement(userAgreements),
                         ]}
                     >
@@ -252,7 +257,7 @@ function RegisterFormComponent(props: Props): JSX.Element {
                             loading={fetching}
                             disabled={fetching}
                         >
-                            创建账号
+                            {t('Create account')}
                         </Button>
                     )}
                 </Form.Item>

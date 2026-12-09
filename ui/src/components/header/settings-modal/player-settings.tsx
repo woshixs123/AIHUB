@@ -20,6 +20,7 @@ import { BackJumpIcon, ForwardJumpIcon } from 'icons';
 import { FrameSpeed } from 'reducers';
 import config from 'config';
 import { usePlugins } from 'utils/hooks';
+import { Trans, useTranslation } from 'react-i18next';
 
 interface Props {
     frameStep: number;
@@ -39,6 +40,7 @@ interface Props {
 }
 
 export default function PlayerSettingsComponent(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const {
         frameStep,
         frameSpeed,
@@ -65,7 +67,7 @@ export default function PlayerSettingsComponent(props: Props): JSX.Element {
     items.push([(
         <Row key='player-step' align='bottom' className='cvat-player-settings-step cvat-player-setting'>
             <Col>
-                <Text className='cvat-text-color'> 播放器步长 </Text>
+                <Text className='cvat-text-color'> {t('Player step')} </Text>
                 <InputNumber
                     min={minFrameStep}
                     max={maxFrameStep}
@@ -79,11 +81,15 @@ export default function PlayerSettingsComponent(props: Props): JSX.Element {
             </Col>
             <Col offset={1}>
                 <Text type='secondary'>
-                    选择
-                    <Icon component={BackJumpIcon} />
-                    或
-                    <Icon component={ForwardJumpIcon} />
-                    时跳过的帧数
+                    {/* 中英文语序不同（中文把「时跳过的帧数」放句末），只能用 <Trans> 带占位节点。
+                        components 必须显式传：自闭合子元素不会被当成 <0>/<1> 的占位内容。 */}
+                    <Trans
+                        i18nKey='Number of frames skipped when selecting <0></0> or <1></1>'
+                        components={[
+                            <Icon key='back' component={BackJumpIcon} />,
+                            <Icon key='forward' component={ForwardJumpIcon} />,
+                        ]}
+                    />
                 </Text>
             </Col>
         </Row>
@@ -92,7 +98,7 @@ export default function PlayerSettingsComponent(props: Props): JSX.Element {
     items.push([(
         <Row key='player-speed' align='middle' className='cvat-player-settings-speed cvat-player-setting'>
             <Col>
-                <Text className='cvat-text-color'> 播放器速度 </Text>
+                <Text className='cvat-text-color'> {t('Player speed')} </Text>
                 <Select
                     className='cvat-player-settings-speed-select'
                     value={frameSpeed}
@@ -105,34 +111,34 @@ export default function PlayerSettingsComponent(props: Props): JSX.Element {
                         value={FrameSpeed.Fastest}
                         className='cvat-player-settings-speed-fastest'
                     >
-                        最快
+                        {t('Fastest')}
                     </Select.Option>
                     <Select.Option key='fast' value={FrameSpeed.Fast} className='cvat-player-settings-speed-fast'>
-                        快
+                        {t('Fast')}
                     </Select.Option>
                     <Select.Option
                         key='usual'
                         value={FrameSpeed.Usual}
                         className='cvat-player-settings-speed-usual'
                     >
-                        通常
+                        {t('Usual')}
                     </Select.Option>
                     <Select.Option key='slow' value={FrameSpeed.Slow} className='cvat-player-settings-speed-slow'>
-                        慢
+                        {t('Slow')}
                     </Select.Option>
                     <Select.Option
                         key='slower'
                         value={FrameSpeed.Slower}
                         className='cvat-player-settings-speed-slower'
                     >
-                        较慢
+                        {t('Slower')}
                     </Select.Option>
                     <Select.Option
                         key='slowest'
                         value={FrameSpeed.Slowest}
                         className='cvat-player-settings-speed-slowest'
                     >
-                        最慢
+                        {t('Slowest')}
                     </Select.Option>
                 </Select>
             </Col>
@@ -157,7 +163,7 @@ export default function PlayerSettingsComponent(props: Props): JSX.Element {
                         className='cvat-select-canvas-background-color-button'
                         type='default'
                     >
-                        选择画布背景颜色
+                        {t('Select canvas background color')}
                     </Button>
                 </Popover>
             </Col>
@@ -176,11 +182,11 @@ export default function PlayerSettingsComponent(props: Props): JSX.Element {
                                 onSwitchResetZoom(event.target.checked);
                             }}
                         >
-                            重置缩放
+                            {t('Reset zoom')}
                         </Checkbox>
                     </Col>
                     <Col span={24}>
-                        <Text type='secondary'> 切换帧后适配图像 </Text>
+                        <Text type='secondary'> {t('Fit image after changing frame')} </Text>
                     </Col>
                 </Row>
             </Col>
@@ -194,11 +200,11 @@ export default function PlayerSettingsComponent(props: Props): JSX.Element {
                                 onSwitchRotateAll(event.target.checked);
                             }}
                         >
-                            旋转所有图像
+                            {t('Rotate all images')}
                         </Checkbox>
                     </Col>
                     <Col span={24}>
-                        <Text type='secondary'> 同时旋转所有图像 </Text>
+                        <Text type='secondary'> {t('Rotate all images simultaneously')} </Text>
                     </Col>
                 </Row>
             </Col>
@@ -217,11 +223,11 @@ export default function PlayerSettingsComponent(props: Props): JSX.Element {
                                 onSwitchSmoothImage(event.target.checked);
                             }}
                         >
-                            图像平滑
+                            {t('Smooth image')}
                         </Checkbox>
                     </Col>
                     <Col span={24}>
-                        <Text type='secondary'> 放大时平滑图像 </Text>
+                        <Text type='secondary'> {t('Smooth image when zoom-in it')} </Text>
                     </Col>
                 </Row>
             </Col>
@@ -234,11 +240,11 @@ export default function PlayerSettingsComponent(props: Props): JSX.Element {
                             onSwitchShowingDeletedFrames(event.target.checked);
                         }}
                     >
-                        显示已删除的帧
+                        {t('Show deleted frames')}
                     </Checkbox>
                 </Row>
                 <Row>
-                    <Text type='secondary'>您将能够导航和恢复已删除的帧</Text>
+                    <Text type='secondary'>{t('You will be able to navigate and restore deleted frames')}</Text>
                 </Row>
             </Col>
         </Row>

@@ -49,6 +49,37 @@ $social-google-background: #4286f5;
     }
 }
 
+// 登录/注册/重置密码页右上角的语言切换。
+// 这两项固定用各自的母语写法（中文 / English），刻意不翻译 —— 见 header.tsx 同处注释。
+.cvat-signing-language {
+    position: absolute;
+    right: $grid-unit-size * 2;
+    top: $grid-unit-size * 2;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+
+    .ant-btn {
+        color: rgba(255, 255, 255, 0.55);
+        padding: 0 $grid-unit-size * 0.5;
+        transition: color 0.2s;
+
+        &:hover {
+            color: #fff;
+            background: transparent;
+        }
+    }
+
+    .cvat-signing-language-active {
+        color: #fff;
+        font-weight: 600;
+    }
+
+    .cvat-signing-language-divider {
+        color: rgba(255, 255, 255, 0.35);
+    }
+}
+
 .cvat-signing-background {
     position: absolute;
     width: 100%;

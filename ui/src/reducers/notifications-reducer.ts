@@ -32,6 +32,7 @@ import { getInstanceType } from 'actions/common';
 import { ResourceUpdateTypes } from 'utils/enums';
 
 import config from 'config';
+import i18n from 'i18n';
 import { NotificationsState } from '.';
 
 const shouldLog = (error: Error): boolean => {
@@ -42,6 +43,18 @@ const shouldLog = (error: Error): boolean => {
 
     return !(error instanceof RequestError);
 };
+
+// 实例类型 / 资源类型的显示名。取值本身（project/task/job、dataset/annotation）
+// 保持英文原样入库与拼 URL（上游同样如此），只有显示名走 i18n，
+// 否则中文界面下链接会变成 /项目s/5 而 404。
+const typeLabelOf = (type: string): string => {
+    if (type === 'project') return i18n.t('project');
+    if (type === 'task') return i18n.t('task');
+    return i18n.t('job');
+};
+const resourceLabelOf = (resource: string): string => (
+    resource === 'annotation' ? i18n.t('annotation') : i18n.t('dataset')
+);
 
 const defaultState: NotificationsState = {
     errors: {
@@ -251,7 +264,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     auth: {
                         ...state.errors.auth,
                         authenticated: {
-                            message: '无法在服务器上验证身份',
+                            message: i18n.t('Could not check authentication on the server'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -267,7 +280,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     auth: {
                         ...state.errors.auth,
                         login: {
-                            message: '无法登录服务器',
+                            message: i18n.t('Could not login on the server'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-login-failed',
@@ -284,7 +297,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     auth: {
                         ...state.errors.auth,
                         logout: {
-                            message: '无法登出服务器',
+                            message: i18n.t('Could not logout from the server'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -300,7 +313,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     auth: {
                         ...state.errors.auth,
                         register: {
-                            message: '无法在服务器上注册',
+                            message: i18n.t('Could not register on the server'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -317,8 +330,11 @@ export default function (state = defaultState, action: AnyAction): Notifications
                         auth: {
                             ...state.messages.auth,
                             registerDone: {
-                                message: `To use your account, you need to confirm the email address. \
-                                We have sent an email with a confirmation link to ${action.payload.userEmail}.`,
+                                message: i18n.t(
+                                    'To use your account, you need to confirm the email address. '
+                                    + 'We have sent an email with a confirmation link to {{email}}.',
+                                    { email: action.payload.userEmail },
+                                ),
                             },
                         },
                     },
@@ -337,7 +353,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     auth: {
                         ...state.messages.auth,
                         changePasswordDone: {
-                            message: '新密码已保存。',
+                            message: i18n.t('New password has been saved.'),
                             className: 'cvat-notification-notice-change-password-success',
                         },
                     },
@@ -352,7 +368,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     auth: {
                         ...state.errors.auth,
                         changePassword: {
-                            message: '无法修改密码',
+                            message: i18n.t('Could not change password'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-change-password-failed',
@@ -369,8 +385,10 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     auth: {
                         ...state.messages.auth,
                         requestPasswordResetDone: {
-                            message: `Check your email for a link to reset your password.
-                            If it doesn't appear within a few minutes, check your spam folder.`,
+                            message: i18n.t(
+                                'Check your email for a link to reset your password.\n'
+                                + "If it doesn't appear within a few minutes, check your spam folder.",
+                            ),
                         },
                     },
                 },
@@ -384,7 +402,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     auth: {
                         ...state.errors.auth,
                         requestPasswordReset: {
-                            message: '无法在服务器上重置密码。',
+                            message: i18n.t('Could not reset password on the server.'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -400,7 +418,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     auth: {
                         ...state.messages.auth,
                         resetPasswordDone: {
-                            message: '密码已使用新密码重置。',
+                            message: i18n.t('Password has been reset with the new password.'),
                         },
                     },
                 },
@@ -414,7 +432,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     auth: {
                         ...state.errors.auth,
                         resetPassword: {
-                            message: '无法在服务器上设置新密码。',
+                            message: i18n.t('Could not set new password on the server.'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -430,7 +448,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     auth: {
                         ...state.errors.auth,
                         updateUser: {
-                            message: '无法更新用户信息。',
+                            message: i18n.t('Could not update user information.'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -446,7 +464,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     serverAPI: {
                         ...state.errors.serverAPI,
                         fetching: {
-                            message: '无法获取服务器架构',
+                            message: i18n.t('Could not receive server schema'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -463,7 +481,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                         invitations: {
                             ...state.messages.invitations,
                             newInvitations: {
-                                message: '您收到了加入组织的邀请！[点击此处](/invitations)查看详情。',
+                                message: i18n.t('You\'ve received an invitation to join an organization! [Click here](/invitations) to get details.'),
                             },
                         },
                     },
@@ -479,7 +497,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     invitations: {
                         ...state.errors.invitations,
                         fetching: {
-                            message: '无法获取邀请',
+                            message: i18n.t('Could not get invitations'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-get-invitations-failed',
@@ -496,7 +514,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     invitations: {
                         ...state.errors.invitations,
                         acceptingInvitation: {
-                            message: '无法接受邀请',
+                            message: i18n.t('Could not accept invitation'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-accept-organization-invitation-failed',
@@ -513,7 +531,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     invitations: {
                         ...state.errors.invitations,
                         decliningInvitation: {
-                            message: '无法拒绝邀请',
+                            message: i18n.t('Could not decline invitation'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-decline-organization-invitation-failed',
@@ -530,7 +548,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     invitations: {
                         ...state.errors.invitations,
                         resendingInvitation: {
-                            message: '无法重新发送邀请',
+                            message: i18n.t('Could not resend invitation'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-resend-organization-invitation-failed',
@@ -547,7 +565,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     invitations: {
                         ...state.messages.invitations,
                         resendingInvitation: {
-                            message: '邀请发送成功',
+                            message: i18n.t('Invitation was sent successfully'),
                         },
                     },
                 },
@@ -562,9 +580,14 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     exporting: {
                         ...state.errors.exporting,
                         dataset: {
-                            message:
-                                `无法导出${instanceType === 'project' ? '项目' : '任务'} ` +
-                                `[#${instance.id}](/${instanceType}s/${instance.id}) 的数据集`,
+                            message: i18n.t(
+                                'Could not export dataset for the [{{type}} {{id}}](/{{typePath}}s/{{id}})',
+                                {
+                                    type: typeLabelOf(instanceType),
+                                    typePath: instanceType,
+                                    id: instance.id,
+                                },
+                            ),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -576,13 +599,19 @@ export default function (state = defaultState, action: AnyAction): Notifications
             const {
                 instance, instanceType, resource, target,
             } = action.payload;
-            const typeLabel = instanceType === 'project' ? '项目' : instanceType === 'task' ? '任务' : '作业';
-            const resourceLabel = resource === 'dataset' ? '数据集' : '标注';
-            let description = `${typeLabel} #${instance.id} 的${resourceLabel}导出完成。`;
+            const typeLabel = typeLabelOf(instanceType);
+            const resourceLabel = resourceLabelOf(resource);
+            let description = i18n.t(
+                'Export {{resource}} for {{type}} {{id}} is finished.',
+                { resource: resourceLabel, type: typeLabel, id: instance.id },
+            );
             if (target === StorageLocation.LOCAL) {
-                description += '可在[请求页](/requests)下载。';
+                description += ` ${i18n.t('You can [download it here](/requests).')}`;
             } else if (target === StorageLocation.CLOUD_STORAGE) {
-                description = `${typeLabel} #${instance.id} 的${resourceLabel}已上传到云存储。`;
+                description = i18n.t(
+                    'Export {{resource}} for {{type}} {{id}} has been uploaded to cloud storage.',
+                    { resource: resourceLabel, type: typeLabel, id: instance.id },
+                );
             }
             return {
                 ...state,
@@ -591,7 +620,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     exporting: {
                         ...state.messages.exporting,
                         dataset: {
-                            message: '导出完成',
+                            message: i18n.t('Export is finished'),
                             duration: config.REQUEST_SUCCESS_NOTIFICATION_DURATION,
                             className: `cvat-notification-notice-export-${instanceType.split(' ')[0]}-finished`,
                             description,
@@ -609,8 +638,10 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     exporting: {
                         ...state.errors.exporting,
                         backup: {
-                            message:
-                                `无法导出${instanceType === 'project' ? '项目' : '任务'} #${instance.id} 的备份`,
+                            message: i18n.t('Could not export the {{type}} №{{id}}', {
+                                type: typeLabelOf(instanceType),
+                                id: instance.id,
+                            }),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -622,12 +653,18 @@ export default function (state = defaultState, action: AnyAction): Notifications
             const {
                 instance, instanceType, target,
             } = action.payload;
-            let description = `${instanceType === 'project' ? '项目' : '任务'} #${instance.id} 的备份已完成。`;
+            const typeLabel = typeLabelOf(instanceType);
+            let description = i18n.t(
+                'Backup for the {{type}} {{id}} is finished.',
+                { type: typeLabel, id: instance.id },
+            );
             if (target === StorageLocation.LOCAL) {
-                description += '可在[请求页](/requests)下载。';
+                description += ` ${i18n.t('You can [download it here](/requests).')}`;
             } else if (target === StorageLocation.CLOUD_STORAGE) {
-                description =
-                    `${instanceType === 'project' ? '项目' : '任务'} #${instance.id} 的备份已上传到云存储。`;
+                description = i18n.t(
+                    'Backup for the {{type}} {{id}} has been uploaded to cloud storage.',
+                    { type: typeLabel, id: instance.id },
+                );
             }
             return {
                 ...state,
@@ -636,7 +673,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     exporting: {
                         ...state.messages.exporting,
                         backup: {
-                            message: '备份导出完成',
+                            message: i18n.t('Backup export is finished'),
                             duration: config.REQUEST_SUCCESS_NOTIFICATION_DURATION,
                             description,
                         },
@@ -647,15 +684,18 @@ export default function (state = defaultState, action: AnyAction): Notifications
         case ImportActionTypes.IMPORT_DATASET_SUCCESS: {
             const { instance, resource } = action.payload;
             let description = resource === 'annotation' ?
-                '标注已加载到 ' :
-                '数据集已导入到 ';
+                i18n.t('Annotations have been loaded to the ') :
+                i18n.t('Dataset was imported to the ');
             const instanceType = getInstanceType(instance);
             if (instanceType === 'project') {
-                description += `[项目 #${instance.id}](/projects/${instance.id})`;
+                description += i18n.t('[Project #{{id}}](/projects/{{id}})', { id: instance.id });
             } else if (instanceType === 'task') {
-                description += `[任务 #${instance.id}](/tasks/${instance.id})`;
+                description += i18n.t('[Task #{{id}}](/tasks/{{id}})', { id: instance.id });
             } else {
-                description += `[作业 #${instance.id}](/tasks/${instance.taskId}/jobs/${instance.id})`;
+                description += i18n.t(
+                    '[Job #{{id}}](/tasks/{{taskId}}/jobs/{{id}})',
+                    { id: instance.id, taskId: instance.taskId },
+                );
             }
 
             return {
@@ -665,7 +705,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     importing: {
                         ...state.messages.importing,
                         [resource]: {
-                            message: '标注导入完成',
+                            message: i18n.t('Annotations import is finished'),
                             duration: config.REQUEST_SUCCESS_NOTIFICATION_DURATION,
                             description,
                         },
@@ -676,8 +716,12 @@ export default function (state = defaultState, action: AnyAction): Notifications
         case ImportActionTypes.IMPORT_DATASET_FAILED: {
             const { instance, resource } = action.payload;
             const message = resource === 'annotation' ?
-                `无法向[任务 #${instance?.taskId || instance.id}](/tasks/${instance?.taskId || instance.id})导入标注` :
-                `无法向[项目 #${instance.id}](/projects/${instance.id})导入数据集`;
+                i18n.t('Could not upload annotation for the [task #{{id}}](/tasks/{{id}})', {
+                    id: instance?.taskId || instance.id,
+                }) :
+                i18n.t('Could not import dataset to the [project #{{id}}](/projects/{{id}})', {
+                    id: instance.id,
+                });
             return {
                 ...state,
                 errors: {
@@ -697,8 +741,14 @@ export default function (state = defaultState, action: AnyAction): Notifications
         }
         case ImportActionTypes.IMPORT_BACKUP_SUCCESS: {
             const { instanceId, instanceType } = action.payload;
-            const description = `${instanceType === 'project' ? '项目' : '任务'}已恢复成功。
-                点击[这里](/${instanceType}s/${instanceId})打开`;
+            const description = i18n.t(
+                'The {{type}} has been restored successfully.\nClick [here](/{{typePath}}s/{{id}}) to open',
+                {
+                    type: typeLabelOf(instanceType),
+                    typePath: instanceType,
+                    id: instanceId,
+                },
+            );
             return {
                 ...state,
                 messages: {
@@ -706,7 +756,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     importing: {
                         ...state.messages.importing,
                         backup: {
-                            message: '备份导入完成',
+                            message: i18n.t('Import backup is finished'),
                             duration: config.REQUEST_SUCCESS_NOTIFICATION_DURATION,
                             description,
                         },
@@ -723,8 +773,9 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     importing: {
                         ...state.errors.importing,
                         backup: {
-                            message:
-                                `无法恢复${instanceType === 'project' ? '项目' : '任务'}备份。`,
+                            message: i18n.t('Could not restore {{type}} backup.', {
+                                type: typeLabelOf(instanceType),
+                            }),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -740,7 +791,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     tasks: {
                         ...state.errors.tasks,
                         fetching: {
-                            message: '无法获取任务',
+                            message: i18n.t('Could not fetch tasks'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -757,7 +808,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     tasks: {
                         ...state.errors.tasks,
                         deleting: {
-                            message: `无法删除[任务 #${taskID}](/tasks/${taskID})`,
+                            message: i18n.t('Could not delete the [task #{{id}}](/tasks/{{id}})', { id: taskID }),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-delete-task-failed',
@@ -768,10 +819,10 @@ export default function (state = defaultState, action: AnyAction): Notifications
         }
         case TasksActionTypes.UPDATE_TASK_FAILED: {
             const { taskId, error, updateType } = action.payload;
-            let message = `无法更新[任务 #${taskId}](/tasks/${taskId})`;
+            let message = i18n.t('Could not update the [task #{{id}}](/tasks/{{id}})', { id: taskId });
 
             if (updateType === ResourceUpdateTypes.UPDATE_ORGANIZATION) {
-                message = `无法把[任务 #${taskId}](/tasks/${taskId})转移到新的工作空间`;
+                message = i18n.t('Could not transfer the [task #{{id}}](/tasks/{{id}}) to the new workspace', { id: taskId });
             }
 
             return {
@@ -796,9 +847,11 @@ export default function (state = defaultState, action: AnyAction): Notifications
             const instanceType = getInstanceType(instance);
             if (instanceType === 'job') {
                 message =
-                    `[作业 #${instance.id}](/tasks/${instance.taskId}/jobs/${instance.id}) 的一致性副本已合并`;
+                    i18n.t('Consensus [job #{{id}}](/tasks/{{taskId}}/jobs/{{id}}) has been merged', {
+                    id: instance.id, taskId: instance.taskId,
+                });
             } else if (instanceType === 'task') {
-                message = `[任务 #${instance.id}](/tasks/${instance.id}) 中的一致性作业已合并`;
+                message = i18n.t('Consensus jobs in the [task #{{id}}](/tasks/{{id}}) have been merged', { id: instance.id });
             }
             return {
                 ...state,
@@ -819,9 +872,11 @@ export default function (state = defaultState, action: AnyAction): Notifications
             const instanceType = getInstanceType(instance);
             if (instanceType === 'job') {
                 message =
-                    `无法合并[作业 #${instance.id}](/tasks/${instance.taskId}/jobs/${instance.id})`;
+                    i18n.t('Could not merge the [job #{{id}}](/tasks/{{taskId}}/jobs/{{id}})', {
+                    id: instance.id, taskId: instance.taskId,
+                });
             } else if (instanceType === 'task') {
-                message = `无法合并[任务 #${instance.id}](/tasks/${instance.id})`;
+                message = i18n.t('Could not merge the [task #{{id}}](/tasks/{{id}})', { id: instance.id });
             }
             return {
                 ...state,
@@ -847,7 +902,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     tasks: {
                         ...state.errors.tasks,
                         creating: {
-                            message: '无法创建任务',
+                            message: i18n.t('Could not create the task'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-create-task-failed',
@@ -864,7 +919,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     projects: {
                         ...state.errors.projects,
                         fetching: {
-                            message: '无法获取项目',
+                            message: i18n.t('Could not fetch projects'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -880,7 +935,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     projects: {
                         ...state.errors.projects,
                         creating: {
-                            message: '无法创建项目',
+                            message: i18n.t('Could not create the project'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-create-project-failed',
@@ -898,7 +953,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     projects: {
                         ...state.errors.projects,
                         updating: {
-                            message: `无法删除[项目 #${projectId}](/project/${projectId})`,
+                            message: i18n.t('Could not delete [project #{{id}}](/project/{{id}})', { id: projectId }),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-delete-project-failed',
@@ -909,10 +964,10 @@ export default function (state = defaultState, action: AnyAction): Notifications
         }
         case ProjectsActionTypes.UPDATE_PROJECT_FAILED: {
             const { projectId, error, updateType } = action.payload;
-            let message = `无法更新[项目 #${projectId}](/projects/${projectId})`;
+            let message = i18n.t('Could not update the [project #{{id}}](/projects/{{id}})', { id: projectId });
 
             if (updateType === ResourceUpdateTypes.UPDATE_ORGANIZATION) {
-                message = `无法把[项目 #${projectId}](/projects/${projectId})转移到新的工作空间`;
+                message = i18n.t('Could not transfer the [project #{{id}}](/projects/{{id}}) to the new workspace', { id: projectId });
             }
 
             return {
@@ -939,7 +994,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     formats: {
                         ...state.errors.formats,
                         fetching: {
-                            message: '无法从服务器获取格式',
+                            message: i18n.t('Could not get formats from the server'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -955,7 +1010,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     about: {
                         ...state.errors.about,
                         fetching: {
-                            message: '无法获取服务器信息',
+                            message: i18n.t('Could not get info about the server'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -973,8 +1028,9 @@ export default function (state = defaultState, action: AnyAction): Notifications
                         models: {
                             ...state.messages.models,
                             inferenceDone: {
-                                message: '自动标注完成：' +
-                                `[任务 #${taskID}](/tasks/${taskID})`,
+                                message: i18n.t('Automatic annotation accomplished for the [task #{{id}}](/tasks/{{id}})', {
+                                    id: taskID,
+                                }),
                             },
                         },
                     },
@@ -997,7 +1053,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     models: {
                         ...state.errors.models,
                         metaFetching: {
-                            message: '无法获取模型元信息',
+                            message: i18n.t('Could not fetch models meta information'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1014,7 +1070,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     models: {
                         ...state.errors.models,
                         inferenceStatusFetching: {
-                            message: `正在获取[任务 #${taskID}](/tasks/${taskID})的推理状态`,
+                            message: i18n.t('Fetching inference status for the [task #{{id}}](/tasks/{{id}})', { id: taskID }),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1030,7 +1086,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     models: {
                         ...state.errors.models,
                         fetching: {
-                            message: '无法从服务器获取模型',
+                            message: i18n.t('Could not get models from the server'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1047,7 +1103,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     models: {
                         ...state.errors.models,
                         starting: {
-                            message: `无法对[任务 #${taskID}](/tasks/${taskID})进行模型推理`,
+                            message: i18n.t('Could not infer model for the [task #{{id}}](/tasks/{{id}})', { id: taskID }),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1064,7 +1120,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     models: {
                         ...state.errors.models,
                         canceling: {
-                            message: `无法取消[任务 #${taskID}](/tasks/${taskID})的模型推理`,
+                            message: i18n.t('Could not cancel model inference for the [task #{{id}}](/tasks/{{id}})', { id: taskID }),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1080,7 +1136,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     annotation: {
                         ...state.errors.annotation,
                         jobFetching: {
-                            message: '获取作业时出错',
+                            message: i18n.t('Error during fetching a job'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-fetch-job-failed',
@@ -1097,7 +1153,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     annotation: {
                         ...state.errors.annotation,
                         frameFetching: {
-                            message: `无法获取帧 ${action.payload.number}`,
+                            message: i18n.t('Could not receive frame {{frame}}', { frame: action.payload.number }),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1113,7 +1169,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     annotation: {
                         ...state.errors.annotation,
                         saving: {
-                            message: '无法保存标注',
+                            message: i18n.t('Could not save annotations'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-save-annotations-failed',
@@ -1130,7 +1186,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     annotation: {
                         ...state.errors.annotation,
                         updating: {
-                            message: '无法更新标注',
+                            message: i18n.t('Could not update annotations'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-update-annotations-failed',
@@ -1147,7 +1203,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     annotation: {
                         ...state.errors.annotation,
                         creating: {
-                            message: '无法创建标注',
+                            message: i18n.t('Could not create annotations'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1163,7 +1219,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     annotation: {
                         ...state.errors.annotation,
                         merging: {
-                            message: '无法合并标注',
+                            message: i18n.t('Could not merge annotations'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1179,7 +1235,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     annotation: {
                         ...state.errors.annotation,
                         grouping: {
-                            message: '无法分组标注',
+                            message: i18n.t('Could not group annotations'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1195,7 +1251,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     annotation: {
                         ...state.errors.annotation,
                         joining: {
-                            message: '无法连接标注',
+                            message: i18n.t('Could not join annotations'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1211,7 +1267,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     annotation: {
                         ...state.errors.annotation,
                         slicing: {
-                            message: '无法切片对象',
+                            message: i18n.t('Could not slice the object'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1227,7 +1283,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     annotation: {
                         ...state.errors.annotation,
                         splitting: {
-                            message: '无法拆分轨迹',
+                            message: i18n.t('Could not split the track'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1243,7 +1299,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     annotation: {
                         ...state.errors.annotation,
                         removing: {
-                            message: '无法移除对象',
+                            message: i18n.t('Could not remove the object'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-remove-object-failed',
@@ -1260,7 +1316,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     annotation: {
                         ...state.errors.annotation,
                         propagating: {
-                            message: '无法传播对象',
+                            message: i18n.t('Could not propagate the object'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1276,7 +1332,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     annotation: {
                         ...state.errors.annotation,
                         collectingStatistics: {
-                            message: '无法收集标注统计',
+                            message: i18n.t('Could not collect annotations statistics'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1300,7 +1356,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                         ...state.errors.annotation,
                         uploadAnnotations: {
                             message:
-                                `无法为[作业 ${jobID}](/tasks/${taskID}/jobs/${jobID})上传标注`,
+                                i18n.t('Could not upload annotations for the [job {{id}}](/tasks/{{taskId}}/jobs/{{id}})', { id: jobID, taskId: taskID }),
                             reason: error.toString(),
                             className: 'cvat-notification-notice-upload-annotations-fail',
                         },
@@ -1316,7 +1372,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     annotation: {
                         ...state.errors.annotation,
                         removeAnnotations: {
-                            message: '无法删除标注',
+                            message: i18n.t('Could not remove annotations'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1332,7 +1388,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     annotation: {
                         ...state.errors.annotation,
                         fetchingAnnotations: {
-                            message: '无法获取标注',
+                            message: i18n.t('Could not fetch annotations'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1348,7 +1404,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     annotation: {
                         ...state.errors.annotation,
                         redo: {
-                            message: '无法重做',
+                            message: i18n.t('Could not redo'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1364,7 +1420,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     annotation: {
                         ...state.errors.annotation,
                         undo: {
-                            message: '无法撤销',
+                            message: i18n.t('Could not undo'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1380,7 +1436,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     annotation: {
                         ...state.errors.annotation,
                         search: {
-                            message: '无法搜索标注',
+                            message: i18n.t('Could not execute search annotations'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1396,7 +1452,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     annotation: {
                         ...state.errors.annotation,
                         savingLogs: {
-                            message: '无法发送日志到服务器',
+                            message: i18n.t('Could not send logs to the server'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1412,7 +1468,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     boundaries: {
                         ...state.errors.annotation,
                         resetError: {
-                            message: '无法重置状态',
+                            message: i18n.t('Could not reset the state'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1428,7 +1484,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     userAgreements: {
                         ...state.errors.userAgreements,
                         fetching: {
-                            message: '无法从服务器获取用户协议',
+                            message: i18n.t('Could not get user agreements from the server'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1444,7 +1500,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     review: {
                         ...state.errors.review,
                         finishingIssue: {
-                            message: '无法创建新问题',
+                            message: i18n.t('Could not open a new issue'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1460,7 +1516,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     review: {
                         ...state.errors.review,
                         resolvingIssue: {
-                            message: '无法解决问题',
+                            message: i18n.t('Could not resolve the issue'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1476,7 +1532,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     review: {
                         ...state.errors.review,
                         reopeningIssue: {
-                            message: '无法重新打开问题',
+                            message: i18n.t('Could not reopen the issue'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1492,7 +1548,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     requests: {
                         ...state.errors.requests,
                         fetching: {
-                            message: '无法从服务器获取请求',
+                            message: i18n.t('Could not fetch requests from the server'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1508,7 +1564,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     requests: {
                         ...state.errors.requests,
                         canceling: {
-                            message: '无法取消请求',
+                            message: i18n.t('Could not cancel the request'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1524,7 +1580,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     requests: {
                         ...state.errors.requests,
                         deleting: {
-                            message: '无法删除请求',
+                            message: i18n.t('Could not delete the request'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1540,7 +1596,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     review: {
                         ...state.errors.review,
                         commentingIssue: {
-                            message: '无法评论问题',
+                            message: i18n.t('Could not comment the issue'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1556,7 +1612,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     review: {
                         ...state.errors.review,
                         submittingReview: {
-                            message: `无法提交作业 ${action.payload.jobId} 的审核`,
+                            message: i18n.t('Could not submit review for the job {{jobId}}', { jobId: action.payload.jobId }),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1572,7 +1628,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     review: {
                         ...state.errors.review,
                         deletingIssue: {
-                            message: '无法从服务器删除问题',
+                            message: i18n.t('Could not remove issue from the server'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1604,7 +1660,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     annotation: {
                         ...state.errors.annotation,
                         jobFetching: {
-                            message: '无法获取图像数据',
+                            message: i18n.t('Could not receive image data'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-fetch-frame-data-from-the-server-failed',
@@ -1621,7 +1677,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     annotation: {
                         ...state.errors.annotation,
                         canvas: {
-                            message: '画布错误',
+                            message: i18n.t('Canvas error occurred'),
                             reason: action.payload.error,
                             shouldLog: true,
                             className: 'cvat-notification-notice-canvas-error-occurred',
@@ -1638,7 +1694,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     annotation: {
                         ...state.errors.annotation,
                         deleteFrame: {
-                            message: '无法删除帧',
+                            message: i18n.t('Could not delete frame'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1654,7 +1710,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     annotation: {
                         ...state.errors.annotation,
                         restoreFrame: {
-                            message: '无法恢复帧',
+                            message: i18n.t('Could not restore frame'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1670,7 +1726,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     cloudStorages: {
                         ...state.errors.cloudStorages,
                         fetching: {
-                            message: '无法获取云存储',
+                            message: i18n.t('Could not fetch cloud storage'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1686,7 +1742,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     cloudStorages: {
                         ...state.errors.cloudStorages,
                         creating: {
-                            message: '无法创建云存储',
+                            message: i18n.t('Could not create the cloud storage'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-create-cloud-storage-failed',
@@ -1704,7 +1760,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     cloudStorages: {
                         ...state.errors.cloudStorages,
                         updating: {
-                            message: `无法更新云存储 #${cloudStorage.id}`,
+                            message: i18n.t('Could not update cloud storage #{{id}}', { id: cloudStorage.id }),
                             reason: error.toString(),
                             className: 'cvat-notification-notice-update-cloud-storage-failed',
                         },
@@ -1722,7 +1778,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                         ...state.errors.cloudStorages,
                         deleting: {
                             message:
-                                `无法删除云存储 ${cloudStorageID}`,
+                                i18n.t('Could not delete cloud storage {{id}}', { id: cloudStorageID }),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-delete-cloud-storage-failed',
@@ -1740,7 +1796,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     cloudStorages: {
                         ...state.errors.cloudStorages,
                         fetching: {
-                            message: `无法获取云存储 #${cloudStorageID} 的内容`,
+                            message: i18n.t('Could not fetch content for cloud storage #{{id}}', { id: cloudStorageID }),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-fetch-cloud-storage-content-failed',
@@ -1758,7 +1814,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     cloudStorages: {
                         ...state.errors.cloudStorages,
                         fetching: {
-                            message: `无法获取云存储 #${cloudStorageID} 的状态`,
+                            message: i18n.t('Could not fetch cloud storage #{{id}} status', { id: cloudStorageID }),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-fetch-cloud-storage-status-failed',
@@ -1777,7 +1833,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     cloudStorages: {
                         ...state.errors.cloudStorages,
                         fetching: {
-                            message: `无法获取云存储 #${cloudStorageID} 的预览`,
+                            message: i18n.t('Could not fetch preview for cloud storage #{{id}}', { id: cloudStorageID }),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-fetch-cloud-storage-preview-failed',
@@ -1794,7 +1850,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     organizations: {
                         ...state.errors.organizations,
                         creating: {
-                            message: `无法创建组织 ${action.payload.slug}`,
+                            message: i18n.t('Could not create organization {{slug}}', { slug: action.payload.slug }),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-create-organization-failed',
@@ -1812,7 +1868,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     organizations: {
                         ...state.errors.organizations,
                         updating: {
-                            message: `无法更新组织 "${slug}"`,
+                            message: i18n.t('Could not update organization "{{slug}}"', { slug: slug }),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-update-organization-failed',
@@ -1829,7 +1885,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     organizations: {
                         ...state.errors.organizations,
                         activation: {
-                            message: `无法激活组织 ${action.payload.slug || ''}`,
+                            message: i18n.t('Could not activate organization {{slug}}', { slug: action.payload.slug || '' }),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-activate-organization-failed',
@@ -1846,7 +1902,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     organizations: {
                         ...state.errors.organizations,
                         deleting: {
-                            message: `无法删除组织 ${action.payload.slug}`,
+                            message: i18n.t('Could not remove organization {{slug}}', { slug: action.payload.slug }),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-remove-organization-failed',
@@ -1863,7 +1919,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     organizations: {
                         ...state.errors.organizations,
                         inviting: {
-                            message: '无法邀请组织成员',
+                            message: i18n.t('Could not invite organization members'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-invite-organization-members-failed',
@@ -1880,7 +1936,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     organizations: {
                         ...state.errors.organizations,
                         inviting: {
-                            message: `无法邀请成员 "${action.payload.email}" 加入组织`,
+                            message: i18n.t('Could not invite this member "{{email}}" to the organization', { email: action.payload.email }),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-invite-organization-member-failed',
@@ -1897,7 +1953,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     organizations: {
                         ...state.errors.organizations,
                         leaving: {
-                            message: '无法退出组织',
+                            message: i18n.t('Could not leave the organization'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-leave-organization-failed',
@@ -1914,7 +1970,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     organizations: {
                         ...state.errors.organizations,
                         removingMembership: {
-                            message: `无法从组织中移除成员 "${action.payload.username}"`,
+                            message: i18n.t('Could not remove member "{{username}}" from the organization', { username: action.payload.username }),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-remove-organization-member-failed',
@@ -1932,7 +1988,9 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     organizations: {
                         ...state.errors.organizations,
                         updatingMembership: {
-                            message: `无法为用户 "${username}" 分配角色 "${role}"`,
+                            message: i18n.t('Could not assign role "{{role}}" to the user "{{username}}"', {
+                                role, username,
+                            }),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-update-organization-membership-failed',
@@ -1950,7 +2008,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     organizations: {
                         ...state.errors.organizations,
                         fetching: {
-                            message: '无法获取组织列表',
+                            message: i18n.t('Could not fetch the list of organizations'),
                             reason: error,
                             shouldLog: shouldLog(error),
                         },
@@ -1966,7 +2024,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     jobs: {
                         ...state.errors.jobs,
                         fetching: {
-                            message: '无法获取作业列表',
+                            message: i18n.t('Could not fetch a list of jobs'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-get-jobs-failed',
@@ -1983,7 +2041,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     jobs: {
                         ...state.errors.jobs,
                         creating: {
-                            message: '无法创建作业',
+                            message: i18n.t('Could not create job'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-create-job-failed',
@@ -2000,7 +2058,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     jobs: {
                         ...state.errors.jobs,
                         updating: {
-                            message: '无法更新作业',
+                            message: i18n.t('Could not update job'),
                             reason: action.payload.error.toString(),
                             className: 'cvat-notification-notice-update-job-failed',
                         },
@@ -2017,7 +2075,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     jobs: {
                         ...state.errors.jobs,
                         deleting: {
-                            message: `无法删除作业 #${jobID}`,
+                            message: i18n.t('Could not delete the job #{{id}}', { id: jobID }),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-delete-job-failed',
@@ -2034,7 +2092,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     webhooks: {
                         ...state.errors.webhooks,
                         fetching: {
-                            message: '无法获取 Webhook 列表',
+                            message: i18n.t('Could not fetch a list of webhooks'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-get-webhooks-failed',
@@ -2051,7 +2109,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     webhooks: {
                         ...state.errors.webhooks,
                         creating: {
-                            message: '无法创建 Webhook',
+                            message: i18n.t('Could not create webhook'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-create-webhook-failed',
@@ -2068,7 +2126,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     webhooks: {
                         ...state.errors.webhooks,
                         updating: {
-                            message: '无法更新 Webhook',
+                            message: i18n.t('Could not update webhook'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-update-webhook-failed',
@@ -2085,7 +2143,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     webhooks: {
                         ...state.errors.webhooks,
                         deleting: {
-                            message: '无法删除 Webhook',
+                            message: i18n.t('Could not delete webhook'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-delete-webhook-failed',
@@ -2102,7 +2160,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     bulkOperation: {
                         ...state.errors.bulkOperation,
                         processing: {
-                            message: '批量操作失败。',
+                            message: i18n.t('Bulk operation failed.'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-bulk-operation-failed',
@@ -2122,7 +2180,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     auth: {
                         ...state.errors.auth,
                         getApiTokens: {
-                            message: '无法获取 API 令牌',
+                            message: i18n.t('Could not get API tokens'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-get-api-tokens-failed',
@@ -2139,7 +2197,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     auth: {
                         ...state.errors.auth,
                         createApiToken: {
-                            message: '无法创建 API 令牌',
+                            message: i18n.t('Could not create API token'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-create-api-token-failed',
@@ -2156,7 +2214,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     auth: {
                         ...state.errors.auth,
                         updateApiToken: {
-                            message: '无法更新 API 令牌',
+                            message: i18n.t('Could not update API token'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-update-api-token-failed',
@@ -2173,7 +2231,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                     auth: {
                         ...state.errors.auth,
                         revokeApiToken: {
-                            message: '无法撤销 API 令牌',
+                            message: i18n.t('Could not revoke API token'),
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-revoke-api-token-failed',

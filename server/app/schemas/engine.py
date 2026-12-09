@@ -25,6 +25,14 @@ class ProjectUpdate(BaseModel):
 
 
 class ProjectOut(BaseModel):
+    """对齐 upstream `ProjectReadSerializer`（含 `to_representation` 现算的两字段）。
+
+    `task_subsets` / `dimension` 不是项目表上的列：上游
+    `cvat/apps/engine/serializers.py::ProjectReadSerializer.to_representation`
+    在序列化时从项目下的 task 现算。这里保留同语义的默认值，由
+    `api/v1/projects.py::_attach_extras` 批量填真值（避免 N+1）。
+    """
+
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -35,6 +43,10 @@ class ProjectOut(BaseModel):
     status: str
     created_date: datetime = Field(validation_alias="created_at")
     updated_date: datetime = Field(validation_alias="updated_at")
+    # {task.subset for task in project.tasks if task.subset}
+    task_subsets: list[str] = Field(default_factory=list)
+    # next((task.dimension for task in project.tasks if task.dimension), None)
+    dimension: str | None = None
 
 
 # ---------- 任务 ----------

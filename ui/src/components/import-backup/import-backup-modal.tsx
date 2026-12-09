@@ -145,7 +145,7 @@ function ImportBackupModal(): JSX.Element {
             );
 
             Notification.info({
-                message: `从备份创建${instanceType}已开始`,
+                message: `从备份创建${instanceType === 'project' ? '项目' : '任务'}已开始`,
                 className: 'cvat-notification-notice-import-backup-start',
             });
             closeModal();

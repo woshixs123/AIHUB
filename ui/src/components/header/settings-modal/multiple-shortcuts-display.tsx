@@ -8,6 +8,7 @@ import { conflictDetector, unsetExistingShortcuts } from 'utils/conflict-detecto
 import { ShortcutScope } from 'utils/enums';
 import { KeyMapItem } from 'utils/mousetrap-react';
 import { getKeyfromCode, isModifier } from 'utils/key-code-mapper';
+import { useTranslation } from 'react-i18next';
 
 interface Props {
     id: string;
@@ -17,6 +18,7 @@ interface Props {
 }
 
 function MultipleShortcutsDisplay(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const {
         id,
         item,
@@ -42,16 +44,16 @@ function MultipleShortcutsDisplay(props: Props): JSX.Element {
         const conflictingShortcuts: Record<string, KeyMapItem> | null = conflictDetector(shortcut, keyMap);
         if (conflictingShortcuts) {
             Modal.confirm({
-                title: '检测到快捷键冲突',
+                title: t('Conflicting shortcuts detected'),
                 content: (
                     <p>
-                        添加的序列与以下快捷键冲突：
+                        {t('Added sequence conflicts with the following shortcuts:')}
                         <br />
                         {Object.values(conflictingShortcuts).map((conflictingShortcut: KeyMapItem, idx) => (
                             <span key={`${idx} ${conflictingShortcut.name}`}>
                                 <strong>{conflictingShortcut.name}</strong>
                                 {' '}
-                                在作用域
+                                {t('in the scope')}
                                 {' '}
                                 <strong>
                                     {ShortcutScope[conflictingShortcut.scope].split('_').join(' ')}
@@ -59,7 +61,7 @@ function MultipleShortcutsDisplay(props: Props): JSX.Element {
                                 <br />
                             </span>
                         ))}
-                        是否取消冲突的快捷键？
+                        {t('Would you like to unset the conflicting shortcuts?')}
                     </p>
                 ),
                 onOk: () => {
@@ -76,8 +78,8 @@ function MultipleShortcutsDisplay(props: Props): JSX.Element {
         const containsMoreThanOneNonModifierKey = pressedKeys.flat().filter((key) => !isModifier(key)).length > 1;
         if (containsMoreThanOneNonModifierKey) {
             Modal.error({
-                title: '无效的按键组合',
-                content: '组合中只能使用一个非修饰键',
+                title: t('Invalid key combination'),
+                content: t('Only one non-modifier key can be used in a combination'),
             });
             setPressedKeys([[]]);
             setCurrentIdx(0);
@@ -153,7 +155,7 @@ function MultipleShortcutsDisplay(props: Props): JSX.Element {
             suffixIcon={null}
             dropdownStyle={{ display: 'none' }}
             mode='multiple'
-            placeholder='注册快捷键...'
+            placeholder={t('Register shortcut...')}
             value={sequences}
             className='cvat-shortcuts-settings-select'
             onKeyDown={handleKeyDown}

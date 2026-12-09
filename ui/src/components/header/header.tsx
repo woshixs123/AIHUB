@@ -22,6 +22,8 @@ import {
     TeamOutlined,
     PlusOutlined,
     MailOutlined,
+    GlobalOutlined,
+    CheckOutlined,
 } from '@ant-design/icons';
 import Layout from 'antd/lib/layout';
 import Button from 'antd/lib/button';
@@ -30,6 +32,8 @@ import Modal from 'antd/lib/modal';
 import Text from 'antd/lib/typography/Text';
 
 import config from 'config';
+import { useTranslation } from 'react-i18next';
+import { getLanguage, setLanguage } from 'i18n';
 
 import { Organization } from 'cvat-core-wrapper';
 import CVATTooltip from 'components/common/cvat-tooltip';
@@ -70,16 +74,18 @@ interface DispatchToProps {
     openSelectOrganizationModal: (onSelectOrgCallback: (org: Organization | null) => void) => void;
 }
 
+// 快捷键在模块加载时注册一次，之后不会重算，所以这里**必须存英文原文**，
+// 显示时由 shortcut-settings 用 t() 现翻 —— 若在此处翻译，切语言后名字会停在旧语言。
 const componentShortcuts = {
     SWITCH_SHORTCUTS: {
-        name: '显示快捷键',
-        description: '打开/关闭快捷键列表',
+        name: 'Show shortcuts',
+        description: 'Open/hide the list of available shortcuts',
         sequences: ['f1'],
         scope: ShortcutScope.GENERAL,
     },
     SWITCH_SETTINGS: {
-        name: '显示设置',
-        description: '打开/关闭设置对话框',
+        name: 'Show settings',
+        description: 'Open/hide settings dialog',
         sequences: ['f2'],
         scope: ShortcutScope.GENERAL,
     },
@@ -170,6 +176,8 @@ function HeaderComponent(props: Props): JSX.Element {
         openSelectOrganizationModal,
     } = props;
 
+    const { t } = useTranslation();
+
     const {
         CHANGELOG_URL, LICENSE_URL, GITHUB_URL, GUIDE_URL, DISCORD_URL,
     } = config;
@@ -205,21 +213,21 @@ function HeaderComponent(props: Props): JSX.Element {
     aboutLinks.push([(
         <Col key='changelog'>
             <a href={CHANGELOG_URL} target='_blank' rel='noopener noreferrer'>
-                更新日志
+                {t("What's new?")}
             </a>
         </Col>
     ), 0]);
     aboutLinks.push([(
         <Col key='license'>
             <a href={LICENSE_URL} target='_blank' rel='noopener noreferrer'>
-                MIT 许可证
+                {t('MIT License')}
             </a>
         </Col>
     ), 10]);
     aboutLinks.push([(
         <Col key='discord'>
             <a href={DISCORD_URL} target='_blank' rel='noopener noreferrer'>
-                在 Discord 上找到我们
+                {t('Find us on Discord')}
             </a>
         </Col>
     ), 20]);
@@ -235,11 +243,11 @@ function HeaderComponent(props: Props): JSX.Element {
                 <div>
                     <p>{`${about.server.description}`}</p>
                     <p>
-                        <Text strong>服务器版本：</Text>
+                        <Text strong>{t('Server version:')}</Text>
                         <Text type='secondary'>{` ${about.server.version}`}</Text>
                     </p>
                     <p>
-                        <Text strong>UI 版本：</Text>
+                        <Text strong>{t('UI version:')}</Text>
                         <Text type='secondary'>{` ${about.packageVersion.ui}`}</Text>
                     </p>
                     <Row justify='space-around'>
@@ -294,7 +302,7 @@ function HeaderComponent(props: Props): JSX.Element {
             onClick: (): void => {
                 window.open('/admin', '_blank');
             },
-            label: '管理后台',
+            label: t('Admin page'),
         }, 0]);
     }
 
@@ -304,8 +312,40 @@ function HeaderComponent(props: Props): JSX.Element {
         onClick: (): void => {
             history.push('/profile');
         },
-        label: '个人资料',
+        label: t('Profile'),
     }, 10]);
+
+    // i18n: 上游无对应（本项目新增）—— CVAT 没有 i18n，语言菜单是本项目自建
+    // 语言切换：放在「个人资料」与「设置」之间。
+    // 两项的语言名固定用各自的母语写法（中文 / English），不随界面语言变化——
+    // 否则英文界面下把「中文」译成 "Chinese"，用户反而找不到自己的语言。
+    menuItems.push([{
+        key: 'language',
+        icon: <GlobalOutlined />,
+        label: t('Language'),
+        children: [
+            {
+                key: 'language_zh',
+                label: (
+                    <>
+                        {'中文'}
+                        {getLanguage() === 'zh' ? <CheckOutlined style={{ marginLeft: 8 }} /> : null}
+                    </>
+                ),
+                onClick: () => setLanguage('zh'),
+            },
+            {
+                key: 'language_en',
+                label: (
+                    <>
+                        {'English'}
+                        {getLanguage() === 'en' ? <CheckOutlined style={{ marginLeft: 8 }} /> : null}
+                    </>
+                ),
+                onClick: () => setLanguage('en'),
+            },
+        ],
+    }, 20]);
 
     // AIHUB 不做多租户：组织/邀请/切换工作区相关入口与页面均已移除，
     // 这里不再注册「组织」子菜单，避免点击后落到不存在的路由。
@@ -313,22 +353,22 @@ function HeaderComponent(props: Props): JSX.Element {
         key: 'settings',
         icon: <SettingOutlined />,
         onClick: () => switchSettingsModalVisible(true),
-        title: `按 ${switchSettingsShortcut} 切换`,
-        label: '设置',
+        title: t('Press {{shortcut}} to switch', { shortcut: switchSettingsShortcut }),
+        label: t('Settings'),
     }, 30]);
 
     menuItems.push([{
         key: 'about',
         icon: <InfoCircleOutlined />,
         onClick: () => showAboutModal(),
-        label: '关于',
+        label: t('About'),
     }, 40]);
 
     menuItems.push([{
         key: 'logout',
         icon: logoutFetching ? <LoadingOutlined /> : <LogoutOutlined />,
         onClick: () => history.push('/auth/logout'),
-        label: '退出登录',
+        label: t('Logout'),
         disabled: logoutFetching,
     }, 50]);
 
@@ -359,7 +399,7 @@ function HeaderComponent(props: Props): JSX.Element {
                         history.push('/projects');
                     }}
                 >
-                    项目
+                    {t('Projects')}
                 </Button>
                 <Button
                     className={getButtonClassName('tasks')}
@@ -371,7 +411,7 @@ function HeaderComponent(props: Props): JSX.Element {
                         history.push('/tasks');
                     }}
                 >
-                    任务
+                    {t('Tasks')}
                 </Button>
                 <Button
                     className={getButtonClassName('jobs')}
@@ -383,7 +423,7 @@ function HeaderComponent(props: Props): JSX.Element {
                         history.push('/jobs');
                     }}
                 >
-                    作业
+                    {t('Jobs')}
                 </Button>
                 <Button
                     className={getButtonClassName('requests')}
@@ -395,7 +435,7 @@ function HeaderComponent(props: Props): JSX.Element {
                         history.push('/requests');
                     }}
                 >
-                    请求
+                    {t('Requests')}
                 </Button>
                 <Button
                     className={getButtonClassName('models')}
@@ -407,7 +447,7 @@ function HeaderComponent(props: Props): JSX.Element {
                         history.push('/models');
                     }}
                 >
-                    模型
+                    {t('Models')}
                 </Button>
                 <Button
                     className={getButtonClassName('trainings')}
@@ -419,11 +459,12 @@ function HeaderComponent(props: Props): JSX.Element {
                         history.push('/trainings');
                     }}
                 >
-                    训练
+                    {/* i18n: 上游无对应（本项目新增）—— 训练是本项目新增功能 */}
+                    {t('Training')}
                 </Button>
             </div>
             <div className='cvat-right-header'>
-                <CVATTooltip overlay='点击打开仓库'>
+                <CVATTooltip overlay={t('Click to open repository')}>
                     <Button
                         icon={<GithubOutlined />}
                         size='large'
@@ -436,7 +477,7 @@ function HeaderComponent(props: Props): JSX.Element {
                         }}
                     />
                 </CVATTooltip>
-                <CVATTooltip overlay='点击打开指南'>
+                <CVATTooltip overlay={t('Click to open guide')}>
                     <Button
                         icon={<QuestionCircleOutlined />}
                         size='large'

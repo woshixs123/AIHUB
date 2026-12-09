@@ -13,6 +13,7 @@ import Modal from 'antd/lib/modal/Modal';
 import Button from 'antd/lib/button';
 import notification from 'antd/lib/notification';
 import { PlayCircleOutlined, LaptopOutlined, BuildOutlined } from '@ant-design/icons';
+import { useTranslation } from 'react-i18next';
 
 import { restoreSettingsAsync, updateCachedSettings } from 'actions/settings-actions';
 import WorkspaceSettingsContainer from 'containers/header/settings-modal/workspace-settings';
@@ -34,6 +35,7 @@ function SettingsModal(props: SettingsModalProps): JSX.Element {
     }), shallowEqual);
     const [settingsInitialized, setSettingsInitialized] = useState(false);
     const dispatch = useDispatch();
+    const { t } = useTranslation();
 
     useEffect(() => {
         if (!settingsInitialized) return;
@@ -46,7 +48,7 @@ function SettingsModal(props: SettingsModalProps): JSX.Element {
             dispatch(restoreSettingsAsync());
         } catch {
             notification.error({
-                message: '从本地存储加载设置失败',
+                message: t('Failed to load settings from local storage'),
                 className: 'cvat-notification-notice-load-settings-fail',
             });
         } finally {
@@ -57,19 +59,19 @@ function SettingsModal(props: SettingsModalProps): JSX.Element {
     const tabItems = [
         {
             key: 'player',
-            label: <Text>播放器</Text>,
+            label: <Text>{t('Player')}</Text>,
             icon: <PlayCircleOutlined />,
             children: <PlayerSettingsContainer />,
         },
         {
             key: 'workspace',
-            label: <Text>工作区</Text>,
+            label: <Text>{t('Workspace')}</Text>,
             icon: <LaptopOutlined />,
             children: <WorkspaceSettingsContainer />,
         },
         {
             key: 'shortcuts',
-            label: <Text>快捷键</Text>,
+            label: <Text>{t('Shortcuts')}</Text>,
             icon: <BuildOutlined />,
             children: <ShortcutsSettingsContainer />,
         },
@@ -77,14 +79,14 @@ function SettingsModal(props: SettingsModalProps): JSX.Element {
 
     return (
         <Modal
-            title='设置'
+            title={t('Settings')}
             open={visible}
             onCancel={onClose}
             width={800}
             className='cvat-settings-modal'
             footer={(
                 <Button className='cvat-close-settings-button' type='default' onClick={onClose}>
-                    关闭
+                    {t('Close')}
                 </Button>
             )}
         >

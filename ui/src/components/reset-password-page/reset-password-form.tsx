@@ -17,6 +17,7 @@ import { Col, Row } from 'antd/lib/grid';
 import { Link } from 'react-router-dom';
 import Title from 'antd/lib/typography/Title';
 import CVATSigningInput from 'components/signing-common/cvat-signing-input';
+import { useTranslation } from 'react-i18next';
 import { useAuthQuery } from 'utils/hooks';
 
 export interface ResetPasswordData {
@@ -29,6 +30,7 @@ interface Props {
 }
 
 function ResetPasswordFormComponent({ fetching, onSubmit }: Props): JSX.Element {
+    const { t } = useTranslation();
     const [form] = Form.useForm();
     const authQuery = useAuthQuery();
     const defaultCredential = authQuery?.email;
@@ -51,12 +53,12 @@ function ResetPasswordFormComponent({ fetching, onSubmit }: Props): JSX.Element 
             </Row>
             <Row>
                 <Col>
-                    <Title level={2}> 忘记密码？ </Title>
+                    <Title level={2}> {t('Forgot password?')} </Title>
                 </Col>
             </Row>
             <Row>
                 <Col>
-                    <Title level={2}> 我们来设置一个新的 </Title>
+                    <Title level={2}> {t('Let\'s create a new one')} </Title>
                 </Col>
             </Row>
             <Form
@@ -75,23 +77,23 @@ function ResetPasswordFormComponent({ fetching, onSubmit }: Props): JSX.Element 
                     rules={[
                         {
                             type: 'email',
-                            message: '邮箱格式不正确',
+                            message: t('The input is not valid E-mail!'),
                         },
                         {
                             required: true,
-                            message: '请输入邮箱地址',
+                            message: t('Please specify an email address'),
                         },
                     ]}
                 >
                     <CVATSigningInput
                         autoComplete='email'
-                        placeholder='邮箱'
+                        placeholder={t('Email')}
                         onReset={() => form.setFieldsValue({ email: '' })}
                     />
                 </Form.Item>
                 <Row>
                     <Col className='cvat-password-reset-tip'>
-                        <Text> 我们会把重置链接发送到你的邮箱 </Text>
+                        <Text> {t('We will send link to your email')} </Text>
                     </Col>
                 </Row>
                 <Form.Item>
@@ -100,7 +102,7 @@ function ResetPasswordFormComponent({ fetching, onSubmit }: Props): JSX.Element 
                         loading={fetching}
                         htmlType='submit'
                     >
-                        发送
+                        {t('Send')}
                     </Button>
                 </Form.Item>
             </Form>

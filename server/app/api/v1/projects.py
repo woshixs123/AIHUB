@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
-from app.models import Project
+from app.models import Project, Task
 from app.schemas.common import Page
 from app.schemas.engine import ProjectCreate, ProjectOut, ProjectUpdate
 
@@ -23,18 +25,56 @@ def _visible_projects_stmt(user: CurrentUser):
     return stmt.order_by(Project.id)
 
 
+async def _attach_extras(db: DbSession, projects: Sequence[Project]) -> list[ProjectOut]:
+    """对齐 upstream `ProjectReadSerializer.to_representation`。
+
+    上游在序列化时现算两个非表列字段（`cvat/apps/engine/serializers.py:3706-3715`）：
+
+        task_subsets = {task.subset for task in instance.tasks.all() if task.subset}
+        task_dimension = next((task.dimension for task in ... if task.dimension), None)
+
+    这里用一条聚合查询批量取（避免 N+1）；`task_subsets` 用保序去重代替 set，
+    语义一致但输出稳定。`dimension` 本项目 tasks 表没有该列、且只支持图片任务，
+    故有任务即 ``"2d"``、无任务即 ``None`` —— 与上游 next() 的结果等价。
+    """
+    ids = [project.id for project in projects]
+    subsets: dict[int, list[str]] = {}
+    has_task: set[int] = set()
+    if ids:
+        rows = await db.execute(
+            select(Task.project_id, Task.subset).where(Task.project_id.in_(ids))
+        )
+        for project_id, subset in rows:
+            if project_id is None:  # 未归属项目的任务不在索引里
+                continue
+            has_task.add(project_id)
+            if subset:
+                bucket = subsets.setdefault(project_id, [])
+                if subset not in bucket:
+                    bucket.append(subset)
+
+    out: list[ProjectOut] = []
+    for project in projects:
+        item = ProjectOut.model_validate(project)
+        item.task_subsets = subsets.get(project.id, [])
+        item.dimension = "2d" if project.id in has_task else None
+        out.append(item)
+    return out
+
+
 @router.get("", response_model=Page[ProjectOut])
 async def list_projects(db: DbSession, user: CurrentUser) -> Page[ProjectOut]:
     projects = list(await db.scalars(_visible_projects_stmt(user)))
-    return Page(count=len(projects), results=projects)
+    return Page(count=len(projects), results=await _attach_extras(db, projects))
 
 
 @router.post("", response_model=ProjectOut, status_code=status.HTTP_201_CREATED)
-async def create_project(payload: ProjectCreate, db: DbSession, user: CurrentUser) -> Project:
+async def create_project(payload: ProjectCreate, db: DbSession, user: CurrentUser) -> ProjectOut:
     project = Project(name=payload.name, bug_tracker=payload.bug_tracker, owner_id=user.id)
     db.add(project)
     await db.commit()
-    return await _get_visible_project(project.id, db, user)
+    created = await _get_visible_project(project.id, db, user)
+    return (await _attach_extras(db, [created]))[0]
 
 
 async def _get_visible_project(project_id: int, db: DbSession, user: CurrentUser) -> Project:
@@ -51,19 +91,21 @@ async def _get_visible_project(project_id: int, db: DbSession, user: CurrentUser
 
 
 @router.get("/{project_id}", response_model=ProjectOut)
-async def get_project(project_id: int, db: DbSession, user: CurrentUser) -> Project:
-    return await _get_visible_project(project_id, db, user)
+async def get_project(project_id: int, db: DbSession, user: CurrentUser) -> ProjectOut:
+    project = await _get_visible_project(project_id, db, user)
+    return (await _attach_extras(db, [project]))[0]
 
 
 @router.patch("/{project_id}", response_model=ProjectOut)
 async def update_project(
     project_id: int, payload: ProjectUpdate, db: DbSession, user: CurrentUser
-) -> Project:
+) -> ProjectOut:
     project = await _get_visible_project(project_id, db, user)
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(project, field, value)
     await db.commit()
-    return await _get_visible_project(project_id, db, user)
+    updated = await _get_visible_project(project_id, db, user)
+    return (await _attach_extras(db, [updated]))[0]
 
 
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)

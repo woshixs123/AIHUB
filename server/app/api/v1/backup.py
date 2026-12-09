@@ -114,7 +114,7 @@ async def _append_tus_chunk(
 
 def _failed_request(
     db: DbSession,
-    user: CurrentUser,
+    owner_id: int,
     *,
     action: str,
     target_type: str,
@@ -122,10 +122,16 @@ def _failed_request(
     message: str,
     started: datetime,
 ) -> None:
-    """失败也落一条 request，前端请求页能看到原因，而不是静默 500。"""
+    """失败也落一条 request，前端请求页能看到原因，而不是静默 500。
+
+    只接受 `owner_id` 而不是 ORM 的 `user` 实例：本函数的调用点都紧跟在
+    ``await db.rollback()`` 之后，rollback 会把同一 AsyncSession 里的实例标成
+    expired，此时再读 ``user.id`` 会触发同步 IO（MissingGreenlet），把本该
+    400 的业务错误盖成 500。调用方在 rollback 之前取好 id 即可。
+    """
     db.add(
         LongTask(
-            owner_id=user.id,
+            owner_id=owner_id,
             action=action,
             target_type=target_type,
             target_id=target_id or 0,
@@ -154,6 +160,8 @@ async def _export(
     lightweight: bool,
 ) -> dict:
     started = datetime.now(UTC)
+    # 先取 id：下面 catch 里会 rollback，之后 user 实例已 expired 不能再读属性
+    owner_id = user.id
     try:
         if target_type == "task":
             task = await get_visible_task(target_id, db, user)
@@ -164,7 +172,7 @@ async def _export(
     except backup.BackupError as exc:
         _failed_request(
             db,
-            user,
+            owner_id,
             action="export",
             target_type=target_type,
             target_id=target_id,
@@ -186,7 +194,7 @@ async def _export(
             result.zip_path = target
 
     rq = LongTask(
-        owner_id=user.id,
+        owner_id=owner_id,
         action="export",
         target_type=target_type,
         target_id=target_id,
@@ -298,6 +306,8 @@ async def _import(
     db: DbSession, user: CurrentUser, request: Request, *, target_type: str
 ) -> dict:
     started = datetime.now(UTC)
+    # 同上：异常分支会 rollback，id 必须先取
+    owner_id = user.id
     archive = await _receive_archive(request, user)
     if archive is None:
         raise HTTPException(
@@ -306,15 +316,15 @@ async def _import(
 
     try:
         if target_type == "task":
-            result = await backup.import_task(db, owner_id=user.id, archive=archive)
+            result = await backup.import_task(db, owner_id=owner_id, archive=archive)
         else:
-            result = await backup.import_project(db, owner_id=user.id, archive=archive)
+            result = await backup.import_project(db, owner_id=owner_id, archive=archive)
     except backup.BackupError as exc:
         archive.unlink(missing_ok=True)
         await db.rollback()
         _failed_request(
             db,
-            user,
+            owner_id,
             action="import",
             target_type=target_type,
             target_id=None,
@@ -328,7 +338,7 @@ async def _import(
         await db.rollback()
         _failed_request(
             db,
-            user,
+            owner_id,
             action="import",
             target_type=target_type,
             target_id=None,
@@ -343,7 +353,7 @@ async def _import(
         message += f"，跳过 {len(result.skipped)} 项"
 
     rq = LongTask(
-        owner_id=user.id,
+        owner_id=owner_id,
         action="import",
         target_type=target_type,
         target_id=result.target_id,

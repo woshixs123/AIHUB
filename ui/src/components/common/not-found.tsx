@@ -6,6 +6,7 @@ import React from 'react';
 import Result from 'antd/lib/result';
 import Button from 'antd/lib/button';
 import { useHistory } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 
 function useReturnButton(fallbackPath: string): () => void {
     const history = useHistory();
@@ -20,53 +21,57 @@ function useReturnButton(fallbackPath: string): () => void {
 }
 
 export const JobNotFoundComponent = React.memo((): JSX.Element => {
+    const { t } = useTranslation();
     const handleReturn = useReturnButton('/jobs');
     return (
         <Result
             className='cvat-not-found'
             status='404'
-            title='抱歉，未找到该作业'
-            subTitle='请确保您尝试获取的信息存在且您有访问权限'
-            extra={<Button type='primary' onClick={handleReturn}>返回上一页</Button>}
+            title={t('Sorry, but this job was not found')}
+            subTitle={t('Please, be sure information you tried to get exist and you have access')}
+            extra={<Button type='primary' onClick={handleReturn}>{t('Return to Previous Page')}</Button>}
         />
     );
 });
 
 export const TaskNotFoundComponent = React.memo((): JSX.Element => {
+    const { t } = useTranslation();
     const handleReturn = useReturnButton('/tasks');
     return (
         <Result
             className='cvat-not-found'
             status='404'
-            title='获取任务时出现问题'
-            subTitle='请确保您尝试获取的信息存在且您有访问权限'
-            extra={<Button type='primary' onClick={handleReturn}>返回上一页</Button>}
+            title={t('There was something wrong during getting the task')}
+            subTitle={t('Please, be sure information you tried to get exist and you have access')}
+            extra={<Button type='primary' onClick={handleReturn}>{t('Return to Previous Page')}</Button>}
         />
     );
 });
 
 export const ProjectNotFoundComponent = React.memo((): JSX.Element => {
+    const { t } = useTranslation();
     const handleReturn = useReturnButton('/projects');
     return (
         <Result
             className='cvat-not-found'
             status='404'
-            title='获取项目时出现问题'
-            subTitle='请确认您尝试获取的信息存在且您有权访问'
-            extra={<Button type='primary' onClick={handleReturn}>返回上一页</Button>}
+            title={t('There was something wrong during getting the project')}
+            subTitle={t('Please, be sure, that information you tried to get exist and you are eligible to access it')}
+            extra={<Button type='primary' onClick={handleReturn}>{t('Return to Previous Page')}</Button>}
         />
     );
 });
 
 export const CloudStorageNotFoundComponent = React.memo((): JSX.Element => {
+    const { t } = useTranslation();
     const handleReturn = useReturnButton('/cloudstorages');
     return (
         <Result
             className='cvat-not-found'
             status='404'
-            title='抱歉，未找到请求的云存储'
-            subTitle='请确保您请求的 ID 存在且您有相应权限'
-            extra={<Button type='primary' onClick={handleReturn}>返回上一页</Button>}
+            title={t('Sorry, but the requested cloud storage was not found')}
+            subTitle={t('Please, be sure id you requested exists and you have appropriate permissions')}
+            extra={<Button type='primary' onClick={handleReturn}>{t('Return to Previous Page')}</Button>}
         />
     );
 });

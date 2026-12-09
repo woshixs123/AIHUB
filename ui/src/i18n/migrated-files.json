@@ -1,0 +1,25 @@
+{
+  "_comment": "已迁移 i18n 的文件清单：scripts/i18n-check.mjs 只对这里列出的文件做『中文残留』检查。每完成一批迁移就往里加，P7 时删掉本文件、改为全量扫描。路径相对仓库根。",
+  "files": [
+    "ui/src/index.tsx",
+    "ui/src/components/i18n-provider.tsx",
+    "ui/src/components/header/header.tsx",
+    "ui/src/components/header/settings-modal/settings-modal.tsx",
+    "ui/src/components/header/settings-modal/player-settings.tsx",
+    "ui/src/components/header/settings-modal/workspace-settings.tsx",
+    "ui/src/components/header/settings-modal/shortcut-settings.tsx",
+    "ui/src/components/header/settings-modal/multiple-shortcuts-display.tsx",
+    "ui/src/components/signing-common/signing-layout.tsx",
+    "ui/src/components/login-page/login-form.tsx",
+    "ui/src/components/register-page/register-form.tsx",
+    "ui/src/components/reset-password-page/reset-password-form.tsx",
+    "ui/src/components/global-error-boundary/global-error-boundary.tsx",
+    "ui/src/components/common/not-found.tsx",
+    "ui/src/components/common/go-back-button.tsx",
+    "ui/src/components/common/cvat-tag.tsx",
+    "ui/src/components/common/cvat-table.tsx",
+    "ui/src/components/common/upload-file-status-modal.tsx",
+    "ui/src/components/common/resource-link.tsx",
+    "ui/src/reducers/notifications-reducer.ts"
+  ]
+}

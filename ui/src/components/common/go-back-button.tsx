@@ -7,15 +7,17 @@ import Button from 'antd/lib/button';
 import Text from 'antd/lib/typography/Text';
 import { LeftOutlined } from '@ant-design/icons';
 import { useGoBack } from 'utils/hooks';
+import { useTranslation } from 'react-i18next';
 
 function GoBackButton(): JSX.Element {
+    const { t } = useTranslation();
     const goBack = useGoBack();
     return (
         <>
             <Button style={{ marginRight: 8 }} onClick={goBack} className='cvat-back-btn'>
                 <LeftOutlined />
             </Button>
-            <Text style={{ userSelect: 'none' }} strong>返回</Text>
+            <Text style={{ userSelect: 'none' }} strong>{t('Back')}</Text>
         </>
     );
 }

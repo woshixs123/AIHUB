@@ -1,0 +1,484 @@
+# AIHUB 中英文 i18n 引入方案
+
+> 状态：**已评审，决策已定（2026-12-09）** · 待实施
+> 参照：`cvat-src`（CVAT 2.84.1-alpha，HEAD `e13066f`）+ 本项目当前源码
+> 结论先行：**上游没有可移植的 i18n 实现**，本项目需要"自建基础设施 + 复用上游英文原文作 key"。
+
+---
+
+## 0. 摘要
+
+| 项 | 结论 |
+|---|---|
+| 上游可移植性 | **零**。CVAT 前端无 i18next / react-intl / messages 常量；后端 `USE_I18N=True` 但仅 4 处 gettext、无 `locale/` 目录，实际等价单语英文 |
+| 本项目规模 | 前端 530 个 ts/tsx 中 **245 个含中文、约 2167 条**；后端 68 个 py 中 **55 个、约 617 条** |
+| 关键结构特征 | 中文**多数不在 tsx**：JSX 文本仅 366 处，字符串字面量 1801 处（reducer / action / config / option 表） |
+| 建议选型 | `i18next` + `react-i18next`，key 直接使用**英文原文** |
+| 覆盖范围 | 主站 UI、管理后台（独立入口）、后端 API 消息、邮件模板、dayjs/antd locale |
+| 预估工作量 | 约 **12–14 人日**（基础设施 2 天 + 迁移 8–10 天 + 验收 2 天）；若启用"上游英文回填"可省 30–40% |
+
+---
+
+## 1. 现状盘点
+
+### 1.1 CVAT 上游：确实没有 i18n
+
+| 检查项 | 命令/位置 | 结果 |
+|---|---|---|
+| 前端依赖 | `cvat-ui/package.json` | 无 `i18next` / `react-i18next` / `react-intl` / `formatjs` |
+| 前端目录 | `find cvat-ui/src -iname "*i18n*" -o -iname "*locale*" -o -iname "*translat*"` | 空 |
+| 前端文案常量 | `find cvat-ui/src -iname "*messages*" -o -iname "*strings*"` | 空 |
+| 代码用法 | `grep -rn "i18next\|react-intl\|formatMessage\|FormattedMessage"` | 空 |
+| 后端设置 | `cvat/settings/base.py:495,499` | `LANGUAGE_CODE="en-us"`, `USE_I18N=True` |
+| 后端 gettext | `grep -rn gettext cvat/apps --include=*.py` | 仅 4 文件、无 `locale/` 目录、无 `.po/.mo` |
+
+结论：**CVAT 的 UI 文案是英文硬编码在 JSX 里的**。这对我们是好事——它构成了一份高质量的"英文原文语料库"，可以在迁移时反查回填（见 §6.4），但**架构必须自建**。
+
+### 1.2 本项目：三个运行时，2167 + 617 条
+
+统计口径见 `.workbuddy/tmp/i18n_scan.py`（排除注释/docstring，只计 `>文本<` 与含中文的字符串字面量）。
+
+**前端按目录（Top 20）**
+
+| 区域 | 文件 | JSX 文本 | 字符串 | 小计 |
+|---|---:|---:|---:|---:|
+| `components/annotation-page`（含 containers 42） | 77 | 101 | 489 | **590** |
+| `admin/pages` | 5 | 75 | 95 | **170** |
+| `reducers` | 3 | 0 | 159 | **159** |
+| `components/labels-editor` | 8 | 8 | 99 | **107** |
+| `components/jobs-page` | 7 | 6 | 87 | 93 |
+| `components/tasks-page` | 8 | 10 | 79 | 89 |
+| `components/create-task-page` | 8 | 19 | 70 | 89 |
+| `components/projects-page` + `project-page` | 11 | 7 | 76 | 83 |
+| `ui/packages/*`（16 文件） | 16 | 0 | 74 | **74** |
+| `components/header` | 6 | 31 | 35 | 66 |
+| `components/trainings-page` | 1 | 13 | 51 | 64 |
+| `components/profile-page` | 7 | 5 | 46 | 51 |
+| `components/requests-page` | 4 | 3 | 35 | 38 |
+| `utils`（含 opencv-wrapper） | 9 | 0 | 49 | 49 |
+| 其余（导入导出/模型/存储/登录等） | ~70 | ~50 | ~330 | ~380 |
+| **合计** | **245** | **366** | **1801** | **2167** |
+
+**单文件 Top 8**
+
+| 条数 | 文件 | 性质 |
+|---:|---|---|
+| 143 | `reducers/notifications-reducer.ts` | 全部是通知文案（reducer 里拼字符串） |
+| 64 | `components/trainings-page/trainings-page.tsx` | 本项目新增功能，上游无对应 |
+| 61 | `admin/pages/account.tsx` | 独立入口 |
+| 48 | `admin/pages/mail.tsx` | 独立入口 |
+| 44 | `components/labels-editor/label-form.tsx` | 上游有同名文件 |
+| 43 | `components/import-dataset/import-dataset-modal.tsx` | 上游有同名文件 |
+| 40 | `containers/.../objects-list.tsx` | 上游有同名文件 |
+| 37 | `components/annotation-page/top-bar/left-group.tsx` | 上游有同名文件 |
+
+**后端按目录**
+
+| 目录 | 文件 | 条数 |
+|---|---:|---:|
+| `app/services`（backup/mailer/training/sam…） | 17 | 256 |
+| `app/api/v1`（HTTPException detail） | 18 | 214 |
+| `app`（main/config 等） | 2 | 101 |
+| `app/models`（枚举注释/校验消息） | 9 | 18 |
+| `app/schemas` | 5 | 12 |
+| 其余 | 4 | 16 |
+| **合计** | **55** | **617** |
+
+### 1.3 现有基础设施
+
+| 项 | 现状 | 影响 |
+|---|---|---|
+| antd 组件文案 | `ui/src/index.tsx:157` `<ConfigProvider locale={zhCN}>` | 需改为随语言切换 |
+| dayjs | `ui/src/utils/dayjs-wrapper.ts:18` 硬编码 `dayjs.locale('zh-cn')` | 需改为随语言切换 |
+| 通知状态 | `NotificationState.message: string`（成品字符串） | reducer 里翻译，切换语言后旧通知不重译（可接受） |
+| 错误展示 | `ErrorState.message: string` + `reason: Error` | 同上 |
+| 管理后台 | `ui/admin.html` + `src/admin/main.tsx`，**Tailwind + shadcn，无 antd** | 需独立接入，但比主站简单（无 antd locale） |
+| 后端错误 | `HTTPException(404, "项目不存在")` 硬编码 | 需集中化，见 §4.8 |
+| 站点名称/描述 | `system_settings` 已配置化（`site_name` 等） | 品牌名不翻译，保持配置驱动 |
+| 邮件 | `services/mail_template.py` + DB `mail_tpl_<name>_subject/_body` | 需支持双语模板 |
+
+### 1.4 可移植 vs 必须自建
+
+- **可复用**：CVAT 的英文原文（迁移时作为 en 译文来源）、汉化时已建立的"中文 ↔ 上游文件"映射关系。
+- **必须自建**：i18n 运行时、locale 文件、key 规范、语言切换、后端消息字典、校验工具链。
+
+---
+
+## 2. 目标与范围
+
+**做**
+1. 主站 UI 全量文案中英双语，可在界面内切换并持久化。
+2. 管理后台（`/admin`）同样支持中英双语。
+3. 后端面向用户的文案（API 错误、备份/训练失败原因、邮件正文）按请求语言返回。
+4. antd / dayjs / `<html lang>` 随语言联动。
+5. 防回流门禁：新增代码不得直接写中文文案。
+
+**不做（本期）**
+- 第三种语言（结构预留，不实现）。
+- 数据库里**用户录入的内容**（任务名、标签名、项目描述、标注结果）不翻译。
+- API 枚举值本身（`annotation`/`validation`/`completed`）不翻译，只翻译其显示名。
+- 日志、docstring、开发期断言（`checkObjectType` / `ArgumentError`）不翻译。
+- OpenAPI 文档、审计日志、`audit_logs` 内容不翻译。
+
+---
+
+## 3. 技术选型
+
+### 3.1 框架对比
+
+| 方案 | 优点 | 缺点 | 结论 |
+|---|---|---|---|
+| **i18next + react-i18next** | 生态最成熟；`t()` 可在组件外调用（reducer/action 必需）；插值/复数/命名空间/懒加载齐备；TS 类型可推导 | 需约定 `keySeparator: false` | **采用** |
+| react-intl (FormatJS) | ICU 语法强 | 需要 Provider + hooks，**reducer 里无法直接调用**；改造成本高 | 否 |
+| Lingui | 编译期提取 | 需要 Babel 插件改构建链，与现有 Vite 配置耦合 | 否 |
+| 自研字典 | 零依赖、可控 | 复数/插值/懒加载全要自己写；维护成本长期更高 | 否 |
+
+本项目 `NotificationState.message` 是字符串、且在 **reducer / action（非组件）** 里生成 181 条文案，这一条就足以排除 react-intl。i18next 的 `i18n.t()` 单例可在任意模块调用，是决定性理由。
+
+### 3.2 key 形态：用英文原文（关键决策）
+
+| 维度 | A. 英文原文 key `t('Delete the task?')` | B. 语义 key `t('tasks.actions.delete')` |
+|---|---|---|
+| 与 CVAT 同步的 diff 成本 | **极低**：上游 `Delete the task?` → 我们的 `t('Delete the task?')`，diff 只有一层包裹 | 高：需额外维护"英文 ↔ 语义 key"映射表 |
+| 迁移成本 | **低**：现有中文译文直接进 `zh.json` 的 value，key 从上游文件找回 | 高：2167 条都要先起名 |
+| 可读性/可搜索 | 代码里直接看到文案，grep 英文即可定位 | 需跳转 locale 文件 |
+| 句子改动敏感性 | 改一个字就换 key（用"旧 key 兼容期"缓解） | 稳定 |
+| 翻译平台友好度 | 一般（长 key） | 好 |
+
+**选择 A**，理由是：本项目最高原则是"与 CVAT 逐行对齐、便于逐个文件 diff 同步"，B 方案引入的额外映射表会成为长期负担；且 2167 条文案里很大比例是**短句/短语**（按钮、列名、提示），原文 key 完全可读。
+
+配套约定（必须写进 README，防止误用）：
+```ts
+i18n.init({
+  keySeparator: false,        // 英文原文含 "." 太常见（句末），绝不能被当作层级
+  nsSeparator: false,         // 原文里 ":" 也很常见；将来拆 ns 用 t(key, { ns })
+  interpolation: { escapeValue: false },
+  returnEmptyString: false,
+  // 必须是 'en'，绝不能是 'zh' —— 见下方「P0 实施记录」第 1 条
+  fallbackLng: 'en',
+});
+```
+
+> **P0 实施记录（2026-12-09）** —— 三个实测踩到的坑，后续批次不得回退：
+>
+> 1. **`fallbackLng` 必须是 `'en'`**。key 就是英文原文、`en.json` 基本为空，若 fallback 指向 `zh`，
+>    英文界面下 `t('Projects')` 会回落到中文「项目」，整个英文界面变回中文（实测已复现）。
+>    指向 `en` 时，en 查不到就返回 key 本身，正是想要的英文原文。
+> 2. **`ConfigProvider` 必须从 `antd/lib/config-provider` 导入**，不能用 `import { ConfigProvider } from 'antd'`。
+>    本项目其它 antd 组件都是 `antd/lib/*`（CJS 入口），ESM 入口是**另一份 React context 实例**，
+>    locale 传不进去。这个 bug 改造前就存在（中文界面下分页一直是 `Previous Page` / `12 / page`），
+>    P0 顺手修掉了。同理 locale 用 `antd/lib/locale/zh_CN`（`antd/locale/zh_CN` 是 CJS 转发，
+>    导出形如 `{ default: … }` 且无 `__esModule`，interop 后会交给 antd 一个包装对象）。
+> 3. **`antd` 的中文文案与 dayjs 是两套独立开关**：antd 靠 `ConfigProvider.locale`，
+>    dayjs 靠全局 `dayjs.locale()`（在 `i18n.on('languageChanged')` 里切）。
+>    实测中文 `12 条/页` + `5 分钟前`，英文 `12 / page` + `5 minutes ago`，两者都随 `<html lang>` 同步。
+
+> **P1 实施记录（2026-12-09）** —— 新增踩坑，后续批次沿用：
+>
+> 1. **`<Trans>` 必须用 `components={[...]}` 传占位节点**。写 `<Trans i18nKey='a <0></0> b'><Icon /></Trans>`
+>    时自闭合子元素不会被当成 `<0>` 的内容，图标会消失、英文还会整句不渲染。
+>    正确写法：`<Trans i18nKey='... <0></0> ...' components={[<Icon key='x' .../>]} />`。
+> 2. **中英文语序不同的句子只能用 `<Trans>`**，例如播放器步长那句
+>    （中：选择 ⟨⟩ 或 ⟨⟩ *时跳过的帧数*；英：*Number of frames skipped when selecting* ⟨⟩ or ⟨⟩）。
+>    按片段拆 `t()` 会把语序钉死，某种语言必然别拗。
+> 3. **显示名与 URL 必须拆成两个变量**。`[{{type}} {{id}}](/{{type}}s/{{id}})` 里如果 `{{type}}`
+>    是翻译后的「项目」，中文界面会拼出 `/项目s/5` 而 404。改为 `{{type}}`（显示名）+ `{{typePath}}`（英文原值）。
+>    与上游一致：英文取值 `project/task/job` 不变，只翻显示名。
+> 4. **门禁脚本三处必修**（P1 全部踩过）：跨行 `t(\n 'key'` 要整文件去注释后再扫（逐行会漏）、
+>    `t('a ' + 'b')` 相邻拼接要合并、`'\n'`/`\'` 等转义要还原成运行时值再与 zh.json 比对；
+>    另外 `<Trans i18nKey>` 也是 key 来源，不采集会让这些 key 悄悄腐烂。
+
+---
+
+## 4. 架构设计
+
+### 4.1 目录结构
+
+```
+ui/src/i18n/
+  index.ts                  # init、语言检测、setLanguage、导出 t
+  resources.ts              # 静态导入 en/zh（首屏必需，约 40KB gzip）
+  locales/
+    en.json                 # { "Delete the task?": "Delete the task?" }
+    zh.json                 # { "Delete the task?": "删除任务？" }
+  namespaces/               # 可选：annotation.json / admin.json（懒加载）
+  types.d.ts                # 由脚本生成的 key 联合类型（可选）
+
+ui/packages/aihub-core/src/i18n/
+  keys.ts                   # 库内只导出 message key 常量，不 init i18next
+  errors.ts                 # ServerError 等：携带 key + params，不携带成品文案
+```
+
+**为什么库内不 init**：`aihub-core` 被主站与（未来）其他宿主共用，不应绑定一个全局语言状态。库只负责"抛出可翻译的 key + 参数"，翻译由宿主完成。这也与上游 `cvat-core` 只抛英文 message 的边界一致。
+
+### 4.2 初始化与语言检测
+
+```ts
+// 优先级：用户显式选择(DB) → localStorage → navigator.languages → 'zh'
+export const LANGUAGE_STORAGE_KEY = 'aihub-language';
+```
+
+- 首屏同步 `i18n.init`（语言资源静态导入），避免"先英文后中文"的闪烁。
+- `setLanguage(lng)`：写 localStorage → `i18n.changeLanguage` → 同步 antd `ConfigProvider locale`（`zhCN`/`enUS`）→ `dayjs.locale('zh-cn'/'en')` → `document.documentElement.lang` → 若已登录，异步 `PATCH /api/users/{id}` 写偏好。
+- `index.html` 的 `<title>` 与 `admin.html` 的标题也需按语言设置（在入口 JS 里赋 `document.title`）。
+
+### 4.3 命名空间划分
+
+| 命名空间 | 覆盖 | 说明 |
+|---|---|---|
+| `common` | 按钮、确认、分页、通用提示 | 复用率最高 |
+| `auth` | 登录/注册/改密/邮箱验证 | 含登录页语言切换（未登录也可切） |
+| `resources` | 项目/任务/作业列表与详情 | CVAT 资源域 |
+| `annotation` | 标注页（590 条，最大） | 可懒加载，标注页首屏体积敏感 |
+| `training` | 训练/模型（本项目新增） | 上游无对应，全新建 |
+| `admin` | 管理后台 | 独立入口，独立 ns |
+| `errors` | 前端自造错误 + 后端错误码 | 见 §4.8 |
+
+初期为降低复杂度，可**只用两个文件**（`en.json` / `zh.json`），用 `::` 前缀模拟 ns；等 annotation 体量压迫首屏时再拆（拆分包已预留）。
+
+### 4.4 三种调用场景
+
+```tsx
+// ① 组件内
+const { t } = useTranslation();
+<Button>{t('Open')}</Button>
+
+// ② reducer / action / 工具函数（非组件）
+import i18n from 'i18n';
+message: i18n.t('The project has been restored successfully. Click here to open')
+
+// ③ 句子中间夹组件（上游大量存在）
+<Trans i18nKey="Press <0>here</0> to open the project">{{}}</Trans>
+```
+
+**关于 ② 的取舍**：`NotificationState.message` / `ErrorState.message` 都是 `string`。若改成"存 key+params、渲染时翻译"，需要改动 reducer 的公共类型，影响 25+ 个 reducer 文件和 `cvat-app.tsx` 的展示逻辑。**建议先用 `i18n.t()` 在生成处翻译**（历史通知不随语言切换重译，可接受），把"存 key"留作二期优化。
+
+**插值与复数**：所有 `\`${n} 个对象\`` 一律改 `t('{{count}} objects', { count: n })`；英文复数用 `_one` / `_other` 后缀（`"{{count}} objects_one"` / `"_other"`），中文两者给同一译文。
+
+### 4.5 antd / dayjs / html lang 联动
+
+| 目标 | 现状 | 改法 |
+|---|---|---|
+| antd | `index.tsx` 固定 `zhCN` | ✅ P0 已完成：`I18nProvider` 用 `useTranslation` 订阅语言，`ConfigProvider` 跟随。**导入路径必须是 `antd/lib/config-provider`**（详见 §3.2 下的 P0 记录第 2 条） |
+| dayjs | `dayjs-wrapper.ts` 固定 `zh-cn` | 改为 `dayjs.locale(getLanguage())`，并 import `dayjs/locale/en` |
+| 日期格式 | 多处 `format('YYYY年MM月DD日')` | 改为 `t`/`localeData` 驱动，或统一 `utils/format-date.ts`（zh: `YYYY年M月D日`，en: `MMM D, YYYY`） |
+| `<html lang>` | 未设置 | `setLanguage` 时同步，影响浏览器翻译/字体回退 |
+| 相对时间 | `relativeTime` 插件已启用 | dayjs locale 切换后自动正确 |
+
+### 4.6 库层（`ui/packages/*`）边界
+
+现状：`aihub-core` / `aihub-canvas` / `aihub-data` 共 16 文件 74 条（集中在 `server-proxy.ts` 的进度文案与 `canvasView.ts` 的 `图像已删除`）。
+
+方案：
+- `aihub-core`：错误对象改为携带 `messageKey` + `params`（`ServerError` 增加 `key` 字段），`server-proxy` 的进度文案改为回调/事件携带 key。
+- `aihub-canvas`：画布内文本（如"图像已删除"）由宿主传入 `getText(key)`，不直接 import i18n。
+- `aihub-data`：74 条里若有纯数据层错误，同样 key 化。
+
+工作量小（74 条），但**必须在 P1 前定好接口**，否则后期返工。
+
+### 4.7 管理后台（独立入口）
+
+- `admin.html` 独立打包、无 antd。引入同一份 i18n 实例（复用 `ui/src/i18n`，通过 `@admin/*` 别名引用）。
+- 语言来源：与主站共用 `localStorage` 键，切换后互相生效。
+- `src/admin/main.tsx` 增加 `<I18nextProvider>`（或直接用同步的 `i18n.t`，admin 页面全为函数组件，hook 可用）。
+- 170 条按 5 个页签分：overview / account / mail / settings / login。
+
+### 4.8 后端 API 消息
+
+**契约不变**：仍返回 `{"detail": "..."}`，前端只展示字符串。因此后端只需"按请求语言选一份译文"。
+
+```python
+# server/app/core/i18n.py（新增）
+SUPPORTED = ("zh", "en")
+def resolve_locale(request: Request) -> str:   # Accept-Language → zh|en，默认 zh
+    ...
+
+# server/app/locales/messages.py（新增，dict 结构，无需 gettext/Babel）
+MESSAGES = {
+    "task.not_found": {"zh": "任务不存在", "en": "Task not found"},
+    "project.not_found": {"zh": "项目不存在", "en": "Project not found"},
+    ...
+}
+
+def api_error(status_code: int, key: str, **params) -> HTTPException:
+    ...
+```
+
+改造点：`app/api/v1/*.py` 的 214 条 `HTTPException(...)` 全部换成 `api_error(404, "task.not_found")`。`services/*.py` 的 256 条（备份拒收原因、训练失败、邮件错误）改为抛"key + 参数"，由 API 层统一翻译。
+
+**为什么不引 Flask-Babel/gettext**：只有 617 条、两种语言、无 `.po` 工作流需求；一个 dict + 一个 `api_error()` 足够，也避免与上游 Django 的 i18n 机制产生"看起来一样其实不通用"的误解。
+
+**枚举值**：`status` 等保持英文入库/出参，前端映射：
+```ts
+const STATUS_LABEL: Record<string, string> = { annotation: t('Annotation'), ... };
+```
+（现已存在类似映射函数，只需把中文换成 t。）
+
+### 4.9 邮件模板
+
+- 现状：`mail_tpl_<name>_subject|_body` 存 `system_settings`，单份中文。
+- 方案：键名扩展为 `mail_tpl_<name>_<locale>_subject|_body`，`<locale> ∈ {zh, en}`；发送时按"收件人偏好 → 请求语言 → zh"选择，缺英文时回落中文并在日志 warn。
+- 后台 `admin/pages/mail.tsx` 增加语言 tab 编辑。
+- 工作量约 0.5 天（模板正文本身需人工英译，`mail_template.py` 53 条）。
+
+### 4.10 用户偏好持久化
+
+**一期（推荐先做）**：仅 `localStorage`，零迁移。
+**二期**：`users.language VARCHAR(8) NULL`（Alembic 迁移 + `UserOut`/`PATCH /api/users/{id}` 支持本人修改），实现跨设备一致。注意：按现有权限规则，本人可改的字段白名单要加 `language`（仅本人，见 `api/v1/users.py` 的 403 逻辑）。
+
+---
+
+## 5. 迁移分批计划
+
+排序原则：**先基础设施 → 再高频入口 → 标注页（最大）→ 资源页 → 新增功能 → 后台 → 后端 → 收尾**。
+
+| 批次 | 范围 | 条数 | 改动文件 | 参考工时 |
+|---|---|---:|---:|---:|
+| **P0 基础设施** ✅ | i18n init、`I18nProvider`、语言切换入口（header + 登录页）、antd/dayjs/`<html lang>` 联动、门禁脚本 | ~30 | 6 | 已完成 |
+| **P1 高频入口** ✅ | `header` + `settings-modal`(5)、`login/register/reset-password`、`global-error-boundary`、`common`(6)、`notifications-reducer`（105 条 message） | 286 key | 20 | 已完成 |
+| **P2 资源域** | `projects-page`、`project-page`、`tasks-page`、`task-page`、`jobs-page`、`job-item`、`create-task/project/job`、`import/export-*`、`requests-page` | ~600 | ~60 | 3 天 |
+| **P3 标注页** | `components/annotation-page` + `containers/annotation-page` + `labels-editor` + `aihub-canvas` 画布文本 | ~700 | ~80 | 3.5 天 |
+| **P4 新增功能** | `trainings-page`、`models-page`、`model-runner-modal`、`storage`、`file-manager`、`shortcuts-dialog` | ~250 | ~25 | 1.5 天 |
+| **P5 管理后台** | `src/admin/**`（170 条）+ 双语邮件模板编辑 | ~180 | ~15 | 1.5 天 |
+| **P6 后端** | `api/v1`(214) + `services`(256) + `schemas/models`(30) + 邮件模板 | ~500 | ~45 | 2.5 天 |
+| **P7 收尾** | 全量残留扫描、双语截图回归、文档（key 规范/新增语言流程） | — | — | 1 天 |
+| **合计** | | **~2167 + 617** | **~260** | **~15.5 天** |
+
+> 工时是"一人专注"的粗估，不含翻译审校往返。若启用 §6.4 的上游英文回填，P2/P3 可压缩约 30–40%。
+
+**每批的完成定义（DoD）**
+1. 该批目录 `i18n_scan.py` 中文命中降为 0（白名单除外）。
+2. 中英双语截图人工过一遍（或脚本对比关键页文本）。
+3. `npm run build` 通过、`npm run lint` 通过。
+4. 该批涉及的自动化脚本/单测通过。
+
+---
+
+## 6. 工具链
+
+### 6.1 抽取与同步
+
+自研脚本（不引 `i18next-parser`，因为英文原文 key 含空格/标点，第三方解析器会二次转义）：
+
+```
+scripts/i18n-extract.mjs
+  - 扫描 ui/**/*.{ts,tsx} 里的 t('...') / i18n.t('...')
+  - 输出 keys 清单 → 与 locales/zh.json、en.json 做差集
+  - 缺失：插入占位（value 用原文），供人工补译
+  - 过期：标记未使用 key（保留 2 个版本后再删）
+```
+
+### 6.2 校验（prebuild + CI）
+
+**P0 已落地为单个脚本 `scripts/i18n-check.mjs`**（四项检查合一，挂在 `ui/package.json` 的 `prebuild`，
+`npm run build` 时先跑；也可单独 `npm run i18n:check`）。原计划的 ESLint 方案作废 —— 项目本来就没有
+ESLint 配置，为一条 CJK 规则引入整套 lint 工具链不划算，独立脚本同样能卡住构建。
+
+| 检查项 | 作用 | 失败条件 |
+|---|---|---|
+| `keys` | 源码里 `t('...')` 用到的 key，`zh.json` 必须覆盖 | 缺译文 |
+| `untranslated` | `zh.json` 的值不能等于 key、必须含中文 | 未翻译 / 空值 |
+| `interp` | key 与译文里的 `{{变量}}` 集合必须一致 | 漏变量（会显示 `{{name}}`） |
+| `cjk` | **已迁移清单里的文件**不得有中文字面量 | 残留中文 |
+
+另外两条 warn（不阻断）：`zh.json` 里未被源码引用的 key、`en.json` 里未被引用的 key —— 用来防词表腐烂。
+
+**为什么 CJK 检查只查清单**：迁移期全站必然还有中文，全量扫描会让构建永久失败。
+清单在 `ui/src/i18n/migrated-files.json`，**每迁完一批就往里加文件**，P7 时删掉该文件改为全量扫描。
+这一机制取代了原计划的"ESLint 已迁移目录 error / 未迁移目录 warn"。
+
+**扫描实现要点**（改脚本时别踩）：
+- 必须**逐行去掉注释再匹配 key**，否则 `i18n/index.ts` 顶部注释里的 `t('Delete the task?')`
+  会被当成真实引用（P0 实际踩过）。
+- 正则要同时认 `t('...')` 与 `i18n.t('...')`，且前面不能是标识符或点（否则 `format(`、`foo.t(` 误报）。
+- `中文` 单独作为语言菜单项是白名单（母语写法不翻译）。
+
+### 6.3 CJK 白名单（代替 ESLint 门禁）
+
+~~ESLint `no-restricted-syntax`~~ → 由 6.2 的 `cjk` 检查承担。若将来补 ESLint，可把这条迁回去，
+其余三项（keys / untranslated / interp）仍留在脚本里。
+
+### 6.4 上游英文回填（提效关键）
+
+本项目的中文是**从 `cvat-src` 同名文件逐行翻译**的（用户要求逐条对照源码）。因此：
+
+```
+scripts/i18n-backfill.mjs
+  - 对 ui/src/components/**/X.tsx，找 cvat-ui/src/components/**/X.tsx
+  - 对齐 JSX 结构 / 行位置，取上游英文串
+  - 生成候选：{ "英文原文": "现有中文" }  → 直接进 zh.json，key 用英文
+```
+- 命中率预期：核心组件（labels-editor、annotation-page、tasks/projects/jobs-page）60–80%。
+- 未能命中的（本项目新增：训练/模型/请求/admin/备份导入）人工写英文。
+- 注意：汉化时做过"意译/合并"的地方，回填只能作候选，需人工确认。
+
+---
+
+## 7. 验收标准
+
+**整体**
+1. 在 header（及登录页、admin 顶栏）可切换中文/English，刷新后保持，`localStorage` 有记录。
+2. 切换后 **antd 分页/日期选择器、dayjs 相对时间、`<html lang>`** 同步变化。
+3. 英文模式下，主路径无中文残留：登录 → 项目列表 → 任务详情 → 标注页（含画布提示）→ 导入导出弹窗 → 训练/模型 → 请求页 → `/admin` 五个页签。
+4. 后端：`Accept-Language: en` 时，404/403/400（含备份拒收、训练失败）返回英文；`zh` 返回中文；不带该头默认中文。
+5. 邮件：英文用户收到英文模板，中文用户收到中文。
+6. 门禁脚本全部通过（`node scripts/i18n-check.mjs`，含 keys/untranslated/interp/cjk 四项）。
+
+**回归手段**
+- 复用现有无头浏览器脚本 `.workbuddy/tmp/pw/probe.js`（cookie 注入 + pageerror 收集 + 截图），扩展 `LANG=en` 参数，对 8 个关键路由跑双语快照，比对 `body.innerText` 是否含 CJK。
+- 标注页需额外检查画布内文本（canvas 上绘制的提示不在 DOM 里，靠截图人工确认）。
+
+---
+
+## 8. 风险与对策
+
+| 风险 | 影响 | 对策 |
+|---|---|---|
+| 与 CVAT 上游同步时 diff 冲突 | 高（长期） | 英文原文 key 只包一层 `t()`；迁移单独 commit 并在文件头加 `// i18n: migrated` 标记；同步时按标记跳过 |
+| 英文原文 key 因句子微调而失效 | 中 | 旧 key 保留 1–2 个版本；`fallbackLng` + `saveMissing` 开发期打 warn |
+| 字符串拼接/复数错误 | 中 | 全部改 `{{count}}` 插值；英文补 `_one/_other`；不允许 `t(a) + b` |
+| 句子中夹组件（`<a>`、`<Text>`） | 中（上游大量） | 用 `<Trans>`；复杂句子允许拆成两段翻译 |
+| reducer 里翻译导致语言切换后旧通知不重译 | 低 | 可接受；如需彻底，二期改 `NotificationState` 为 `{key, params}` |
+| 后端 `detail` 变英文影响既有脚本/测试 | 中 | 默认语言仍为中文；测试断言改为读 key 或带 `Accept-Language: zh` |
+| `packages` 库被其他宿主复用 | 中 | 库不 init i18n，只抛 key（§4.6） |
+| admin 与主站语言不同步 | 低 | 共用同一个 localStorage 键 + 同一次 `storage` 事件监听 |
+| 文案量大导致后期疲劳、质量下滑 | 高 | 按 P1–P6 分批、每批独立验收；先做 P0 门禁，让"新增不写中文"从第一天生效 |
+| 日期/数字格式硬编码（`YYYY年MM月DD日`） | 中 | 统一收敛到 `utils/format-date.ts`，P1 一并处理 |
+
+---
+
+## 9. 里程碑
+
+| 里程碑 | 内容 | 出口条件 |
+|---|---|---|
+| M1 | P0 完成 | 能切语言，antd/dayjs 跟随，门禁脚本可跑 |
+| M2 | P1 完成 | 登录 + 导航 + 通知双语可用 |
+| M3 | P2+P3 完成 | 标注主流程双语可用（最大里程碑） |
+| M4 | P4+P5 完成 | 训练/模型/后台双语可用 |
+| M5 | P6+P7 完成 | 后端消息/邮件双语，全量残留清零 |
+
+建议节奏：M1–M2 连续做（基础设施与首批必须一起交付，否则门禁无意义）；M3 单独评审一次（标注页改动面最大，回归成本高）。
+
+---
+
+## 10. 已确认决策（2026-12-09）
+
+| # | 决策点 | 结论 | 落地影响 |
+|---|---|---|---|
+| 1 | key 形态 | **英文原文作 key** | 全仓 `t('Delete the task?')`；`zh.json` 为"英文→中文"对照表；`keySeparator: false` 必须设 |
+| 2 | 默认语言 | **固定中文** | 检测顺序：`localStorage` → `'zh'`；`navigator.language` 不参与自动切换，只作为"英文系统用户"的显式切换依据不启用。**`fallbackLng: 'en'`**（不能是 zh，见 §3.2 P0 记录） |
+| 3 | 后端范围 | **本期一起做** | P6 不延后；`api/v1` 214 条 `HTTPException` 全部改为 `api_error(key)` |
+| 4 | 通知状态是否存 key | 二期 | 本期在生成处 `i18n.t()`；`NotificationState.message` 类型不变 |
+| 5 | `users.language` 字段 | 二期 | 本期仅 `localStorage`，不动数据库 |
+
+据此对 §5 的调整：P0 的"语言检测"简化为"localStorage 优先、默认 zh"，**不做浏览器语言嗅探**；P6 与 P5 可并行（互不依赖）。
+
+---
+
+## 附：立即可以开始的第一步
+
+1. `npm i i18next react-i18next`（`ui/package.json`）。
+2. 建 `ui/src/i18n/{index.ts,locales/en.json,locales/zh.json}`，先只装 `common` 的 20 条。
+3. 改 `index.tsx` 的 `ConfigProvider` 与 `dayjs-wrapper.ts` 为动态语言。
+4. header 用户菜单加「语言 / Language」。
+5. 跑通"切到 English → 全站变英文（仅已迁移的 20 条）"，作为 P0 验收。

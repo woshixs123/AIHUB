@@ -23,6 +23,7 @@ import { KeyMap } from 'utils/mousetrap-react';
 import { shortcutsActions } from 'actions/shortcuts-actions';
 import { useDispatch, useSelector } from 'react-redux';
 import { CombinedState } from 'reducers';
+import { useTranslation } from 'react-i18next';
 import MultipleShortcutsDisplay from './multiple-shortcuts-display';
 
 interface Props {
@@ -31,6 +32,7 @@ interface Props {
 }
 
 function ShortcutsSettingsComponent(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const { keyMap, onKeySequenceUpdate } = props;
     const [searchValue, setSearchValue] = useState('');
     const shortcuts = useSelector((state: CombinedState) => state.shortcuts);
@@ -43,10 +45,10 @@ function ShortcutsSettingsComponent(props: Props): JSX.Element {
 
     const onRestoreDefaults = useCallback(() => {
         Modal.confirm({
-            title: '确定要恢复默认设置吗？',
-            okText: '是',
+            title: t('Are you sure you want to restore defaults?'),
+            okText: t('Yes'),
             className: 'cvat-shortcuts-settings-restore-modal',
-            cancelText: '否',
+            cancelText: t('No'),
             onOk: () => {
                 const currentSettings = localStorage.getItem('clientSettings');
                 dispatch(shortcutsActions.registerShortcuts({ ...shortcuts.defaultState }));
@@ -72,18 +74,18 @@ function ShortcutsSettingsComponent(props: Props): JSX.Element {
 
     const items: any = useMemo(() => {
         const scopeTitleMap: Record<string, string> = {
-            GENERAL: '通用',
-            ANNOTATION_PAGE: '标注页',
-            OBJECTS_SIDEBAR: '对象侧边栏',
-            STANDARD_WORKSPACE: '标准工作区',
-            STANDARD_WORKSPACE_CONTROLS: '标准工作区控件',
-            ATTRIBUTE_ANNOTATION_WORKSPACE: '属性标注工作区',
-            SINGLE_SHAPE_ANNOTATION_WORKSPACE: '单形状标注工作区',
-            TAG_ANNOTATION_WORKSPACE: '标签标注工作区',
-            REVIEW_WORKSPACE_CONTROLS: '审核工作区控件',
-            '3D_ANNOTATION_WORKSPACE': '3D 标注工作区',
-            '3D_ANNOTATION_WORKSPACE_CONTROLS': '3D 标注工作区控件',
-            LABELS_EDITOR: '标签编辑器',
+            GENERAL: t('General'),
+            ANNOTATION_PAGE: t('Annotation page'),
+            OBJECTS_SIDEBAR: t('Objects sidebar'),
+            STANDARD_WORKSPACE: t('Standard workspace'),
+            STANDARD_WORKSPACE_CONTROLS: t('Standard workspace controls'),
+            ATTRIBUTE_ANNOTATION_WORKSPACE: t('Attribute annotation workspace'),
+            SINGLE_SHAPE_ANNOTATION_WORKSPACE: t('Single shape annotation workspace'),
+            TAG_ANNOTATION_WORKSPACE: t('Tag annotation workspace'),
+            REVIEW_WORKSPACE_CONTROLS: t('Review workspace controls'),
+            '3D_ANNOTATION_WORKSPACE': t('3D annotation workspace'),
+            '3D_ANNOTATION_WORKSPACE_CONTROLS': t('3D annotation workspace controls'),
+            LABELS_EDITOR: t('Labels editor'),
         };
         const scopeItems = Object.values(ShortcutScope).map((scope: string) => {
             const viewFilteredItems = filteredKeyMap.filter(
@@ -107,8 +109,9 @@ function ShortcutsSettingsComponent(props: Props): JSX.Element {
                             >
                                 <List.Item.Meta
                                     className={`${item.nonActive ? 'cvat-shortcuts-settings-item-non-active' : ''}`}
-                                    title={<p className='cvat-shortcuts-settings-item-title'>{item.name}</p>}
-                                    description={<span className='cvat-shortcuts-settings-item-description'>{item.description}</span>}
+                                    // keyMap 里存英文原文，这里现翻；尚未迁移的组件存中文，t() 会原样返回
+                                    title={<p className='cvat-shortcuts-settings-item-title'>{t(item.name)}</p>}
+                                    description={<span className='cvat-shortcuts-settings-item-description'>{t(item.description)}</span>}
                                 />
                                 <MultipleShortcutsDisplay
                                     id={id}
@@ -144,18 +147,18 @@ function ShortcutsSettingsComponent(props: Props): JSX.Element {
                     <Flex gap={4}>
                         <Search
                             size='large'
-                            placeholder='在此搜索快捷键...'
+                            placeholder={t('Search for a shortcut here...')}
                             allowClear
                             onChange={onSearchChange}
                             className='cvat-shortcuts-settings-search'
                         />
-                        <Button size='large' onClick={onRestoreDefaults} className='cvat-shortcuts-settings-restore'>恢复默认</Button>
+                        <Button size='large' onClick={onRestoreDefaults} className='cvat-shortcuts-settings-restore'>{t('Restore Defaults')}</Button>
                     </Flex>
                 </Col>
             </Row>
             <Row className='cvat-shortcuts-setting'>
                 <Col span={24}>
-                    <Alert message='快捷键可以由任意修饰键（alt、ctrl 或 shift）与一个非修饰键的组合构成。部分组合键可能已被浏览器占用，无法在 CVAT 中覆盖。' type='warning' showIcon />
+                    <Alert message={t('Shortcut may consist of any combination of modifiers (alt, ctrl, command, or shift) and one non-modifier at the end. Some key combinations may be reserved by the browser and cannot be overridden in CVAT.')} type='warning' showIcon />
                     {items ? (
                         <Collapse
                             items={items}

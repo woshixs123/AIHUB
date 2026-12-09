@@ -4,8 +4,6 @@
 // SPDX-License-Identifier: MIT
 
 import React from 'react';
-import { ConfigProvider } from 'antd';
-import zhCN from 'antd/locale/zh_CN';
 import { createRoot } from 'react-dom/client';
 import { connect, Provider } from 'react-redux';
 import { BrowserRouter } from 'react-router-dom';
@@ -26,6 +24,7 @@ import { getModelsAsync } from 'actions/models-actions';
 import { getPluginsAsync } from 'actions/plugins-actions';
 import { getUserAgreementsAsync } from 'actions/useragreements-actions';
 import CVATApplication from 'components/cvat-app';
+import I18nProvider from 'components/i18n-provider';
 import PluginsEntrypoint from 'components/plugins-entrypoint';
 import LayoutGrid from 'components/layout-grid/layout-grid';
 import { logError } from 'cvat-logger';
@@ -39,6 +38,9 @@ import { getServerAPISchemaAsync } from 'actions/server-actions';
 import { navigationActions } from 'actions/navigation-actions';
 import { CombinedState, NotificationsState, PluginsState } from './reducers';
 import './utils/dayjs-wrapper';
+// 副作用导入：初始化 i18next（语言检测、dayjs/<html lang> 同步）。
+// 必须在任何组件渲染前执行，所以放这里而不是放在组件里。
+import 'i18n';
 
 createCVATStore(createRootReducer);
 
@@ -154,13 +156,13 @@ const ReduxAppWrapper = connect(mapStateToProps, mapDispatchToProps)(CVATApplica
 const root = createRoot(document.getElementById('root') as HTMLDivElement);
 root.render((
     <Provider store={cvatStore}>
-        <ConfigProvider locale={zhCN}>
+        <I18nProvider>
             <BrowserRouter>
                 <PluginsEntrypoint />
                 <ReduxAppWrapper />
             </BrowserRouter>
             <LayoutGrid />
-        </ConfigProvider>
+        </I18nProvider>
     </Provider>
 ));
 
