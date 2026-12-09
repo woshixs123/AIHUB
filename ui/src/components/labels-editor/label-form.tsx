@@ -25,6 +25,7 @@ import config from 'config';
 import {
     equalArrayHead, idGenerator, LabelOptColor, SkeletonConfiguration,
 } from './common';
+import i18n from 'i18n';
 
 export enum AttributeType {
     SELECT = 'SELECT',
@@ -160,7 +161,7 @@ export default class LabelForm extends React.Component<Props> {
                 rules={[
                     {
                         required: true,
-                        message: '请指定名称',
+                        message: i18n.t('Please specify a name'),
                     },
                     {
                         pattern: patterns.validateAttributeName.pattern,
@@ -169,14 +170,14 @@ export default class LabelForm extends React.Component<Props> {
                     {
                         validator: (_rule: any, attrName: string) => {
                             if (attrNames.includes(attrName) && attr.name !== attrName) {
-                                return Promise.reject(new Error('标签内的属性名称必须唯一'));
+                                return Promise.reject(new Error(i18n.t('Attribute name must be unique for the label')));
                             }
                             return Promise.resolve();
                         },
                     },
                 ]}
             >
-                <Input className='cvat-attribute-name-input' placeholder='名称' />
+                <Input className='cvat-attribute-name-input' placeholder={i18n.t('Name')} />
             </Form.Item>
         );
     }
@@ -186,7 +187,7 @@ export default class LabelForm extends React.Component<Props> {
         const locked = attr.id as number >= 0;
 
         return (
-            <CVATTooltip title='表示该属性的 HTML 元素'>
+            <CVATTooltip title={i18n.t('An HTML element representing the attribute')}>
                 <Form.Item name={[key, 'type']}>
                     <Select
                         className='cvat-attribute-type-input'
@@ -206,19 +207,19 @@ export default class LabelForm extends React.Component<Props> {
                         }}
                     >
                         <Select.Option value={AttributeType.SELECT} className='cvat-attribute-type-input-select'>
-                            选择
+                            {i18n.t('Select')}
                         </Select.Option>
                         <Select.Option value={AttributeType.RADIO} className='cvat-attribute-type-input-radio'>
-                            单选框
+                            {i18n.t('Radio')}
                         </Select.Option>
                         <Select.Option value={AttributeType.CHECKBOX} className='cvat-attribute-type-input-checkbox'>
-                            复选框
+                            {i18n.t('Checkbox')}
                         </Select.Option>
                         <Select.Option value={AttributeType.TEXT} className='cvat-attribute-type-input-text'>
-                            文本
+                            {i18n.t('Text')}
                         </Select.Option>
                         <Select.Option value={AttributeType.NUMBER} className='cvat-attribute-type-input-number'>
-                            数字
+                            {i18n.t('Number')}
                         </Select.Option>
                     </Select>
                 </Form.Item>
@@ -234,13 +235,13 @@ export default class LabelForm extends React.Component<Props> {
         const validator = (_: any, values: string[]): Promise<void> => {
             if (locked && existingValues) {
                 if (!equalArrayHead(existingValues, values)) {
-                    return Promise.reject(new Error('只能追加新值'));
+                    return Promise.reject(new Error(i18n.t('You can only append new values')));
                 }
             }
 
             for (const value of values) {
                 if (!patterns.validateAttributeValue.pattern.test(value)) {
-                    return Promise.reject(new Error(`属性值无效："${value}"`));
+                    return Promise.reject(new Error(i18n.t('Invalid attribute value: "{{value}}"', { value })));
                 }
             }
 
@@ -248,13 +249,13 @@ export default class LabelForm extends React.Component<Props> {
         };
 
         return (
-            <CVATTooltip title='按回车添加新值'>
+            <CVATTooltip title={i18n.t('Press enter to add a new value')}>
                 <Form.Item
                     name={[key, 'values']}
                     rules={[
                         {
                             required: true,
-                            message: '请指定值',
+                            message: i18n.t('Please specify values'),
                         },
                         {
                             validator,
@@ -264,7 +265,7 @@ export default class LabelForm extends React.Component<Props> {
                     <Select
                         className='cvat-attribute-values-input'
                         mode='tags'
-                        placeholder='属性值'
+                        placeholder={i18n.t('Attribute values')}
                         dropdownStyle={{ display: 'none' }}
                         tagRender={(props) => {
                             const attrs = this.formRef.current?.getFieldValue('attributes');
@@ -272,7 +273,7 @@ export default class LabelForm extends React.Component<Props> {
                             return (
                                 <CVATTooltip
                                     placement='bottom'
-                                    title={isDefault ? '此值为默认值' : '点击设置默认值'}
+                                    title={isDefault ? i18n.t('This value is default') : i18n.t('Click to set default value')}
                                 >
                                     <Tag
                                         visible
@@ -312,18 +313,18 @@ export default class LabelForm extends React.Component<Props> {
         const { key } = fieldInstance;
 
         return (
-            <CVATTooltip title='指定默认值'>
+            <CVATTooltip title={i18n.t('Specify a default value')}>
                 <Form.Item
                     rules={[
                         {
                             required: true,
-                            message: '请指定默认值',
+                            message: i18n.t('Please, specify a default value'),
                         }]}
                     name={[key, 'values']}
                 >
                     <Select className='cvat-attribute-values-input'>
-                        <Select.Option value='false'>假</Select.Option>
-                        <Select.Option value='true'>真</Select.Option>
+                        <Select.Option value='false'>{i18n.t('false')}</Select.Option>
+                        <Select.Option value='true'>{i18n.t('true')}</Select.Option>
                     </Select>
                 </Form.Item>
             </CVATTooltip>
@@ -339,27 +340,27 @@ export default class LabelForm extends React.Component<Props> {
 
             const numbers = strNumbers.split(';').map((number): number => Number.parseFloat(number));
             if (numbers.length !== 3) {
-                return Promise.reject(new Error('需要输入三个数字'));
+                return Promise.reject(new Error(i18n.t('three numbers are expected')));
             }
 
             for (const number of numbers) {
                 if (Number.isNaN(number)) {
-                    return Promise.reject(new Error(`"${number}" 不是数字`));
+                    return Promise.reject(new Error(i18n.t('"{{value}}" is not a number', { value: number })));
                 }
             }
 
             const [min, max, step] = numbers;
 
             if (min >= max) {
-                return Promise.reject(new Error('最小值必须小于最大值'));
+                return Promise.reject(new Error(i18n.t('minimum must be less than maximum')));
             }
 
             if (max - min < step) {
-                return Promise.reject(new Error('步长必须小于最大最小值之差'));
+                return Promise.reject(new Error(i18n.t('step must be less than minmax difference')));
             }
 
             if (step <= 0) {
-                return Promise.reject(new Error('步长必须为正数'));
+                return Promise.reject(new Error(i18n.t('step must be a positive number')));
             }
 
             return Promise.resolve();
@@ -371,7 +372,7 @@ export default class LabelForm extends React.Component<Props> {
                 rules={[
                     {
                         required: true,
-                        message: '请设置范围',
+                        message: i18n.t('Please set a range'),
                     },
                     {
                         validator,
@@ -388,7 +389,7 @@ export default class LabelForm extends React.Component<Props> {
 
         return (
             <Form.Item name={[key, 'values']}>
-                <Input.TextArea className='cvat-attribute-values-input' placeholder='默认值' />
+                <Input.TextArea className='cvat-attribute-values-input' placeholder={i18n.t('Default value')} />
             </Form.Item>
         );
     }
@@ -398,13 +399,13 @@ export default class LabelForm extends React.Component<Props> {
         const locked = attr.id as number >= 0;
 
         return (
-            <CVATTooltip title='此属性是否可以逐帧更改？'>
+            <CVATTooltip title={i18n.t('Can this attribute be changed frame to frame?')}>
                 <Form.Item
                     name={[key, 'mutable']}
                     valuePropName='checked'
                 >
                     <Checkbox className='cvat-attribute-mutable-checkbox' disabled={locked}>
-                        可变
+                        {i18n.t('Mutable')}
                     </Checkbox>
                 </Form.Item>
             </CVATTooltip>
@@ -415,7 +416,7 @@ export default class LabelForm extends React.Component<Props> {
         const { key } = fieldInstance;
 
         return (
-            <CVATTooltip title='删除该属性'>
+            <CVATTooltip title={i18n.t('Delete the attribute')}>
                 <Form.Item>
                     <Button
                         disabled={attr.id >= 0} // temporary disabled, does not work on the server
@@ -426,8 +427,8 @@ export default class LabelForm extends React.Component<Props> {
                                 Modal.confirm({
                                     className: 'cvat-modal-delete-label-attribute',
                                     icon: <ExclamationCircleOutlined />,
-                                    title: `确定要删除"${attr.name}"属性吗？`,
-                                    content: '此操作不可撤销。与该属性关联的所有标注将被删除',
+                                    title: i18n.t('Do you want to remove the "{{attr_name}}" attribute?', { attr_name: attr.name }),
+                                    content: i18n.t('This action cannot be undone. '),
                                     type: 'warning',
                                     okButtonProps: { type: 'primary', danger: true },
                                     onOk: () => {
@@ -500,7 +501,7 @@ export default class LabelForm extends React.Component<Props> {
                 rules={[
                     {
                         required: true,
-                        message: '请指定名称',
+                        message: i18n.t('Please specify a name'),
                     },
                     {
                         pattern: patterns.validateAttributeName.pattern,
@@ -509,7 +510,7 @@ export default class LabelForm extends React.Component<Props> {
                     {
                         validator: (_rule: any, labelName: string) => {
                             if (labelNames.includes(labelName) && label?.name !== labelName) {
-                                return Promise.reject(new Error('标签名称必须唯一'));
+                                return Promise.reject(new Error(i18n.t('Label name must be unique')));
                             }
                             return Promise.resolve();
                         },
@@ -518,7 +519,7 @@ export default class LabelForm extends React.Component<Props> {
             >
                 <Input
                     ref={this.inputNameRef}
-                    placeholder='标签名称'
+                    placeholder={i18n.t('Label name')}
                     className='cvat-label-name-input'
                     onKeyUp={(event): void => {
                         if (event.key === 'Escape' || event.key === 'Esc' || event.keyCode === 27) {
@@ -547,19 +548,19 @@ export default class LabelForm extends React.Component<Props> {
                             className='cvat-label-type-option-skeleton'
                             value='skeleton'
                         >
-                            骨架
+                            {i18n.t('Skeleton')}
                         </Select.Option>
                     ) : types.map((type: string): JSX.Element => {
                         const typeLabels: Record<string, string> = {
-                            any: '任意',
-                            rectangle: '矩形',
-                            polygon: '多边形',
-                            polyline: '折线',
-                            points: '点',
-                            ellipse: '椭圆',
-                            cuboid: '长方体',
-                            skeleton: '骨架',
-                            mask: '掩码',
+                            any: i18n.t('Any'),
+                            rectangle: i18n.t('Rectangle'),
+                            polygon: i18n.t('Polygon'),
+                            polyline: i18n.t('Polyline'),
+                            points: i18n.t('Points'),
+                            ellipse: i18n.t('Ellipse'),
+                            cuboid: i18n.t('Cuboid'),
+                            skeleton: i18n.t('Skeleton'),
+                            mask: i18n.t('Mask'),
                         };
                         return (
                             <Select.Option className={`cvat-label-type-option-${type}`} key={type} value={type}>
@@ -576,7 +577,7 @@ export default class LabelForm extends React.Component<Props> {
         return (
             <Form.Item>
                 <Button onClick={this.addAttribute} className='cvat-new-attribute-button'>
-                    添加属性
+                    {i18n.t('Add an attribute')}
                     <PlusCircleOutlined />
                 </Button>
             </Form.Item>
@@ -585,8 +586,8 @@ export default class LabelForm extends React.Component<Props> {
 
     private renderSaveButton(): JSX.Element {
         const { label } = this.props;
-        const tooltipTitle = label ? '保存标签并返回' : '保存标签并再创建一个';
-        const buttonText = label ? '完成' : '继续';
+        const tooltipTitle = label ? i18n.t('Save the label and return') : i18n.t('Save the label and create one more');
+        const buttonText = label ? i18n.t('Done') : i18n.t('Continue');
 
         return (
             <CVATTooltip title={tooltipTitle}>
@@ -606,7 +607,7 @@ export default class LabelForm extends React.Component<Props> {
         const { onCancel } = this.props;
 
         return (
-            <CVATTooltip title='不保存标签并返回'>
+            <CVATTooltip title={i18n.t('Do not save the label and return')}>
                 <Button
                     className='cvat-cancel-new-label-button'
                     type='primary'
@@ -616,7 +617,7 @@ export default class LabelForm extends React.Component<Props> {
                         onCancel();
                     }}
                 >
-                    取消
+                    {i18n.t('Cancel')}
                 </Button>
             </CVATTooltip>
         );
@@ -628,7 +629,7 @@ export default class LabelForm extends React.Component<Props> {
                 {() => (
                     <Form.Item name='color'>
                         <ColorPicker placement='bottom'>
-                            <CVATTooltip title='更改标签颜色'>
+                            <CVATTooltip title={i18n.t('Change color of the label')}>
                                 <Button type='default' className='cvat-change-task-label-color-button'>
                                     <Badge
                                         className='cvat-change-task-label-color-badge'

@@ -13,6 +13,7 @@ import { SketchPicker } from 'react-color';
 
 import { getCore } from 'cvat-core-wrapper';
 import CVATTooltip from 'components/common/cvat-tooltip';
+import { useTranslation } from 'react-i18next';
 
 const core = getCore();
 
@@ -39,6 +40,7 @@ interface Props {
 }
 
 function ColorPicker(props: Props, ref: React.Ref<any>): JSX.Element {
+    const { t } = useTranslation();
     const {
         children, value, visible, resetVisible, onChange, onVisibleChange, placement,
     } = props;
@@ -77,7 +79,7 @@ function ColorPicker(props: Props, ref: React.Ref<any>): JSX.Element {
                                         changeVisible(false);
                                     }}
                                 >
-                                    重置
+                                    {t('Reset')}
                                 </Button>
                             )}
                         </Col>
@@ -88,7 +90,7 @@ function ColorPicker(props: Props, ref: React.Ref<any>): JSX.Element {
                                     changeVisible(false);
                                 }}
                             >
-                                取消
+                                {t('Cancel')}
                             </Button>
                         </Col>
                         <Col span={6}>
@@ -100,7 +102,7 @@ function ColorPicker(props: Props, ref: React.Ref<any>): JSX.Element {
                                     changeVisible(false);
                                 }}
                             >
-                                确定
+                                {t('Ok')}
                             </Button>
                         </Col>
                     </Row>
@@ -109,10 +111,10 @@ function ColorPicker(props: Props, ref: React.Ref<any>): JSX.Element {
             title={(
                 <Row justify='space-between' align='middle'>
                     <Col span={12}>
-                        <Text strong>选择颜色</Text>
+                        <Text strong>{t('Select color')}</Text>
                     </Col>
                     <Col span={4}>
-                        <CVATTooltip title='关闭'>
+                        <CVATTooltip title={t('Close')}>
                             <Button
                                 className='cvat-color-picker-close-button'
                                 type='link'

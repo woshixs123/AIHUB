@@ -6,6 +6,7 @@ import React from 'react';
 import Image from 'antd/lib/image';
 import Paragraph from 'antd/lib/typography/Paragraph';
 import Text from 'antd/lib/typography/Text';
+import { useTranslation } from 'react-i18next';
 
 interface Props {
     name?: string;
@@ -15,10 +16,11 @@ interface Props {
 }
 
 function InteractorTooltips(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const {
         name, gif, message, withNegativePoints,
     } = props;
-    const UNKNOWN_MESSAGE = '所选交互器没有帮助信息';
+    const UNKNOWN_MESSAGE = t('Selected interactor does not have a help message');
     const desc = message || UNKNOWN_MESSAGE;
     return (
         <div className='cvat-interactor-tip-container'>
@@ -26,20 +28,20 @@ function InteractorTooltips(props: Props): JSX.Element {
                 <>
                     <Paragraph>{desc}</Paragraph>
                     <Paragraph>
-                        <Text>您可以按住</Text>
+                        <Text>{t('You can prevent server requests holding')}</Text>
                         <Text strong>{' Ctrl '}</Text>
-                        <Text>键来阻止服务器请求</Text>
+                        <Text>{t('key')}</Text>
                     </Paragraph>
                     <Paragraph>
-                        <Text>左键点击图像可以添加正样本点。</Text>
+                        <Text>{t('Positive points can be added by left-clicking the image. ')}</Text>
                         {withNegativePoints ? (
-                            <Text>右键点击图像可以添加负样本点。</Text>
+                            <Text>{t('Negative points can be added by right-clicking the image. ')}</Text>
                         ) : null}
                     </Paragraph>
-                    {gif ? <Image className='cvat-interactor-tip-image' alt='示例动图' src={gif} /> : null}
+                    {gif ? <Image className='cvat-interactor-tip-image' alt={t('Example GIF')} src={gif} /> : null}
                 </>
             ) : (
-                <Text>选择一个交互器查看帮助信息</Text>
+                <Text>{t('Select an interactor to see help message')}</Text>
             )}
         </div>
     );

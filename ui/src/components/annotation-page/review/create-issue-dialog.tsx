@@ -17,6 +17,7 @@ import { Store } from 'antd/lib/form/interface';
 import { reviewActions, finishIssueAsync } from 'actions/review-actions';
 import { useIsMounted } from 'utils/hooks';
 import { useDialogPositioning } from './use-dialog-positioning';
+import { useTranslation } from 'react-i18next';
 
 interface FormProps {
     top: number;
@@ -31,6 +32,7 @@ interface FormProps {
 }
 
 function MessageForm(props: Readonly<FormProps>): JSX.Element {
+    const { t } = useTranslation();
     const {
         top, left, angle, scale, fetching, submit, cancel, clientCoordinates, canvasRect,
     } = props;
@@ -75,9 +77,9 @@ function MessageForm(props: Readonly<FormProps>): JSX.Element {
             >
                 <Form.Item
                     name='issue_description'
-                    rules={[{ required: true, message: '请填写此字段' }]}
+                    rules={[{ required: true, message: t('Please, fill out the field') }]}
                 >
-                    <Input ref={inputRef} autoComplete='off' placeholder='请描述问题' />
+                    <Input ref={inputRef} autoComplete='off' placeholder={t('Please, describe the issue')} />
                 </Form.Item>
                 <Row justify='space-between'>
                     <Col>
@@ -86,7 +88,7 @@ function MessageForm(props: Readonly<FormProps>): JSX.Element {
                             disabled={fetching}
                             className='cvat-create-issue-dialog-cancel-button'
                         >
-                            取消
+                            {t('Cancel')}
                         </Button>
                     </Col>
                     <Col>
@@ -97,7 +99,7 @@ function MessageForm(props: Readonly<FormProps>): JSX.Element {
                             htmlType='submit'
                             className='cvat-create-issue-dialog-submit-button'
                         >
-                            提交
+                            {t('Submit')}
                         </Button>
                     </Col>
                 </Row>

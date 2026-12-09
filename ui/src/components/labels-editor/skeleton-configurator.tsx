@@ -28,6 +28,7 @@ import {
     idGenerator, LabelOptColor, SkeletonConfiguration, toSVGCoord,
 } from './common';
 import SkeletonElementContextMenu from './skeleton-element-context-menu';
+import i18n from 'i18n';
 
 function setAttributes(element: Element, attrs: Record<string, string | number | null>): void {
     for (const key of Object.keys(attrs)) {
@@ -52,8 +53,8 @@ interface State {
 
 const componentShortcuts = {
     CANCEL_SKELETON_EDGE: {
-        name: '取消骨架绘制',
-        description: '中断绘制新的骨架边',
+        name: i18n.t('Cancel skeleton drawing'),
+        description: i18n.t('Interrupts drawing a new skeleton edge'),
         sequences: ['esc'],
         scope: ShortcutScope.LABELS_EDITOR,
     },
@@ -609,7 +610,7 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
     public wrappedSubmit(): SkeletonConfiguration {
         const svg = this.svgRef.current;
         if (!svg) {
-            throw new Error('SVG 引用为空');
+            throw new Error(i18n.t('SVG reference is null'));
         }
 
         const sublabels = Object.values(this.labels);
@@ -626,7 +627,7 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
                         child.setAttribute('data-label-name', elementLabel.name);
                     } else {
                         throw new Error(
-                            `元素 ${elementID} 没有对应的标签`,
+                            i18n.t('Element {{elementID}} does not refer to any label', { elementID }),
                         );
                     }
                 }
@@ -638,7 +639,7 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
                     const node2 = svg.querySelector(`[data-node-to="${dataNodeTo}"]`);
                     if (!node1 || !node2) {
                         throw new Error(
-                            `连线（edge）的 nodeFrom ${dataNodeFrom} 或 nodeTo ${dataNodeTo} 没有对应的节点`,
+                            i18n.t("Edge's nodeFrom {{dataNodeFrom}} or nodeTo {{dataNodeTo}} do not to refer to any node", { dataNodeFrom, dataNodeTo }),
                         );
                     }
                 }
@@ -646,13 +647,13 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
         });
 
         if (!sublabels.length || !elements) {
-            throw new Error('至少需要一个骨架元素');
+            throw new Error(i18n.t('At least one skeleton element is necessary'));
         }
 
         if (elements !== sublabels.length) {
             throw new Error(
-                `骨架配置器的状态不一致：子标签数量 ${sublabels.length} ` +
-                `与元素数量 ${elements} 不相等`,
+                i18n.t('Skeleton configurator state is not consistent. Number of sublabels {{sublabels_length}} ', { sublabels_length: sublabels.length }) +
+                i18n.t('differs from number of elements {{elements}}', { elements }),
             );
         }
 
@@ -738,7 +739,7 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
                                 if (!['image/jpeg', 'image/png'].includes(file.type)) {
                                     notification.error({
                                         message:
-                                            `文件必须是 JPEG 或 PNG 图片，检测到的类型是 "${file.type}"`,
+                                            i18n.t('File must be a JPEG or PNG image. Detected mime type is "{{file_type}}"', { file_type: file.type }),
                                     });
                                 }
                                 this.setState({ image: file }, () => {
@@ -748,7 +749,7 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
                             }}
                         >
                             <p className='ant-upload-drag-icon'>
-                                <CVATTooltip title='上传背景图像'>
+                                <CVATTooltip title={i18n.t('Upload a background image')}>
                                     <Button className='cvat-upload-skeleton-constructor-background' icon={<PictureOutlined />} />
                                 </CVATTooltip>
                             </p>
@@ -766,25 +767,25 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
                                     this.setState({ activeTool: e.target.value });
                                 }}
                             >
-                                <CVATTooltip title='点击画布添加点'>
+                                <CVATTooltip title={i18n.t('Click the canvas to add a point')}>
                                     <Radio.Button defaultChecked value='point'>
                                         <Icon component={PointIcon} />
                                     </Radio.Button>
                                 </CVATTooltip>
 
-                                <CVATTooltip title='点击并拖动点'>
+                                <CVATTooltip title={i18n.t('Click and drag points')}>
                                     <Radio.Button defaultChecked value='drag'>
                                         <DragOutlined />
                                     </Radio.Button>
                                 </CVATTooltip>
 
-                                <CVATTooltip title='点击两个点来设置边'>
+                                <CVATTooltip title={i18n.t('Click two points to setup an edge')}>
                                     <Radio.Button value='join'>
                                         <LineOutlined />
                                     </Radio.Button>
                                 </CVATTooltip>
 
-                                <CVATTooltip title='点击元素将其删除'>
+                                <CVATTooltip title={i18n.t('Click an element to remove it')}>
                                     <Radio.Button value='delete'>
                                         <DeleteOutlined />
                                     </Radio.Button>
@@ -793,7 +794,7 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
                         </Col>
                     </Row>
                     <Row justify='space-between' className='cvat-skeleton-configurator-svg-buttons'>
-                        <CVATTooltip title='下载骨架为SVG'>
+                        <CVATTooltip title={i18n.t('Download skeleton as SVG')}>
                             <Button
                                 className='cvat-download-skeleton-svg-button'
                                 type='default'
@@ -873,7 +874,7 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
                                         this.setupSkeleton(svg, labels as Record<string, LabelOptColor>);
                                     } catch (_: unknown) {
                                         notification.error({
-                                            message: '骨架结构错误',
+                                            message: i18n.t('Wrong skeleton structure'),
                                         });
                                     }
                                 });
@@ -881,7 +882,7 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
                                 return false;
                             }}
                         >
-                            <CVATTooltip title='从SVG上传骨架'>
+                            <CVATTooltip title={i18n.t('Upload a skeleton from SVG')}>
                                 <Button
                                     className='cvat-upload-skeleton-svg-button'
                                     style={disabledStyle}

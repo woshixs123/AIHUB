@@ -41,6 +41,7 @@ import GroupControl, { Props as GroupControlProps } from './group-control';
 import JoinControl, { Props as JoinControlProps } from './join-control';
 import SplitControl, { Props as SplitControlProps } from './split-control';
 import SliceControl, { Props as SliceControlProps } from './slice-control';
+import i18n from 'i18n';
 
 type Label = CombinedState['annotation']['job']['labels'][0];
 
@@ -62,57 +63,57 @@ interface Props {
 
 const componentShortcuts = {
     CLOCKWISE_ROTATION_STANDARD_CONTROLS: {
-        name: '顺时针旋转',
-        description: '更改图像角度（加 90 度）',
+        name: i18n.t('Rotate clockwise'),
+        description: i18n.t('Change active rectangle or ellipse orientation clockwise by 90°, or rotate the image if none is active'),
         sequences: ['ctrl+r'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
     },
     ANTICLOCKWISE_ROTATION_STANDARD_CONTROLS: {
-        name: '逆时针旋转',
-        description: '更改图像角度（减 90 度）',
+        name: i18n.t('Rotate anticlockwise'),
+        description: i18n.t('Change active rectangle or ellipse orientation counterclockwise by 90°, or rotate the image if none is active'),
         sequences: ['ctrl+shift+r'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
     },
     PASTE_SHAPE: {
-        name: '粘贴形状',
-        description: '从 CVAT 内部剪贴板粘贴形状',
+        name: i18n.t('Paste shape'),
+        description: i18n.t('Paste a shape from internal CVAT clipboard'),
         sequences: ['ctrl+v'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     SWITCH_DRAW_MODE_STANDARD_CONTROLS: {
-        name: '绘制模式',
+        name: i18n.t('Draw mode'),
         description:
-            '使用相同参数重复最近的绘制操作',
+            i18n.t('Repeat the latest procedure of drawing with the same parameters'),
         sequences: ['n'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
     },
     SWITCH_REDRAW_MODE_STANDARD_CONTROLS: {
-        name: '重绘形状',
-        description: '删除所选形状并从头重绘',
+        name: i18n.t('Redraw shape'),
+        description: i18n.t('Remove selected shape and redraw it from scratch'),
         sequences: ['shift+n'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
     },
     SWITCH_GROUP_MODE_STANDARD_CONTROLS: {
-        name: '分组模式',
-        description: '激活或停用分组形状模式',
+        name: i18n.t('Group mode'),
+        description: i18n.t('Activate or deactivate mode to grouping shapes'),
         sequences: ['g'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
     },
     RESET_GROUP_STANDARD_CONTROLS: {
-        name: '重置分组',
-        description: '重置所选形状的分组（分组模式下）',
+        name: i18n.t('Reset group'),
+        description: i18n.t('Reset group for selected shapes (in group mode)'),
         sequences: ['shift+g'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
     },
     SWITCH_MERGE_MODE_STANDARD_CONTROLS: {
-        name: '合并模式',
-        description: '激活或停用合并形状模式',
+        name: i18n.t('Merge mode'),
+        description: i18n.t('Activate or deactivate mode to merging shapes'),
         sequences: ['m'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
     },
     SWITCH_SPLIT_MODE_STANDARD_CONTROLS: {
-        name: '拆分模式',
-        description: '激活或停用拆分形状模式',
+        name: i18n.t('Split mode'),
+        description: i18n.t('Activate or deactivate mode to splitting shapes'),
         sequences: ['alt+m'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
     },

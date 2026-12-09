@@ -3,6 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
+import { useTranslation } from 'react-i18next';
 import React from 'react';
 import Icon from '@ant-design/icons';
 
@@ -15,6 +16,7 @@ import { ShortcutScope } from 'utils/enums';
 import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { subKeyMap } from 'utils/component-subkeymap';
 import { useSelector } from 'react-redux';
+import i18n from 'i18n';
 
 interface Props {
     canvasInstance: Canvas;
@@ -25,8 +27,8 @@ interface Props {
 
 const componentShortcuts = {
     OPEN_REVIEW_ISSUE: {
-        name: '提出问题',
-        description: '在审核工作区创建新问题',
+        name: i18n.t('Open an issue'),
+        description: i18n.t('Create a new issues in the review workspace'),
         sequences: ['n'],
         scope: ShortcutScope.REVIEW_WORKSPACE_CONTROLS,
     },
@@ -38,6 +40,7 @@ function CreateIssueControl(props: Props): JSX.Element {
     const {
         activeControl, canvasInstance, updateActiveControl, disabled,
     } = props;
+    const { t } = useTranslation();
 
     const { keyMap } = useSelector((state: CombinedState) => state.shortcuts);
 
@@ -68,7 +71,7 @@ function CreateIssueControl(props: Props): JSX.Element {
                     keyMap={subKeyMap(componentShortcuts, keyMap)}
                     handlers={handlers}
                 />
-                <CVATTooltip title='提出问题' placement='right'>
+                <CVATTooltip title={t('Create an issue')} placement='right'>
                     <Icon
                         component={RectangleIcon}
                         className={

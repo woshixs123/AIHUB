@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: MIT
 
+import { t } from './i18n';
 import * as SVG from 'svg.js';
 import {
     stringifyPoints, translateToCanvas, translateFromCanvas, translateToSVG,
@@ -140,12 +141,13 @@ export class SliceHandlerImpl implements SliceHandler {
         this.onMessage([{
             type: 'text',
             icon: 'info',
-            content: '在形状轮廓上设置起始点',
+            content: t('Click the shape outline to start cutting.'),
         }, {
             type: 'list',
             content: [
-                '切片线不能自相交',
-                '切片线与轮廓的交点不能超过两个',
+                // i18n: 上游为整句（'Keep the cutting line from crossing itself or crossing the outline more than twice.'），此处拆成两条
+                t('Keep the cutting line from crossing itself'),
+                t('Keep the cutting line from crossing the outline more than twice'),
             ],
             className: 'cvat-canvas-notification-list-warning',
         }], 'slice');
@@ -222,12 +224,13 @@ export class SliceHandlerImpl implements SliceHandler {
                 this.onMessage([{
                     type: 'text',
                     icon: 'info',
-                    content: '如有需要，在形状轮廓内设置更多点。在轮廓另一处交叉以切片',
+                    content: t('Click inside the shape to add a cutting point.'),
                 }, {
                     type: 'list',
                     content: [
-                        '按住<Shift>启用滑动模式',
-                        '<右键>取消最近的点',
+                        // i18n: 上游写的是 markdown 反引号，本项目提示用 <键> 形式
+                        t('Hold <Shift> to enable slip mode.'),
+                        t('<Right click> to remove the last point.'),
                     ],
                     className: 'cvat-canvas-notification-list-shortcuts',
                 }], 'slice');
@@ -526,7 +529,7 @@ export class SliceHandlerImpl implements SliceHandler {
 
                 this.onMessage([{
                     type: 'text',
-                    content: '正在获取形状轮廓',
+                    content: t('Getting the shape outline…'),
                     icon: 'loading',
                 }], 'force');
 
@@ -560,7 +563,7 @@ export class SliceHandlerImpl implements SliceHandler {
 
             this.onMessage([{
                 type: 'text',
-                content: '点击要切片的掩码或多边形形状',
+                content: t('Click the shape you want to slice.'),
                 icon: 'info',
             }], 'slice');
 

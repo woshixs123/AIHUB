@@ -7,6 +7,7 @@ import ReactDOM from 'react-dom';
 import PropTypes from 'prop-types';
 import Text from 'antd/lib/typography/Text';
 import { CloseOutlined } from '@ant-design/icons';
+import { useTranslation } from 'react-i18next';
 
 interface Props {
     images: Record<string, ImageBitmap>;
@@ -43,6 +44,7 @@ function CanvasWithRef({
 }
 
 function ContextImageSelector(props: Props): React.ReactPortal {
+    const { t } = useTranslation();
     const {
         images, offset, onChangeOffset, onClose,
     } = props;
@@ -54,7 +56,7 @@ function ContextImageSelector(props: Props): React.ReactPortal {
             <div className='cvat-context-image-gallery'>
                 <div className='cvat-context-image-gallery-header'>
                     <Text>
-                        点击图片，将其显示为上下文图像
+                        {t('Click the image to display it as a context image')}
                     </Text>
                     <CloseOutlined className='cvat-context-image-close-button' onClick={onClose} />
                 </div>

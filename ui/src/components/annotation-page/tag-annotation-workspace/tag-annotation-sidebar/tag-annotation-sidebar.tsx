@@ -35,6 +35,8 @@ import { ShortcutScope } from 'utils/enums';
 import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { subKeyMap } from 'utils/component-subkeymap';
 import ShortcutsSelect from './shortcuts-select';
+import { useTranslation } from 'react-i18next';
+import i18n from 'i18n';
 
 const cvat = getCore();
 
@@ -85,8 +87,8 @@ function mapStateToProps(state: CombinedState): StateToProps {
 
 const componentShortcuts = {
     SWITCH_DRAW_MODE_TAG_ANNOTATION: {
-        name: '创建标签',
-        description: '添加与所选标签对应的新标签。',
+        name: i18n.t('Create a tag'),
+        description: i18n.t('Add a new tag, corresponding to the selected label.'),
         sequences: ['n'],
         scope: ShortcutScope.TAG_ANNOTATION_WORKSPACE,
     },
@@ -112,6 +114,7 @@ function mapDispatchToProps(dispatch: ThunkDispatch<CombinedState, {}, Action>):
 }
 
 function TagAnnotationSidebar(props: StateToProps & DispatchToProps): JSX.Element {
+    const { t } = useTranslation();
     const {
         states,
         labels,
@@ -256,11 +259,11 @@ function TagAnnotationSidebar(props: StateToProps & DispatchToProps): JSX.Elemen
                     setSidebarCollapsed(!sidebarCollapsed);
                 }}
             >
-                {sidebarCollapsed ? <MenuFoldOutlined title='显示' /> : <MenuUnfoldOutlined title='隐藏' />}
+                {sidebarCollapsed ? <MenuFoldOutlined title={t('Show')} /> : <MenuUnfoldOutlined title={t('Hide')} />}
             </span>
             <Row justify='center' className='cvat-tag-annotation-sidebar-empty'>
                 <Col>
-                    <Text strong>无法在此帧添加标签。</Text>
+                    <Text strong>{t('Can&apos;t place tag on this frame.')}</Text>
                 </Col>
             </Row>
         </Layout.Sider>
@@ -275,11 +278,11 @@ function TagAnnotationSidebar(props: StateToProps & DispatchToProps): JSX.Elemen
                         setSidebarCollapsed(!sidebarCollapsed);
                     }}
                 >
-                    {sidebarCollapsed ? <MenuFoldOutlined title='显示' /> : <MenuUnfoldOutlined title='隐藏' />}
+                    {sidebarCollapsed ? <MenuFoldOutlined title={t('Show')} /> : <MenuUnfoldOutlined title={t('Hide')} />}
                 </span>
                 <Row justify='start' className='cvat-tag-annotation-sidebar-tag-label'>
                     <Col>
-                        <Text strong>标签：</Text>
+                        <Text strong>{t('Tag label:')}</Text>
                     </Col>
                 </Row>
                 <Row justify='start' className='cvat-tag-annotation-sidebar-label-select'>
@@ -306,7 +309,7 @@ function TagAnnotationSidebar(props: StateToProps & DispatchToProps): JSX.Elemen
                                 setSkipFrame(event.target.checked);
                             }}
                         >
-                            自动跳转到下一帧
+                            {t('Automatically go to the next frame')}
                         </Checkbox>
                     </Col>
                 </Row>
@@ -318,8 +321,8 @@ function TagAnnotationSidebar(props: StateToProps & DispatchToProps): JSX.Elemen
                 <Row justify='center' className='cvat-tag-annotation-sidebar-shortcut-help'>
                     <Col>
                         <Text>
-                            使用已配置的快捷键添加新标签。
-                            如果该帧上已存在具有此标签的标注，则将其移除。
+                            {t('Use configured shortcuts to add a new tag.')}
+                            {t('If a tag with such label is already exists on the frame, it will be removed.')}
                         </Text>
                     </Col>
                 </Row>

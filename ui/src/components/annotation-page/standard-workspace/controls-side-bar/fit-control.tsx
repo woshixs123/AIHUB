@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: MIT
 
+import { useTranslation } from 'react-i18next';
 import React from 'react';
 import Icon from '@ant-design/icons';
 
@@ -14,10 +15,11 @@ export interface Props {
 }
 
 function FitControl(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const { canvasInstance } = props;
 
     return (
-        <CVATTooltip title='适配图像 [双击]' placement='right'>
+        <CVATTooltip title={t('Fit the image [Double Click]')} placement='right'>
             <Icon className='cvat-fit-control' component={FitIcon} onClick={(): void => canvasInstance.fit()} />
         </CVATTooltip>
     );

@@ -31,6 +31,8 @@ import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { subKeyMap } from 'utils/component-subkeymap';
 import { Chapter } from 'aihub-core/src/frames';
 import ChapterMenu from './chapter-menu';
+import { useTranslation } from 'react-i18next';
+import i18n from 'i18n';
 
 interface Props {
     playing: boolean;
@@ -59,56 +61,56 @@ interface Props {
 
 const componentShortcuts = {
     NEXT_FRAME: {
-        name: '下一帧',
-        description: '转到下一帧',
+        name: i18n.t('Next frame'),
+        description: i18n.t('Go to the next frame'),
         sequences: ['f'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     PREV_FRAME: {
-        name: '上一帧',
-        description: '转到上一帧',
+        name: i18n.t('Previous frame'),
+        description: i18n.t('Go to the previous frame'),
         sequences: ['d'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     FORWARD_FRAME: {
-        name: '快进帧',
-        description: '按步长前进',
+        name: i18n.t('Forward frame'),
+        description: i18n.t('Go forward with a step'),
         sequences: ['v'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     BACKWARD_FRAME: {
-        name: '快退帧',
-        description: '按步长后退',
+        name: i18n.t('Backward frame'),
+        description: i18n.t('Go backward with a step'),
         sequences: ['c'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     SEARCH_FORWARD: {
-        name: '向前搜索',
-        description: '搜索满足筛选条件的下一帧',
+        name: i18n.t('Search forward'),
+        description: i18n.t('Search the next frame that satisfies to the filters'),
         sequences: ['right'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     SEARCH_BACKWARD: {
-        name: '向后搜索',
-        description: '搜索满足筛选条件的上一帧',
+        name: i18n.t('Search backward'),
+        description: i18n.t('Search the previous frame that satisfies to the filters'),
         sequences: ['left'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     CHAPTER_BACKWARD: {
-        name: '上一章节',
-        description: '转到上一章节',
+        name: i18n.t('Chapter backward'),
+        description: i18n.t('Go to the previous chapter'),
         sequences: ['x'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     CHAPTER_FORWARD: {
-        name: '下一章节',
-        description: '转到下一章节',
+        name: i18n.t('Chapter forward'),
+        description: i18n.t('Go to the next chapter'),
         sequences: ['b'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     PLAY_PAUSE: {
-        name: '播放/暂停',
-        description: '开始/停止自动切换帧',
+        name: i18n.t('Play/pause'),
+        description: i18n.t('Start/stop automatic changing frames'),
         sequences: ['space'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
@@ -117,6 +119,7 @@ const componentShortcuts = {
 registerComponentShortcuts(componentShortcuts);
 
 function PlayerButtons(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const {
         playing,
         playPauseShortcut,
@@ -183,14 +186,14 @@ function PlayerButtons(props: Props): JSX.Element {
         } : {}),
     };
 
-    const prevRegularText = '后退';
-    const prevFilteredText = '带过滤器后退';
-    const prevEmptyText = '后退到空白帧';
-    const prevChapterText = '转到上一章节';
-    const nextRegularText = '前进';
-    const nextFilteredText = '带过滤器前进';
-    const nextEmptyText = '前进到空白帧';
-    const nextChapterText = '转到下一章节';
+    const prevRegularText = t('Go back');
+    const prevFilteredText = t('Go back with a filter');
+    const prevEmptyText = t('Go back to an empty frame');
+    const prevChapterText = t('Go to the previous chapter');
+    const nextRegularText = t('Go next');
+    const nextFilteredText = t('Go next with a filter');
+    const nextEmptyText = t('Go next to an empty frame');
+    const nextChapterText = t('Go to the next chapter');
 
     let prevButton = <Icon className='cvat-player-previous-button' component={PreviousIcon} onClick={onPrevFrame} />;
     let prevButtonTooltipMessage = prevRegularText;
@@ -248,7 +251,7 @@ function PlayerButtons(props: Props): JSX.Element {
                 />
 
             )}
-            <CVATTooltip title='转到第一帧'>
+            <CVATTooltip title={t('Go to the first frame')}>
                 <Icon
                     style={navIconStyle}
                     className='cvat-player-first-button'
@@ -256,7 +259,7 @@ function PlayerButtons(props: Props): JSX.Element {
                     onClick={onFirstFrame}
                 />
             </CVATTooltip>
-            <CVATTooltip title={`步进后退 ${backwardShortcut}`}>
+            <CVATTooltip title={t('Go back with a step {{backwardShortcut}}', { backwardShortcut })}>
                 <Icon
                     style={navIconStyle}
                     className='cvat-player-backward-button'
@@ -306,7 +309,7 @@ function PlayerButtons(props: Props): JSX.Element {
             </Popover>
 
             {!playing ? (
-                <CVATTooltip title={`播放 ${playPauseShortcut}`}>
+                <CVATTooltip title={t('Play {{playPauseShortcut}}', { playPauseShortcut })}>
                     <Icon
                         style={navIconStyle}
                         className='cvat-player-play-button'
@@ -315,7 +318,7 @@ function PlayerButtons(props: Props): JSX.Element {
                     />
                 </CVATTooltip>
             ) : (
-                <CVATTooltip title={`暂停 ${playPauseShortcut}`}>
+                <CVATTooltip title={t('Pause {{playPauseShortcut}}', { playPauseShortcut })}>
                     <Icon
                         style={navIconStyle}
                         className='cvat-player-pause-button'
@@ -365,7 +368,7 @@ function PlayerButtons(props: Props): JSX.Element {
                     {nextButton}
                 </CVATTooltip>
             </Popover>
-            <CVATTooltip title={`步进前进 ${forwardShortcut}`}>
+            <CVATTooltip title={t('Go next with a step {{forwardShortcut}}', { forwardShortcut })}>
                 <Icon
                     style={navIconStyle}
                     className='cvat-player-forward-button'
@@ -373,7 +376,7 @@ function PlayerButtons(props: Props): JSX.Element {
                     onClick={onForward}
                 />
             </CVATTooltip>
-            <CVATTooltip title='转到最后一帧'>
+            <CVATTooltip title={t('Go to the last frame')}>
                 <Icon
                     style={navIconStyle}
                     className='cvat-player-last-button'

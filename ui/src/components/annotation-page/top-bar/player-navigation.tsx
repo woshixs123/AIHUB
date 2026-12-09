@@ -27,6 +27,8 @@ import { ShortcutScope } from 'utils/enums';
 import { subKeyMap } from 'utils/component-subkeymap';
 import { Chapter } from 'aihub-core/src/frames';
 import { usePlugins } from 'utils/hooks';
+import { useTranslation } from 'react-i18next';
+import i18n from 'i18n';
 
 interface Props {
     startFrame: number;
@@ -57,21 +59,21 @@ interface Props {
 
 const componentShortcuts = {
     DELETE_FRAME: {
-        name: '删除帧',
-        description: '删除帧',
+        name: i18n.t('Delete frame'),
+        description: i18n.t('Delete frame'),
         sequences: ['alt+del'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     FOCUS_INPUT_FRAME: {
-        name: '聚焦帧输入',
-        description: '聚焦该元素以更改当前帧',
+        name: i18n.t('Focus input frame'),
+        description: i18n.t('Focus on the element to change the current frame'),
         sequences: ['`'],
         displayedSequences: ['~'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     SEARCH_FRAME_BY_NAME: {
-        name: '按名称搜索帧',
-        description: '打开按名称搜索帧的对话框',
+        name: i18n.t('Search frame by name'),
+        description: i18n.t('Open search frame by name dialog'),
         sequences: [],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
@@ -80,6 +82,7 @@ const componentShortcuts = {
 registerComponentShortcuts(componentShortcuts);
 
 function PlayerNavigation(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const {
         startFrame,
         stopFrame,
@@ -124,10 +127,10 @@ function PlayerNavigation(props: Props): JSX.Element {
         if (!playing) {
             switchNavigationBlocked(true);
             Modal.confirm({
-                title: `确定要删除帧 #${frameNumber} 吗？`,
-                content: '该帧在导航和导出的数据集中将不可见，但仍可连同所有标注一起恢复。',
+                title: t('Do you want to delete frame #{{frameNumber}}?', { frameNumber }),
+                content: t('The frame will not be visible in navigation and exported datasets, but it still can be restored with all the annotations.'),
                 className: 'cvat-modal-delete-frame',
-                okText: '删除',
+                okText: t('Delete'),
                 okType: 'danger',
                 onOk: () => {
                     switchNavigationBlocked(false);
@@ -181,7 +184,7 @@ function PlayerNavigation(props: Props): JSX.Element {
     }, {});
 
     const deleteFrameIcon = !frameDeleted ? (
-        <CVATTooltip title={`删除帧 ${deleteFrameShortcut}`}>
+        <CVATTooltip title={t('Delete the frame {{deleteFrameShortcut}}', { deleteFrameShortcut })}>
             <DeleteOutlined
                 style={deleteFrameIconStyle}
                 className='cvat-player-delete-frame'
@@ -189,7 +192,7 @@ function PlayerNavigation(props: Props): JSX.Element {
             />
         </CVATTooltip>
     ) : (
-        <CVATTooltip title='恢复帧'>
+        <CVATTooltip title={t('Restore the frame')}>
             <Icon
                 style={deleteFrameIconStyle}
                 className='cvat-player-restore-frame'
@@ -244,10 +247,10 @@ function PlayerNavigation(props: Props): JSX.Element {
                         </CVATTooltip>
                     </Col>
                     <Col className='cvat-player-frame-actions' offset={1}>
-                        <CVATTooltip title='复制帧文件名'>
+                        <CVATTooltip title={t('Copy frame filename')}>
                             <CopyOutlined className='cvat-player-copy-frame-name-icon' onClick={onCopyFilenameIconClick} />
                         </CVATTooltip>
-                        <CVATTooltip title='创建帧 URL'>
+                        <CVATTooltip title={t('Create frame URL')}>
                             <LinkOutlined className='cvat-player-frame-url-icon' onClick={onURLIconClick} />
                         </CVATTooltip>
                         { deleteFrameIcon }
@@ -255,7 +258,7 @@ function PlayerNavigation(props: Props): JSX.Element {
                 </Row>
             </Col>
             <Col>
-                <CVATTooltip title={`按 ${focusFrameInputShortcut} 聚焦此处`}>
+                <CVATTooltip title={t('Press {{focusFrameInputShortcut}} to focus here', { focusFrameInputShortcut })}>
                     <InputNumber
                         ref={inputFrameRef}
                         className='cvat-player-frame-selector'
@@ -283,7 +286,7 @@ function PlayerNavigation(props: Props): JSX.Element {
             <Col className='cvat-player-actions'>
                 {
                     showSearchFrameByName && (
-                        <CVATTooltip title={`按名称搜索帧 ${searchFrameByNameShortcut}`}>
+                        <CVATTooltip title={t('Search frame by name {{searchFrameByNameShortcut}}', { searchFrameByNameShortcut })}>
                             <SearchOutlined
                                 className='cvat-player-search-frame-name-icon'
                                 onClick={onSearchIconClick}

@@ -31,6 +31,7 @@ import {
 import { exportActions } from 'actions/export-actions';
 import { importActions } from 'actions/import-actions';
 import { updateJobAsync } from 'actions/jobs-actions';
+import { useTranslation } from 'react-i18next';
 
 export enum Actions {
     LOAD_JOB_ANNO = 'load_job_anno',
@@ -42,6 +43,7 @@ export enum Actions {
 }
 
 function AnnotationMenuComponent(): JSX.Element {
+    const { t } = useTranslation();
     const dispatch = useDispatch();
     const history = useHistory();
     const jobInstance = useSelector((state: CombinedState) => state.annotation.job.instance as Job);
@@ -65,7 +67,7 @@ function AnnotationMenuComponent(): JSX.Element {
             message.open({
                 duration: 1,
                 type: 'success',
-                content: '您已将作业标记为已完成',
+                content: t('You tagged the job as completed'),
                 className: 'cvat-annotation-job-finished-success',
             });
         }));
@@ -81,16 +83,16 @@ function AnnotationMenuComponent(): JSX.Element {
 
     const changeState = useCallback((state: JobState) => {
         dispatch(updateJobAsync(jobInstance, { state })).then(() => {
-            message.info('作业状态已更新', 2);
+            message.info(t('Job state updated'), 2);
         });
     }, [jobInstance]);
 
     const changeJobState = useCallback((state: JobState) => () => {
         Modal.confirm({
-            title: '确定要更新当前作业状态吗？',
-            content: `作业状态将切换为"${state}"`,
-            okText: '继续',
-            cancelText: '取消',
+            title: t('Would you like to update current job state?'),
+            content: t('Job state will be switched to "{{state}}"', { state }),
+            okText: t('Continue'),
+            cancelText: t('Cancel'),
             className: 'cvat-modal-content-change-job-state',
             onOk: () => changeState(state),
         });
@@ -105,30 +107,30 @@ function AnnotationMenuComponent(): JSX.Element {
 
     menuItems.push([{
         key: Actions.LOAD_JOB_ANNO,
-        label: '上传标注',
+        label: t('Upload annotations'),
         onClick: uploadAnnotations,
     }, 10]);
 
     menuItems.push([{
         key: Actions.EXPORT_JOB_DATASET,
-        label: '导出作业数据集',
+        label: t('Export job dataset'),
         onClick: exportDataset,
     }, 20]);
 
     menuItems.push([{
         key: Actions.REMOVE_ANNOTATIONS,
-        label: '删除标注',
+        label: t('Remove annotations'),
         onClick: () => {
             let removeFrom: number | undefined;
             let removeUpTo: number | undefined;
             let removeOnlyKeyframes = false;
             Modal.confirm({
-                title: '删除标注',
+                title: t('Remove Annotations'),
                 content: (
                     <div>
-                        <Text>您将删除每一帧的所有标注。 </Text>
-                        <Text>如果只想删除特定帧的标注，请在下方选择范围。</Text>
-                        <Text>更改仅在保存作业后生效。</Text>
+                        <Text>{t('You are about to remove all annotations from every frame. ')}</Text>
+                        <Text>{t('If you want to remove them from certain frames only, select a range below. ')}</Text>
+                        <Text>{t('Changes take effect only when you save the job.')}</Text>
                         <br />
                         <br />
                         <br />
@@ -136,10 +138,10 @@ function AnnotationMenuComponent(): JSX.Element {
                             bordered={false}
                             items={[{
                                 key: 1,
-                                label: <Text>选择范围</Text>,
+                                label: <Text>{t('Select Range')}</Text>,
                                 children: (
                                     <>
-                                        <Text>从： </Text>
+                                        <Text>{t('From: ')}</Text>
                                         <InputNumber
                                             min={0}
                                             max={stopFrame}
@@ -147,7 +149,7 @@ function AnnotationMenuComponent(): JSX.Element {
                                                 removeFrom = value ?? undefined;
                                             }}
                                         />
-                                        <Text>  到： </Text>
+                                        <Text>{t('  To: ')}</Text>
                                         <InputNumber
                                             min={0}
                                             max={stopFrame}
@@ -155,7 +157,7 @@ function AnnotationMenuComponent(): JSX.Element {
                                                 removeUpTo = value ?? undefined;
                                             }}
                                         />
-                                        <CVATTooltip title='仅适用于范围内的标注'>
+                                        <CVATTooltip title={t('Applicable only for annotations in range')}>
                                             <br />
                                             <br />
                                             <Checkbox
@@ -163,7 +165,7 @@ function AnnotationMenuComponent(): JSX.Element {
                                                     removeOnlyKeyframes = check.target.checked;
                                                 }}
                                             >
-                                                仅删除轨迹的关键帧
+                                                {t('Delete only keyframes for tracks')}
                                             </Checkbox>
                                         </CVATTooltip>
                                     </>
@@ -180,14 +182,14 @@ function AnnotationMenuComponent(): JSX.Element {
                     type: 'primary',
                     danger: true,
                 },
-                okText: '移除',
+                okText: t('Remove'),
             });
         },
     }, 30]);
 
     menuItems.push([{
         key: Actions.RUN_ACTIONS,
-        label: '运行操作',
+        label: t('Run actions'),
         onClick: () => {
             openAnnotationsActionModal();
         },
@@ -195,32 +197,32 @@ function AnnotationMenuComponent(): JSX.Element {
 
     menuItems.push([{
         key: Actions.OPEN_TASK,
-        label: '打开任务',
+        label: t('Open the task'),
         onClick: openTask,
     }, 50]);
 
     menuItems.push([{
         key: 'job-state-submenu',
         popupClassName: 'cvat-annotation-menu-job-state-submenu',
-        label: '更改作业状态',
+        label: t('Change job state'),
         children: [{
             key: `state:${JobState.NEW}`,
-            label: '新建',
+            label: t('new'),
             className: computeClassName(JobState.NEW),
             onClick: changeJobState(JobState.NEW),
         }, {
             key: `state:${JobState.IN_PROGRESS}`,
-            label: '进行中',
+            label: t('in progress'),
             className: computeClassName(JobState.IN_PROGRESS),
             onClick: changeJobState(JobState.IN_PROGRESS),
         }, {
             key: `state:${JobState.REJECTED}`,
-            label: '已拒绝',
+            label: t('rejected'),
             className: computeClassName(JobState.REJECTED),
             onClick: changeJobState(JobState.REJECTED),
         }, {
             key: `state:${JobState.COMPLETED}`,
-            label: '已完成',
+            label: t('completed'),
             className: computeClassName(JobState.COMPLETED),
             onClick: changeJobState(JobState.COMPLETED),
         }],
@@ -228,13 +230,13 @@ function AnnotationMenuComponent(): JSX.Element {
 
     menuItems.push([{
         key: Actions.FINISH_JOB,
-        label: '完成作业',
+        label: t('Finish the job'),
         onClick: () => {
             Modal.confirm({
-                title: '确定要完成该作业吗？',
-                content: '这将保存标注并将作业状态设置为"已完成"',
-                okText: '继续',
-                cancelText: '取消',
+                title: t('Would you like to finish the job?'),
+                content: t('It will save annotations and set the job state to "completed"'),
+                okText: t('Continue'),
+                cancelText: t('Cancel'),
                 className: 'cvat-modal-content-finish-job',
                 onOk: finishJob,
             });
@@ -263,7 +265,7 @@ function AnnotationMenuComponent(): JSX.Element {
         >
             <Button type='link' className='cvat-annotation-header-menu-button cvat-annotation-header-button'>
                 <Icon component={MainMenuIcon} />
-                菜单
+                {t('Menu')}
             </Button>
         </Dropdown>
     );

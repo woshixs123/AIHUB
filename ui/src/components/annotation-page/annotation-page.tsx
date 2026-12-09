@@ -26,6 +26,7 @@ import EventRecorder from 'utils/event-recorder';
 import { readLatestFrame } from 'utils/remember-latest-frame';
 import { EventScope } from 'aihub-core/src/enums';
 import SearchFramesModal from './top-bar/search-modal';
+import { useTranslation } from 'react-i18next';
 
 interface Props {
     job: Job | null | undefined;
@@ -40,6 +41,7 @@ interface Props {
 }
 
 export default function AnnotationPageComponent(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const {
         job, fetching, annotationsInitialized, workspace, frameNumber,
         getJob, closeJob, saveLogs, changeFrame,
@@ -83,10 +85,10 @@ export default function AnnotationPageComponent(props: Props): JSX.Element {
                 const notificationKey = `cvat-notification-continue-job-${job.id}`;
                 notification.info({
                     key: notificationKey,
-                    message: `您已完成帧 ${latestFrame} 的工作`,
+                    message: t('You finished working on frame {{latestFrame}}', { latestFrame }),
                     description: (
                         <span>
-                            如需继续，请
+                            {t('Press')}
                             <Button
                                 className='cvat-notification-continue-job-button'
                                 type='link'
@@ -95,9 +97,9 @@ export default function AnnotationPageComponent(props: Props): JSX.Element {
                                     notification.destroy(notificationKey);
                                 }}
                             >
-                                点此
+                                {t('here')}
                             </Button>
-                            继续标注
+                            {t('if you would like to continue')}
                         </span>
                     ),
                     placement: 'topRight',
@@ -109,16 +111,17 @@ export default function AnnotationPageComponent(props: Props): JSX.Element {
 
             if (!job.labels.length) {
                 notification.warning({
-                    message: '无标签',
+                    message: t('No labels'),
                     description: (
                         <span>
-                            {`${job.projectId ? '项目' : '任务'} ${
-                                job.projectId || job.taskId
-                            } 尚未添加标签。先`}
+                            {t('{{type}} {{id}} does not contain any compatible labels. ', {
+                                type: t(job.projectId ? 'Project' : 'Task'),
+                                id: job.projectId || job.taskId,
+                            })}
                             <a href={`/${job.projectId ? 'projects' : 'tasks'}/${job.projectId || job.taskId}/`}>
-                                添加
+                                {t('Add')}
                             </a>
-                            {'一个标签，才能开始标注。'}
+                            {t(' the first one for editing annotation.')}
                         </span>
                     ),
                     placement: 'topRight',

@@ -20,6 +20,7 @@ import CVATTooltip from 'components/common/cvat-tooltip';
 import { Issue, Comment as CommentModel } from 'cvat-core-wrapper';
 import { deleteIssueAsync } from 'actions/review-actions';
 import { useDialogPositioning } from './use-dialog-positioning';
+import { useTranslation } from 'react-i18next';
 
 interface Props {
     issue: Issue;
@@ -40,6 +41,7 @@ interface Props {
 }
 
 export default function IssueDialog(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const ref = useRef<HTMLDivElement>(null);
     const [currentText, setCurrentText] = useState<string>('');
     const dispatch = useDispatch();
@@ -99,7 +101,7 @@ export default function IssueDialog(props: Props): JSX.Element {
     const onDeleteIssue = useCallback((): void => {
         const issueNumber = typeof id === 'number' ? ` #${id}` : '';
         Modal.confirm({
-            title: `问题${issueNumber}将被删除。`,
+            title: t('The issue{{issueNumber}} will be deleted.', { issueNumber }),
             className: 'cvat-modal-confirm-remove-issue',
             onOk: () => {
                 collapse();
@@ -109,7 +111,7 @@ export default function IssueDialog(props: Props): JSX.Element {
                 type: 'primary',
             },
             autoFocusButton: 'cancel',
-            okText: '删除',
+            okText: t('Delete'),
         });
     }, [id, collapse, dispatch]);
 
@@ -122,10 +124,10 @@ export default function IssueDialog(props: Props): JSX.Element {
                 <Comment
                     avatar={null}
                     key={_comment.id}
-                    author={<Text strong>{_comment.owner ? _comment.owner.username : '未知'}</Text>}
+                    author={<Text strong>{_comment.owner ? _comment.owner.username : t('Unknown')}</Text>}
                     content={<p>{_comment.message}</p>}
                     datetime={(
-                        <CVATTooltip title={created.format('YYYY年M月D日')}>
+                        <CVATTooltip title={created.format(t('MMMM Do YYYY'))}>
                             <span>{diff}</span>
                         </CVATTooltip>
                     )}
@@ -136,11 +138,11 @@ export default function IssueDialog(props: Props): JSX.Element {
 
     const resolveButton = resolved ? (
         <Button loading={isFetching} className='cvat-issue-dialog-reopen-button' type='primary' onClick={reopen}>
-            重新打开
+            {t('Reopen')}
         </Button>
     ) : (
         <Button loading={isFetching} className='cvat-issue-dialog-resolve-button' type='primary' onClick={resolve}>
-            解决
+            {t('Resolve')}
         </Button>
     );
 
@@ -152,10 +154,10 @@ export default function IssueDialog(props: Props): JSX.Element {
         >
             <Row className='cvat-issue-dialog-header' justify='space-between'>
                 <Col>
-                    <Text strong>{typeof id === 'number' ? `问题 #${id}` : '问题'}</Text>
+                    <Text strong>{typeof id === 'number' ? t('Issue #{{id}}', { id }) : t('Issue')}</Text>
                 </Col>
                 <Col>
-                    <CVATTooltip title='折叠聊天'>
+                    <CVATTooltip title={t('Collapse the chat')}>
                         <CloseOutlined onClick={collapse} />
                     </CVATTooltip>
                 </Col>
@@ -163,14 +165,14 @@ export default function IssueDialog(props: Props): JSX.Element {
             <Row className='cvat-issue-dialog-chat' justify='start'>
                 {
                     lines.length > 0 ? <Col style={{ display: 'block' }}>{lines}</Col> : (
-                        <Col>暂无评论</Col>
+                        <Col>{t('No comments found')}</Col>
                     )
                 }
             </Row>
             <Row className='cvat-issue-dialog-input' justify='start'>
                 <Col span={24}>
                     <Input
-                        placeholder='在此输入评论...'
+                        placeholder={t('Type a comment here..')}
                         value={currentText}
                         onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
                             setCurrentText(event.target.value);
@@ -187,7 +189,7 @@ export default function IssueDialog(props: Props): JSX.Element {
             <Row className='cvat-issue-dialog-footer' justify='space-between'>
                 <Col>
                     <Button type='link' className='cvat-issue-dialog-remove-button' danger onClick={onDeleteIssue}>
-                        移除
+                        {t('Remove')}
                     </Button>
                 </Col>
                 <Col>
@@ -202,7 +204,7 @@ export default function IssueDialog(props: Props): JSX.Element {
                                 setCurrentText('');
                             }}
                         >
-                            评论
+                            {t('Comment')}
                         </Button>
                     ) : (
                         resolveButton

@@ -11,6 +11,7 @@ import Modal from 'antd/lib/modal';
 
 import LabelForm from './label-form';
 import { fromSVGCoord, LabelOptColor } from './common';
+import { useTranslation } from 'react-i18next';
 
 interface ContextMenuProps {
     elementID: number;
@@ -54,6 +55,7 @@ function WrappedSkeletonElementLabelForm(props: ContextMenuProps & { hideConfigu
 }
 
 function SkeletonElementContextMenu(props: ContextMenuProps): JSX.Element {
+    const { t } = useTranslation();
     const {
         container, elementID, onDelete,
     } = props;
@@ -61,14 +63,14 @@ function SkeletonElementContextMenu(props: ContextMenuProps): JSX.Element {
 
     const targetPoint = container.querySelector(`[data-element-id="${elementID}"]`);
     if (!targetPoint) {
-        throw new Error('未找到目标 SVG 点');
+        throw new Error(t('Target SVG point was not found'));
     }
 
     const cx = targetPoint.getAttribute('cx');
     const cy = targetPoint.getAttribute('cy');
 
     if (!cx || !cy) {
-        throw new Error('圆的属性 "cx"、"cy" 未定义');
+        throw new Error(t('Circle attributes "cx", "cy" are not defined'));
     }
 
     const [x, y] = fromSVGCoord(container, [+cx, +cy]);
@@ -105,7 +107,7 @@ function SkeletonElementContextMenu(props: ContextMenuProps): JSX.Element {
                         icon={<DeleteOutlined />}
                         key='delete'
                     >
-                        删除
+                        {t('Delete')}
                     </Button>
                 </div>
             )}

@@ -16,11 +16,13 @@ import { ShortcutScope } from 'utils/enums';
 import { subKeyMap } from 'utils/component-subkeymap';
 import { saveAnnotationsAsync } from 'actions/annotation-actions';
 import { SaveIcon } from 'icons';
+import { useTranslation } from 'react-i18next';
+import i18n from 'i18n';
 
 const componentShortcuts = {
     SAVE_JOB: {
-        name: '保存任务',
-        description: '将未保存的标注更改提交到服务器',
+        name: i18n.t('Save the job'),
+        description: i18n.t('Submit unsaved changes of annotations to the server'),
         sequences: ['ctrl+s'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
@@ -29,6 +31,7 @@ const componentShortcuts = {
 registerComponentShortcuts(componentShortcuts);
 
 function SaveAnnotationsButton() {
+    const { t } = useTranslation();
     const dispatch = useDispatch();
     const { isSaving, keyMap, normKeyMap } = useSelector((state: CombinedState) => ({
         isSaving: state.annotation.annotations.saving.uploading,
@@ -48,7 +51,7 @@ function SaveAnnotationsButton() {
     return (
         <>
             <GlobalHotKeys keyMap={subKeyMap(componentShortcuts, keyMap)} handlers={handlers} />
-            <CVATTooltip overlay={`保存当前更改 ${normKeyMap.SAVE_JOB}`}>
+            <CVATTooltip overlay={t('Save current changes {{normKeyMap_SAVE_JOB}}', { normKeyMap_SAVE_JOB: normKeyMap.SAVE_JOB })}>
                 <Button
                     type='link'
                     onClick={isSaving ? undefined : () => dispatch(saveAnnotationsAsync())}
@@ -56,7 +59,7 @@ function SaveAnnotationsButton() {
                         'cvat-annotation-header-save-button cvat-annotation-header-button'}
                 >
                     <Icon component={SaveIcon} />
-                    {isSaving ? 'Saving...' : '保存'}
+                    {isSaving ? t('Saving...') : t('Save')}
                 </Button>
             </CVATTooltip>
         </>

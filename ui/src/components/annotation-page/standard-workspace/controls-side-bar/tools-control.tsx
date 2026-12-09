@@ -51,6 +51,7 @@ import ConfidenceThreshold from 'components/annotation-page/standard-workspace/c
 import { switchToolsBlockerState } from 'actions/settings-actions';
 import withVisibilityHandling from './handle-popover-visibility';
 import ToolsTooltips from './interactor-tooltips';
+import i18n from 'i18n';
 
 interface StateToProps {
     canvasInstance: Canvas;
@@ -193,8 +194,8 @@ function trackedRectangleMapper(shape: MinimalShape): MinimalShape {
 function registerPlugin(): (callback: null | (() => void)) => void {
     let onTrigger: null | (() => void) = null;
     const listener = {
-        name: '移除标注监听器',
-        description: '跟踪器需要知道作业中的标注何时被重置',
+        name: i18n.t('Remove annotations listener'),
+        description: i18n.t('Tracker needs to know when annotations is reset in the job'),
         cvat: {
             classes: {
                 Job: {
@@ -414,7 +415,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
 
         try {
             this.interaction.closeFetchingMessage = message.loading({
-                content: `正在等待${activeInteractor?.name}的响应`,
+                content: i18n.t('Waiting for a response from {{activeInteractor__name}}', { activeInteractor__name: activeInteractor?.name }),
                 duration: 0,
                 className: 'cvat-tracking-notice',
             });
@@ -474,7 +475,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
         } catch (error: any) {
             notification.error({
                 description: <CVATMarkdown>{error.message}</CVATMarkdown>,
-                message: '交互错误',
+                message: i18n.t('Interaction error occurred'),
                 duration: null,
             });
         }
@@ -542,7 +543,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                 frame,
                 occluded: false,
                 attributes: {},
-                descriptions: [`可跟踪（${activeTracker?.name}）`],
+                descriptions: [i18n.t('Trackable ({{trackerName}})', { trackerName: activeTracker?.name })],
             });
 
             const [clientID] = await jobInstance.annotations.put([state]);
@@ -563,7 +564,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
         } catch (error: any) {
             notification.error({
                 description: <CVATMarkdown>{error.message}</CVATMarkdown>,
-                message: '跟踪错误',
+                message: i18n.t('Tracking error occurred'),
                 duration: null,
             });
         }
@@ -639,8 +640,10 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
 
         if (interactor.version < MIN_SUPPORTED_INTERACTOR_VERSION) {
             notification.warning({
-                message: '交互器 API 已过时',
-                description: '您可能需要考虑更新无服务器函数',
+                // i18n: 上游无对应（本项目新增）
+                message: i18n.t('Interactor API is outdated'),
+                // i18n: 上游无对应（本项目新增）
+                description: i18n.t('You may want to consider updating the serverless functions'),
             });
         }
 
@@ -678,7 +681,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
         if (!shapesToBeDrawn.length) {
             if (!this.interaction.noShapesMessage) {
                 this.interaction.noShapesMessage = message.info({
-                    content: '没有可显示的形状',
+                    content: i18n.t('No shapes to display'),
                     duration: 0,
                 });
             }
@@ -710,7 +713,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                         return ReactDOM.createPortal(
                             <Col>
                                 {isTracked ? (
-                                    <CVATTooltip overlay='关闭追踪'>
+                                    <CVATTooltip overlay={i18n.t('Disable tracking')}>
                                         <EnvironmentFilled
                                             onClick={() => {
                                                 const filteredStates = trackedShapes.filter(
@@ -728,10 +731,10 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                                         />
                                     </CVATTooltip>
                                 ) : (
-                                    <CVATTooltip overlay={`使用「${activeTracker.name}」启用跟踪`}>
+                                    <CVATTooltip overlay={i18n.t('Enable tracking using {{trackerName}}', { trackerName: activeTracker.name })}>
                                         <EnvironmentOutlined
                                             onClick={() => {
-                                                objectState.descriptions = [`可跟踪（${activeTracker.name}）`];
+                                                objectState.descriptions = [i18n.t('Trackable ({{trackerName}})', { trackerName: activeTracker.name })];
                                                 objectState.keyframe = true;
                                                 objectState.save().then(() => {
                                                     this.setState({
@@ -853,7 +856,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                     try {
                         const [tracker] = trackers.filter((_tracker: MLModel) => _tracker.id === trackerID);
                         if (!tracker) {
-                            throw new Error(`在跟踪器列表中找不到 ID 为 ${trackerID} 的跟踪器`);
+                            throw new Error(i18n.t('Suitable tracker with ID {{trackerID}} not found in tracker list', { trackerID }));
                         }
 
                         const numOfObjects = trackableObjects.clientIDs.length;
@@ -886,7 +889,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                         trackingData.stateless.delete(trackerID);
                     } catch (error: any) {
                         notification.error({
-                            message: '跟踪器初始化错误',
+                            message: i18n.t('Tracker initialization error'),
                             description: <CVATMarkdown>{error.message}</CVATMarkdown>,
                             duration: null,
                         });
@@ -901,12 +904,16 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                     try {
                         const [tracker] = trackers.filter((_tracker: MLModel) => _tracker.id === trackerID);
                         if (!tracker) {
-                            throw new Error(`在跟踪器列表中找不到 ID 为 ${trackerID} 的跟踪器`);
+                            throw new Error(i18n.t('Suitable tracker with ID {{trackerID}} not found in tracker list', { trackerID }));
                         }
 
                         const numOfObjects = trackableObjects.clientIDs.length;
                         hideMessage = message.loading({
-                            content: `${tracker.name}：正在跟踪 ${numOfObjects} 个对象…`,
+                            content: i18n.t('{{trackerName}}: states are being initialized for {{numOfObjects}} {{objects}} ..', {
+                                trackerName: tracker.name,
+                                numOfObjects,
+                                objects: i18n.t(numOfObjects > 1 ? 'objects' : 'object'),
+                            }),
                             duration: 0,
                             className: 'cvat-tracking-notice',
                         });
@@ -937,7 +944,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                         }
                     } catch (error: any) {
                         notification.error({
-                            message: '跟踪错误',
+                            message: i18n.t('Tracking error'),
                             description: <CVATMarkdown>{error.message}</CVATMarkdown>,
                             duration: null,
                         });
@@ -1004,12 +1011,12 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
 
     private async initializeOpenCV(): Promise<void> {
         if (!openCVWrapper.isInitialized) {
-            const hide = message.loading('正在初始化轮廓工具…', 0);
+            const hide = message.loading(i18n.t('Initializing contour utilities..'), 0);
             try {
                 await openCVWrapper.initialize(() => {});
             } catch (error: any) {
                 notification.error({
-                    message: '无法初始化轮廓工具',
+                    message: i18n.t('Could not initialize contour utilities'),
                     description: <CVATMarkdown>{error.message}</CVATMarkdown>,
                     duration: null,
                 });
@@ -1021,7 +1028,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
 
     private receivePointsFromMask(mask: Int32Array): [number, number][] {
         if (!openCVWrapper.isInitialized) {
-            throw new Error('OpenCV 未初始化');
+            throw new Error(i18n.t('OpenCV was not initialized'));
         }
 
         if (mask.length < 6) {
@@ -1039,7 +1046,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
 
     private approximateResponsePoints(points: [number, number][]): [number, number][] {
         if (!openCVWrapper.isInitialized) {
-            throw new Error('OpenCV 未初始化');
+            throw new Error(i18n.t('OpenCV was not initialized'));
         }
 
         const { approxPolyAccuracy } = this.state;
@@ -1058,7 +1065,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
             <>
                 <Row justify='start'>
                     <Col>
-                        <Text className='cvat-text-color'>标签</Text>
+                        <Text className='cvat-text-color'>{i18n.t('Label')}</Text>
                     </Col>
                 </Row>
                 <Row justify='center'>
@@ -1088,7 +1095,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                 <Row justify='center' align='middle' style={{ marginTop: '5px' }}>
                     <Col>
                         <Text type='warning' className='cvat-text-color'>
-                            未找到可用的跟踪器
+                            {i18n.t('No available trackers found')}
                         </Text>
                     </Col>
                 </Row>
@@ -1099,7 +1106,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
             <>
                 <Row justify='start'>
                     <Col>
-                        <Text className='cvat-text-color'>跟踪器</Text>
+                        <Text className='cvat-text-color'>{i18n.t('Tracker')}</Text>
                     </Col>
                 </Row>
                 <Row align='middle' justify='center'>
@@ -1138,7 +1145,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                                 }
                             }}
                         >
-                            轨迹
+                            {i18n.t('Track')}
                         </Button>
                     </Col>
                 </Row>
@@ -1159,7 +1166,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                 <Row justify='center' align='middle' style={{ marginTop: '5px' }}>
                     <Col>
                         <Text type='warning' className='cvat-text-color'>
-                            没有可用的交互式分割模型
+                            {i18n.t('No available interactors found')}
                         </Text>
                     </Col>
                 </Row>
@@ -1180,7 +1187,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
             <>
                 <Row justify='start'>
                     <Col>
-                        <Text className='cvat-text-color'>交互器</Text>
+                        <Text className='cvat-text-color'>{i18n.t('Interactor')}</Text>
                     </Col>
                 </Row>
                 <Row align='middle' justify='space-between'>
@@ -1226,7 +1233,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                                 this.setState({ convertMasksToPolygons: checked });
                             }}
                         />
-                        <Text>将掩码转换为多边形</Text>
+                        <Text>{i18n.t('Convert masks to polygons')}</Text>
                     </div>
 
                     {renderStartWithBox && (
@@ -1238,7 +1245,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                                     this.setState({ startInteractingWithBox: value });
                                 }}
                             />
-                            <Text>从边界框开始</Text>
+                            <Text>{i18n.t('Start with a bounding box')}</Text>
                         </div>
                     )}
                 </div>
@@ -1276,7 +1283,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                                 }
                             }}
                         >
-                            开始交互分割
+                            {i18n.t('Add visual prompts')}
                         </Button>
                     </Col>
                 </Row>
@@ -1294,7 +1301,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                 <Row justify='center' align='middle' style={{ marginTop: '5px' }}>
                     <Col>
                         <Text type='warning' className='cvat-text-color'>
-                            没有可用的检测模型
+                            {i18n.t('No available detectors found')}
                         </Text>
                     </Col>
                 </Row>
@@ -1375,7 +1382,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                     } catch (error: any) {
                         notification.error({
                             description: <CVATMarkdown>{error.message}</CVATMarkdown>,
-                            message: '检测错误',
+                            message: i18n.t('Detection error occurred'),
                             duration: null,
                         });
                     } finally {
@@ -1392,7 +1399,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                 <Row justify='start'>
                     <Col>
                         <Text className='cvat-text-color' strong>
-                            AI 工具
+                            {i18n.t('AI assistance')}
                         </Text>
                     </Col>
                 </Row>
@@ -1401,7 +1408,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                     tabBarGutter={8}
                     items={[{
                         key: 'interactors',
-                        label: '交互器',
+                        label: i18n.t('Prompting'),
                         children: (
                             <>
                                 {this.renderLabelBlock()}
@@ -1410,11 +1417,11 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                         ),
                     }, {
                         key: 'detectors',
-                        label: '检测器',
+                        label: i18n.t('Auto-labeling'),
                         children: this.renderDetectorBlock(),
                     }, {
                         key: 'trackers',
-                        label: '跟踪器',
+                        label: i18n.t('Tracking'),
                         children: (
                             <>
                                 {this.renderLabelBlock()}
@@ -1485,14 +1492,14 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
 
         const detectionContent: JSX.Element | null = showDetectionContent ? (
             <Modal
-                title='正在发送服务器请求'
+                title={i18n.t('Making a server request')}
                 zIndex={Number.MAX_SAFE_INTEGER}
                 open
                 destroyOnClose
                 closable={false}
                 footer={[]}
             >
-                <Text>等待服务器响应...</Text>
+                <Text>{i18n.t('Waiting for a server response..')}</Text>
                 <LoadingOutlined style={{ marginLeft: '10px' }} />
             </Modal>
         ) : null;

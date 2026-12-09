@@ -31,10 +31,12 @@ import CVATTooltip from 'components/common/cvat-tooltip';
 import { useUpdateEffect } from 'utils/hooks';
 import { shallowEqual } from 'utils/redux';
 import defaultLayout, { ItemLayout, ViewType } from './canvas-layout.conf';
+import { useTranslation } from 'react-i18next';
 
 const ReactGridLayout = WidthProvider(RGL);
 
 const ViewFabric = (itemLayout: ItemLayout): JSX.Element => {
+    const { t } = useTranslation();
     const { viewType: type, offset } = itemLayout;
 
     let component = null;
@@ -46,7 +48,7 @@ const ViewFabric = (itemLayout: ItemLayout): JSX.Element => {
             component = <ContextImage offset={offset} />;
             break;
         default:
-            component = <div> 未定义的视图 </div>;
+            component = <div> {t(' Undefined view ')} </div>;
     }
 
     return component;
@@ -126,6 +128,7 @@ const fitLayout = (type: DimensionType, layoutConfig: ItemLayout[]): ItemLayout[
 };
 
 function CanvasLayout({ type }: { type?: DimensionType }): JSX.Element {
+    const { t } = useTranslation();
     const {
         relatedFiles,
         canvasInstance,
@@ -290,7 +293,7 @@ function CanvasLayout({ type }: { type?: DimensionType }): JSX.Element {
                 </ReactGridLayout>
             )}
             <div className='cvat-grid-layout-common-setups'>
-                <CVATTooltip title='适应视图'>
+                <CVATTooltip title={t('Fit views')}>
                     <PicCenterOutlined
                         onClick={() => {
                             setLayoutConfig(fitLayout(type as DimensionType, layoutConfig));
@@ -298,7 +301,7 @@ function CanvasLayout({ type }: { type?: DimensionType }): JSX.Element {
                         }}
                     />
                 </CVATTooltip>
-                <CVATTooltip title='添加上下文图像'>
+                <CVATTooltip title={t('Add context image')}>
                     <PlusOutlined
                         style={{
                             pointerEvents: !relatedFiles ? 'none' : undefined,
@@ -337,7 +340,7 @@ function CanvasLayout({ type }: { type?: DimensionType }): JSX.Element {
                         }}
                     />
                 </CVATTooltip>
-                <CVATTooltip title='重新加载布局'>
+                <CVATTooltip title={t('Reload layout')}>
                     <ReloadOutlined onClick={() => {
                         setLayoutConfig([...getLayout()]);
                         window.dispatchEvent(new Event('resize'));

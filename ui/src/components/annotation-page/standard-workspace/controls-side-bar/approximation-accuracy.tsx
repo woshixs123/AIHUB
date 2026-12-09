@@ -3,6 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
+import { useTranslation } from 'react-i18next';
 import React from 'react';
 import ReactDOM from 'react-dom';
 import Text from 'antd/lib/typography/Text';
@@ -18,6 +19,7 @@ export const MAX_ACCURACY = 13;
 
 function ApproximationAccuracy(props: Props): React.ReactPortal | null {
     const { approxPolyAccuracy, onChange } = props;
+    const { t } = useTranslation();
     const target = window.document.getElementsByClassName('cvat-canvas-container')[0];
 
     return target ?
@@ -36,7 +38,7 @@ function ApproximationAccuracy(props: Props): React.ReactPortal | null {
                         onChange={onChange}
                     />
                 </Col>
-                <Text type='secondary'>近似精度</Text>
+                <Text type='secondary'>{t('approximation accuracy')}</Text>
             </Row>,
             target,
         ) :

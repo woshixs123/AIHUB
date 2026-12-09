@@ -12,6 +12,7 @@ import { useSelector } from 'react-redux';
 import { CombinedState } from 'reducers';
 import { Canvas3d } from 'cvat-canvas3d-wrapper';
 import { Canvas } from 'cvat-canvas-wrapper';
+import { useTranslation } from 'react-i18next';
 
 export interface Props {
     disabled?: boolean;
@@ -20,6 +21,7 @@ export interface Props {
 }
 
 function GroupControl(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const {
         disabled,
         dynamicIconProps,
@@ -30,11 +32,11 @@ function GroupControl(props: Props): JSX.Element {
 
     const title = [];
     if (canvasInstance instanceof Canvas) {
-        title.push(`组合形状 ${normalizedKeyMap.SWITCH_GROUP_MODE_STANDARD_CONTROLS}`);
-        title.push(`选择后按 ${normalizedKeyMap.RESET_GROUP_STANDARD_CONTROLS} 可重置组合。`);
+        title.push(t('Group shapes {{normalizedKeyMap_SWITCH_GROUP_MODE_STANDARD_CONTROLS}}', { normalizedKeyMap_SWITCH_GROUP_MODE_STANDARD_CONTROLS: normalizedKeyMap.SWITCH_GROUP_MODE_STANDARD_CONTROLS }));
+        title.push(t('Select and press {{normalizedKeyMap_RESET_GROUP_STANDARD_CONTROLS}} to reset a group.', { normalizedKeyMap_RESET_GROUP_STANDARD_CONTROLS: normalizedKeyMap.RESET_GROUP_STANDARD_CONTROLS }));
     } else if (canvasInstance instanceof Canvas3d) {
-        title.push(`组合形状/轨迹 ${normalizedKeyMap.SWITCH_GROUP_MODE_STANDARD_3D_CONTROLS}`);
-        title.push(`选择后按 ${normalizedKeyMap.RESET_GROUP_STANDARD_3D_CONTROLS} 可重置组合。`);
+        title.push(t('Group shapes/tracks {{normalizedKeyMap_SWITCH_GROUP_MODE_STANDARD_3D_CONTROLS}}', { normalizedKeyMap_SWITCH_GROUP_MODE_STANDARD_3D_CONTROLS: normalizedKeyMap.SWITCH_GROUP_MODE_STANDARD_3D_CONTROLS }));
+        title.push(t('Select and press {{normalizedKeyMap_RESET_GROUP_STANDARD_3D_CONTROLS}} to reset a group.', { normalizedKeyMap_RESET_GROUP_STANDARD_3D_CONTROLS: normalizedKeyMap.RESET_GROUP_STANDARD_3D_CONTROLS }));
     }
 
     return disabled ? (

@@ -16,6 +16,8 @@ import { ShortcutScope } from 'utils/enums';
 import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { subKeyMap } from 'utils/component-subkeymap';
 import { useSelector } from 'react-redux';
+import { useTranslation } from 'react-i18next';
+import i18n from 'i18n';
 
 export interface Props {
     canvasInstance: Canvas | Canvas3d;
@@ -25,8 +27,8 @@ export interface Props {
 
 const componentShortcuts = {
     CANCEL: {
-        name: '取消',
-        description: '取消任何活动的画布模式',
+        name: i18n.t('Cancel'),
+        description: i18n.t('Cancel any active canvas mode'),
         sequences: ['esc'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
     },
@@ -35,6 +37,7 @@ const componentShortcuts = {
 registerComponentShortcuts(componentShortcuts);
 
 function CursorControl(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const {
         canvasInstance, activeControl, cursorShortkey,
     } = props;
@@ -60,7 +63,7 @@ function CursorControl(props: Props): JSX.Element {
                 keyMap={subKeyMap(componentShortcuts, keyMap)}
                 handlers={handlers}
             />
-            <CVATTooltip title={`光标 ${cursorShortkey}`} placement='right'>
+            <CVATTooltip title={t('Cursor {{cursorShortkey}}', { cursorShortkey })} placement='right'>
                 <Icon
                     component={CursorIcon}
                     className={

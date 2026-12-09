@@ -15,6 +15,7 @@ import LabelSelector from 'components/label-selector/label-selector';
 import { ObjectType, ShapeType } from 'cvat-core-wrapper';
 import ItemMenu from './object-item-menu';
 import ColorPicker from './color-picker';
+import { useTranslation } from 'react-i18next';
 
 interface Props {
     jobInstance: any;
@@ -59,6 +60,7 @@ interface Props {
 }
 
 function ItemTopComponent(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const {
         clientID,
         serverID,
@@ -118,7 +120,7 @@ function ItemTopComponent(props: Props): JSX.Element {
                 </Text>
             </Col>
             <Col span={12}>
-                <CVATTooltip title='更改当前标签'>
+                <CVATTooltip title={t('Close')}>
                     <LabelSelector
                         disabled={locked || shapeType === ShapeType.SKELETON}
                         size='small'

@@ -20,6 +20,7 @@ import { ColorBy } from 'reducers';
 import {
     DimensionType, Job, ObjectType, ShapeType,
 } from 'cvat-core-wrapper';
+import { useTranslation } from 'react-i18next';
 
 interface Props {
     locked: boolean;
@@ -64,6 +65,7 @@ interface ItemProps {
 }
 
 function CreateURLItem(props: ItemProps): JSX.Element {
+    const { t } = useTranslation();
     const { toolProps } = props;
     const { serverID, createURL } = toolProps;
     return (
@@ -74,80 +76,85 @@ function CreateURLItem(props: ItemProps): JSX.Element {
             icon={<LinkOutlined />}
             onClick={createURL}
         >
-            创建对象链接
+            {t('Create object URL')}
         </Button>
     );
 }
 
 function MakeCopyItem(props: ItemProps): JSX.Element {
+    const { t } = useTranslation();
     const { toolProps } = props;
     const { copyShortcut, pasteShortcut, copy } = toolProps;
     return (
-        <CVATTooltip title={`复制 ${copyShortcut}，粘贴 ${pasteShortcut}`}>
+        <CVATTooltip title={t('{{copyShortcut}} and {{pasteShortcut}}', { copyShortcut, pasteShortcut })}>
             <Button
                 className='cvat-object-item-menu-make-copy'
                 type='link'
                 icon={<CopyOutlined />}
                 onClick={copy}
             >
-                创建副本
+                {t('Make a copy')}
             </Button>
         </CVATTooltip>
     );
 }
 
 function EditMaskItem(props: ItemProps): JSX.Element {
+    const { t } = useTranslation();
     const { toolProps } = props;
     const { edit } = toolProps;
     return (
-        <CVATTooltip title='Shift + 双击'>
+        <CVATTooltip title={t('Shift + Double click')}>
             <Button
                 type='link'
                 icon={<EditOutlined />}
                 onClick={edit}
                 className='cvat-object-item-menu-edit-object'
             >
-                编辑
+                {t('Edit')}
             </Button>
         </CVATTooltip>
     );
 }
 
 function SliceItem(props: ItemProps): JSX.Element {
+    const { t } = useTranslation();
     const { toolProps } = props;
     const { slice, sliceShortcut } = toolProps;
     return (
-        <CVATTooltip title={`将形状切成两部分 ${sliceShortcut}`}>
+        <CVATTooltip title={t('Cut the shape into two parts {{sliceShortcut}}', { sliceShortcut })}>
             <Button
                 type='link'
                 icon={<Icon component={SliceIcon} />}
                 onClick={slice}
                 className='cvat-object-item-menu-slice-object'
             >
-                切片
+                {t('Slice')}
             </Button>
         </CVATTooltip>
     );
 }
 
 function SimplifyItem(props: ItemProps): JSX.Element {
+    const { t } = useTranslation();
     const { toolProps } = props;
     const { simplify } = toolProps;
     return (
-        <CVATTooltip title='减少多边形顶点数'>
+        <CVATTooltip title={t('Reduce the number of polygon points')}>
             <Button
                 type='link'
                 icon={<Icon component={SimplifyIcon} />}
                 onClick={simplify}
                 className='cvat-object-item-menu-simplify-object'
             >
-                简化
+                {t('Simplify')}
             </Button>
         </CVATTooltip>
     );
 }
 
 function PropagateItem(props: ItemProps): JSX.Element {
+    const { t } = useTranslation();
     const { toolProps } = props;
     const { propagateShortcut, propagate } = toolProps;
     return (
@@ -158,7 +165,7 @@ function PropagateItem(props: ItemProps): JSX.Element {
                 onClick={propagate}
                 className='cvat-object-item-menu-propagate-item'
             >
-                传播
+                {t('Propagate')}
             </Button>
         </CVATTooltip>
     );
@@ -166,6 +173,7 @@ function PropagateItem(props: ItemProps): JSX.Element {
 
 function SwitchOrientationItem(props: ItemProps): JSX.Element {
     const { toolProps } = props;
+    const { t } = useTranslation();
     const { switchOrientation } = toolProps;
     return (
         <Button
@@ -174,12 +182,13 @@ function SwitchOrientationItem(props: ItemProps): JSX.Element {
             onClick={switchOrientation}
             className='cvat-object-item-menu-switch-orientation'
         >
-            切换方向
+            {t('Switch orientation')}
         </Button>
     );
 }
 
 function ResetPerspectiveItem(props: ItemProps): JSX.Element {
+    const { t } = useTranslation();
     const { toolProps } = props;
     const { resetCuboidPerspective } = toolProps;
     return (
@@ -189,12 +198,13 @@ function ResetPerspectiveItem(props: ItemProps): JSX.Element {
             className='cvat-object-item-menu-reset-perspective'
         >
             <Icon component={ResetPerspectiveIcon} />
-            重置透视
+            {t('Reset perspective')}
         </Button>
     );
 }
 
 function ToBackgroundItem(props: ItemProps): JSX.Element {
+    const { t } = useTranslation();
     const { toolProps } = props;
     const { toBackgroundShortcut, toBackground } = toolProps;
     return (
@@ -205,13 +215,14 @@ function ToBackgroundItem(props: ItemProps): JSX.Element {
                 className='cvat-object-item-menu-to-layer-background'
             >
                 <Icon component={BackgroundIcon} />
-                置于底层
+                {t('To background')}
             </Button>
         </CVATTooltip>
     );
 }
 
 function ToForegroundItem(props: ItemProps): JSX.Element {
+    const { t } = useTranslation();
     const { toolProps } = props;
     const { toForegroundShortcut, toForeground } = toolProps;
     return (
@@ -222,13 +233,14 @@ function ToForegroundItem(props: ItemProps): JSX.Element {
                 className='cvat-object-item-menu-to-layer-foreground'
             >
                 <Icon component={ForegroundIcon} />
-                置于顶层
+                {t('To foreground')}
             </Button>
         </CVATTooltip>
     );
 }
 
 function ToOneLayerBackwardItem(props: Readonly<ItemProps>): JSX.Element {
+    const { t } = useTranslation();
     const { toolProps } = props;
     const { toOneLayerBackwardShortcut, toOneLayerBackward } = toolProps;
     return (
@@ -239,13 +251,14 @@ function ToOneLayerBackwardItem(props: Readonly<ItemProps>): JSX.Element {
                 className='cvat-object-item-menu-to-one-layer-backward'
             >
                 <Icon component={OneLayerBackwardIcon} />
-                后移一层
+                {t('To one layer backward')}
             </Button>
         </CVATTooltip>
     );
 }
 
 function ToOneLayerForwardItem(props: Readonly<ItemProps>): JSX.Element {
+    const { t } = useTranslation();
     const { toolProps } = props;
     const { toOneLayerForwardShortcut, toOneLayerForward } = toolProps;
     return (
@@ -256,7 +269,7 @@ function ToOneLayerForwardItem(props: Readonly<ItemProps>): JSX.Element {
                 className='cvat-object-item-menu-to-one-layer-forward'
             >
                 <Icon component={OneLayerForwardIcon} />
-                前移一层
+                {t('To one layer forward')}
             </Button>
         </CVATTooltip>
     );
@@ -265,18 +278,20 @@ function ToOneLayerForwardItem(props: Readonly<ItemProps>): JSX.Element {
 function SwitchColorItem(props: ItemProps): JSX.Element {
     const { toolProps } = props;
     const { changeColorShortcut, colorBy, setColorPickerVisible } = toolProps;
+    const { t } = useTranslation();
 
     return (
         <CVATTooltip title={`${changeColorShortcut}`}>
             <Button onClick={() => setColorPickerVisible(true)} type='link' className='cvat-object-item-menu-change-color'>
                 <Icon component={ColorizeIcon} />
-                {`更改${colorBy === ColorBy.LABEL ? '标签' : colorBy === ColorBy.INSTANCE ? '实例' : '组'}颜色`}
+                {t('Change {{target}} color', { target: t(colorBy === ColorBy.LABEL ? 'Label' : colorBy === ColorBy.INSTANCE ? 'Instance' : 'Group') })}
             </Button>
         </CVATTooltip>
     );
 }
 
 function RemoveItem(props: ItemProps): JSX.Element {
+    const { t } = useTranslation();
     const { toolProps } = props;
     const { removeShortcut, remove } = toolProps;
     return (
@@ -287,13 +302,14 @@ function RemoveItem(props: ItemProps): JSX.Element {
                 onClick={remove}
                 className='cvat-object-item-menu-remove-object'
             >
-                移除
+                {t('Remove')}
             </Button>
         </CVATTooltip>
     );
 }
 
 function RunAnnotationActionItem(props: ItemProps): JSX.Element {
+    const { t } = useTranslation();
     const { toolProps } = props;
     const { runAnnotationsActionShortcut, runAnnotationAction } = toolProps;
     return (
@@ -304,7 +320,7 @@ function RunAnnotationActionItem(props: ItemProps): JSX.Element {
                 onClick={runAnnotationAction}
                 className='cvat-object-item-menu-remove-object'
             >
-                运行标注操作
+                {t('Run annotation action')}
             </Button>
         </CVATTooltip>
     );

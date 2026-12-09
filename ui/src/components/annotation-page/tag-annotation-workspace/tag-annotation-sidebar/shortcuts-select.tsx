@@ -16,6 +16,8 @@ import { subKeyMap } from 'utils/component-subkeymap';
 import { useSelector } from 'react-redux';
 import { CombinedState } from 'reducers';
 import { useResetShortcutsOnUnmount } from 'utils/hooks';
+import { useTranslation } from 'react-i18next';
+import i18n from 'i18n';
 
 interface ShortcutLabelMap {
     [index: number]: any;
@@ -30,8 +32,8 @@ const componentShortcuts: Record<string, KeyMapItem> = {};
 
 for (const idx of [1, 2, 3, 4, 5, 6, 7, 8, 9, 0]) {
     componentShortcuts[`SETUP_${idx}_TAG`] = {
-        name: '创建新标签',
-        description: '使用对应类别创建新标签。可在标签标注侧边栏中设置类别',
+        name: i18n.t('Create a new tag'),
+        description: i18n.t('Create a new tag with corresponding class. The class may be setup in tag annotation sidebar'),
         sequences: [`${idx}`],
         nonActive: true,
         scope: ShortcutScope.TAG_ANNOTATION_WORKSPACE,
@@ -54,6 +56,7 @@ const defaultShortcutLabelMap = {
 } as ShortcutLabelMap;
 
 function ShortcutsSelect(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const { labels, onShortcutPress } = props;
     const [shortcutLabelMap, setShortcutLabelMap] = useState(defaultShortcutLabelMap);
 
@@ -88,8 +91,8 @@ function ShortcutsSelect(props: Props): JSX.Element {
                 updatedComponentShortcuts[key] = {
                     ...updatedComponentShortcuts[key],
                     nonActive: false,
-                    name: `创建新标签"${label.name}"`,
-                    description: `创建类别为"${label.name}"的新标签`,
+                    name: t('Create a new tag "{{label_name}}"', { label_name: label.name }),
+                    description: t('Create a new tag having class "{{label_name}}"', { label_name: label.name }),
                 };
             }
         }
@@ -122,7 +125,7 @@ function ShortcutsSelect(props: Props): JSX.Element {
             <GlobalHotKeys keyMap={subKeyMap(componentShortcuts, keyMap)} handlers={handlers} />
             <Row>
                 <Col>
-                    <Text strong>标签快捷键：</Text>
+                    <Text strong>{t('Shortcuts for labels:')}</Text>
                 </Col>
             </Row>
             {shift(Object.keys(shortcutLabelMap), 1)
@@ -131,7 +134,7 @@ function ShortcutsSelect(props: Props): JSX.Element {
                     <Row key={id}>
                         <Col span={24}>
                             <Text code>
-                                {`快捷键：${keyMap[`SETUP_${id}_TAG`].sequences.join(', ')}`}
+                                {t('Shortcut: {{sequences}}', { sequences: keyMap[`SETUP_${id}_TAG`].sequences.join(', ') })}
                             </Text>
                         </Col>
                         <Col>
@@ -144,7 +147,7 @@ function ShortcutsSelect(props: Props): JSX.Element {
                                 className='cvat-tag-annotation-label-select'
                             >
                                 <Select.Option value=''>
-                                    <Text type='secondary'>无</Text>
+                                    <Text type='secondary'>{t('None')}</Text>
                                 </Select.Option>
                                 {(labels as any[]).map((label: any) => (
                                     <Select.Option key={label.id} value={`${label.id}`}>

@@ -970,9 +970,9 @@ export enum FrameSpeed {
 }
 
 export enum ColorBy {
-    INSTANCE = '实例',
-    GROUP = '组',
-    LABEL = '标签',
+    INSTANCE = 'Instance',
+    GROUP = 'Group',
+    LABEL = 'Label',
 }
 
 export interface PlayerSettingsState {

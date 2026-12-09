@@ -16,6 +16,7 @@ import CVATTooltip from 'components/common/cvat-tooltip';
 import { CombinedState } from 'reducers';
 import { DimensionType } from 'cvat-core-wrapper';
 import { showStatistics } from 'actions/annotation-actions';
+import { useTranslation } from 'react-i18next';
 
 interface StateToProps {
     visible: boolean;
@@ -69,6 +70,7 @@ function mapDispatchToProps(dispatch: any): DispatchToProps {
 }
 
 function StatisticsModalComponent(props: StateToProps & DispatchToProps): JSX.Element {
+    const { t } = useTranslation();
     const {
         collecting,
         data,
@@ -119,7 +121,7 @@ function StatisticsModalComponent(props: StateToProps & DispatchToProps): JSX.El
 
     rows.push({
         key: '___total',
-        label: '总计',
+        label: t('Total'),
         rectangle: `${data.total.rectangle.shape} / ${data.total.rectangle.track}`,
         polygon: `${data.total.polygon.shape} / ${data.total.polygon.track}`,
         polyline: `${data.total.polyline.shape} / ${data.total.polyline.track}`,
@@ -135,7 +137,7 @@ function StatisticsModalComponent(props: StateToProps & DispatchToProps): JSX.El
     });
 
     const makeShapesTracksTitle = (title: string): JSX.Element => (
-        <CVATTooltip title='形状 / 轨迹'>
+        <CVATTooltip title={t('Shapes / Tracks')}>
             <Text strong>{title}</Text>
             <QuestionCircleOutlined className='cvat-info-circle-icon' />
         </CVATTooltip>
@@ -143,7 +145,7 @@ function StatisticsModalComponent(props: StateToProps & DispatchToProps): JSX.El
 
     const columns = [
         {
-            title: <Text strong> 标签 </Text>,
+            title: <Text strong> {t(' Label ')} </Text>,
             dataIndex: 'label',
             render: (text: string) => {
                 const sep = '{{cvat.skeleton.lbl.sep}}';
@@ -165,75 +167,75 @@ function StatisticsModalComponent(props: StateToProps & DispatchToProps): JSX.El
             width: 120,
         },
         {
-            title: makeShapesTracksTitle('矩形'),
+            title: makeShapesTracksTitle(t('Rectangle')),
             dataIndex: 'rectangle',
             key: 'rectangle',
             width: 100,
         },
         {
-            title: makeShapesTracksTitle('多边形'),
+            title: makeShapesTracksTitle(t('Polygon')),
             dataIndex: 'polygon',
             key: 'polygon',
             width: 100,
         },
         {
-            title: makeShapesTracksTitle('折线'),
+            title: makeShapesTracksTitle(t('Polyline')),
             dataIndex: 'polyline',
             key: 'polyline',
             width: 100,
         },
         {
-            title: makeShapesTracksTitle('点'),
+            title: makeShapesTracksTitle(t('Points')),
             dataIndex: 'points',
             key: 'points',
             width: 100,
         },
         {
-            title: makeShapesTracksTitle('椭圆'),
+            title: makeShapesTracksTitle(t('Ellipse')),
             dataIndex: 'ellipse',
             key: 'ellipse',
             width: 100,
         },
         {
-            title: makeShapesTracksTitle('长方体'),
+            title: makeShapesTracksTitle(t('Cuboid')),
             dataIndex: 'cuboid',
             key: 'cuboid',
             width: 100,
         },
         {
-            title: makeShapesTracksTitle('骨架'),
+            title: makeShapesTracksTitle(t('Skeleton')),
             dataIndex: 'skeleton',
             key: 'skeleton',
             width: 100,
         },
         {
-            title: makeShapesTracksTitle('掩码'),
+            title: makeShapesTracksTitle(t('Mask')),
             dataIndex: 'mask',
             key: 'mask',
             width: 100,
         },
         {
-            title: <Text strong> 标签 </Text>,
+            title: <Text strong> {t(' Tag ')} </Text>,
             dataIndex: 'tag',
             key: 'tag',
             width: 100,
         },
         {
-            title: <Text strong> 手动 </Text>,
+            title: <Text strong> {t(' Manually ')} </Text>,
             dataIndex: 'manually',
             key: 'manually',
             fixed: 'right',
             width: 100,
         },
         {
-            title: <Text strong> 插值 </Text>,
+            title: <Text strong> {t(' Interpolated ')} </Text>,
             dataIndex: 'interpolated',
             key: 'interpolated',
             fixed: 'right',
             width: 100,
         },
         {
-            title: <Text strong> 总计 </Text>,
+            title: <Text strong> {t(' Total ')} </Text>,
             dataIndex: 'total',
             key: 'total',
             fixed: 'right',
@@ -243,17 +245,17 @@ function StatisticsModalComponent(props: StateToProps & DispatchToProps): JSX.El
 
     const columns3D = [
         {
-            title: <Text strong> 标签 </Text>,
+            title: <Text strong> {t(' Label ')} </Text>,
             dataIndex: 'label',
             key: 'label',
         },
         {
-            title: makeShapesTracksTitle('长方体'),
+            title: makeShapesTracksTitle(t('Cuboids')),
             dataIndex: 'cuboid',
             key: 'cuboid',
         },
         {
-            title: <Text strong> 总计 </Text>,
+            title: <Text strong> {t(' Total ')} </Text>,
             dataIndex: 'total',
             key: 'total',
         },
@@ -264,31 +266,31 @@ function StatisticsModalComponent(props: StateToProps & DispatchToProps): JSX.El
             <div className='cvat-job-info-modal-window'>
                 <Row justify='start'>
                     <Col>
-                        <Text className='cvat-text'>概览</Text>
+                        <Text className='cvat-text'>{t('Overview')}</Text>
                     </Col>
                 </Row>
                 <Row justify='start'>
                     <Col span={4}>
                         <Text strong className='cvat-text'>
-                            被指派人
+                            {t('Assignee')}
                         </Text>
                         <Text className='cvat-text'>{assignee}</Text>
                     </Col>
                     <Col span={4}>
                         <Text strong className='cvat-text'>
-                            起始帧
+                            {t('Start frame')}
                         </Text>
                         <Text className='cvat-text'>{startFrame}</Text>
                     </Col>
                     <Col span={4}>
                         <Text strong className='cvat-text'>
-                            结束帧
+                            {t('Stop frame')}
                         </Text>
                         <Text className='cvat-text'>{stopFrame}</Text>
                     </Col>
                     <Col span={4}>
                         <Text strong className='cvat-text'>
-                            帧
+                            {t('Frames')}
                         </Text>
                         <Text className='cvat-text'>{stopFrame - startFrame + 1}</Text>
                     </Col>
@@ -297,7 +299,7 @@ function StatisticsModalComponent(props: StateToProps & DispatchToProps): JSX.El
                     <Row justify='start' className='cvat-job-info-bug-tracker'>
                         <Col>
                             <Text strong className='cvat-text'>
-                                缺陷追踪器
+                                {t('Bug tracker')}
                             </Text>
                             <a href={bugTracker}>{bugTracker}</a>
                         </Col>
@@ -305,7 +307,7 @@ function StatisticsModalComponent(props: StateToProps & DispatchToProps): JSX.El
                 )}
                 <Row justify='space-around' className='cvat-job-info-statistics'>
                     <Col span={24}>
-                        <Text className='cvat-text'>标注统计</Text>
+                        <Text className='cvat-text'>{t('Annotation statistics')}</Text>
                         <Table
                             scroll={{ x: 'max-content', y: 400 }}
                             bordered

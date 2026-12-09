@@ -42,6 +42,7 @@ import { writeLatestFrame } from 'utils/remember-latest-frame';
 import { finishDraw } from 'utils/drawing';
 import { toClipboard } from 'utils/to-clipboard';
 import { Chapter } from 'aihub-core/src/frames';
+import i18n from 'i18n';
 
 interface StateToProps {
     chapters: Chapter[];
@@ -290,7 +291,7 @@ class AnnotationTopBarContainer extends React.PureComponent<Props> {
                 location.pathname !== `/tasks/${taskID}/jobs/${jobID}` &&
                 !forceExit
             ) {
-                return '您有未保存的更改，请确认是否离开此页面。';
+                return i18n.t('You have unsaved changes, please confirm leaving this page.');
             }
 
             if (forceExit) {
@@ -669,7 +670,7 @@ class AnnotationTopBarContainer extends React.PureComponent<Props> {
 
         writeLatestFrame(jobInstance.id, frameNumber);
         if (jobInstance.annotations.hasUnsavedChanges() && !forceExit) {
-            const confirmationMessage = '您有未保存的更改，请确认是否离开此页面。';
+            const confirmationMessage = i18n.t('You have unsaved changes, please confirm leaving this page.');
             // eslint-disable-next-line no-param-reassign
             event.returnValue = confirmationMessage;
             return confirmationMessage;

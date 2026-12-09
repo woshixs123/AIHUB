@@ -29,6 +29,8 @@ import AttributeEditor from './attribute-editor';
 import AttributeSwitcher from './attribute-switcher';
 import ObjectBasicsEditor from './object-basics-editor';
 import ObjectSwitcher from './object-switcher';
+import { useTranslation } from 'react-i18next';
+import i18n from 'i18n';
 
 interface StateToProps {
     activatedStateID: number | null;
@@ -53,44 +55,44 @@ interface LabelAttrMap {
 
 const componentShortcuts = {
     NEXT_ATTRIBUTE: {
-        name: '下一个属性',
-        description: '转到下一个属性',
+        name: i18n.t('Next attribute'),
+        description: i18n.t('Go to the next attribute'),
         sequences: ['down'],
         scope: ShortcutScope.ATTRIBUTE_ANNOTATION_WORKSPACE,
     },
     PREVIOUS_ATTRIBUTE: {
-        name: '上一个属性',
-        description: '转到上一个属性',
+        name: i18n.t('Previous attribute'),
+        description: i18n.t('Go to the previous attribute'),
         sequences: ['up'],
         scope: ShortcutScope.ATTRIBUTE_ANNOTATION_WORKSPACE,
     },
     SWITCH_LOCK: {
-        name: '锁定/解锁对象',
-        description: '更改活动对象的锁定状态',
+        name: i18n.t('Lock/unlock an object'),
+        description: i18n.t('Change locked state for an active object'),
         sequences: ['l'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     SWITCH_OCCLUDED: {
-        name: '切换遮挡',
-        description: '更改活动对象的遮挡属性',
+        name: i18n.t('Switch occluded'),
+        description: i18n.t('Change occluded property for an active object'),
         sequences: ['q', '/'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     SWITCH_PINNED: {
-        name: '切换固定属性',
-        description: '更改活动对象的固定属性',
+        name: i18n.t('Switch pinned property'),
+        description: i18n.t('Change pinned property for an active object'),
         sequences: ['p'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     NEXT_KEY_FRAME: {
-        name: '下一关键帧',
-        description: '转到活动轨迹的下一个关键帧',
+        name: i18n.t('Next keyframe'),
+        description: i18n.t('Go to the next keyframe of an active track'),
         sequences: ['r'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     PREV_KEY_FRAME: {
-        name: '上一关键帧',
-        description: '转到活动轨迹的上一个关键帧',
+        name: i18n.t('Previous keyframe'),
+        description: i18n.t('Go to the previous keyframe of an active track'),
         sequences: ['e'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
@@ -140,6 +142,7 @@ function mapDispatchToProps(dispatch: ThunkDispatch): DispatchToProps {
 }
 
 function AttributeAnnotationSidebar(props: StateToProps & DispatchToProps): JSX.Element {
+    const { t } = useTranslation();
     const {
         labels,
         states,
@@ -321,7 +324,7 @@ function AttributeAnnotationSidebar(props: StateToProps & DispatchToProps): JSX.
                     className='cvat-objects-sidebar-sider'
                     onClick={collapse}
                 >
-                    {sidebarCollapsed ? <MenuFoldOutlined title='显示' /> : <MenuUnfoldOutlined title='隐藏' />}
+                    {sidebarCollapsed ? <MenuFoldOutlined title={t('Show')} /> : <MenuUnfoldOutlined title={t('Hide')} />}
                 </span>
                 <GlobalHotKeys keyMap={subKeyMap(componentShortcuts, keyMap)} handlers={handlers} />
                 <div className='cvat-sidebar-collapse-button-spacer' />
@@ -371,7 +374,7 @@ function AttributeAnnotationSidebar(props: StateToProps & DispatchToProps): JSX.
                     </>
                 ) : (
                     <div className='attribute-annotations-sidebar-not-found-wrapper'>
-                        <Text strong>没有找到属性</Text>
+                        <Text strong>{t('No attributes found')}</Text>
                     </div>
                 )}
 
@@ -387,11 +390,11 @@ function AttributeAnnotationSidebar(props: StateToProps & DispatchToProps): JSX.
                 className='cvat-objects-sidebar-sider'
                 onClick={collapse}
             >
-                {sidebarCollapsed ? <MenuFoldOutlined title='显示' /> : <MenuUnfoldOutlined title='隐藏' />}
+                {sidebarCollapsed ? <MenuFoldOutlined title={t('Show')} /> : <MenuUnfoldOutlined title={t('Hide')} />}
             </span>
             <div className='cvat-sidebar-collapse-button-spacer' />
             <div className='attribute-annotations-sidebar-not-found-wrapper'>
-                <Text strong>没有找到对象</Text>
+                <Text strong>{t('No objects found')}</Text>
             </div>
         </Layout.Sider>
     );

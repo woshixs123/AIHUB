@@ -336,8 +336,8 @@ const STATUS_LABEL: Record<string, string> = { annotation: t('Annotation'), ... 
 |---|---|---:|---:|---:|
 | **P0 基础设施** ✅ | i18n init、`I18nProvider`、语言切换入口（header + 登录页）、antd/dayjs/`<html lang>` 联动、门禁脚本 | ~30 | 6 | 已完成 |
 | **P1 高频入口** ✅ | `header` + `settings-modal`(5)、`login/register/reset-password`、`global-error-boundary`、`common`(6)、`notifications-reducer`（105 条 message） | 286 key | 20 | 已完成 |
-| **P2 资源域** | `projects-page`、`project-page`、`tasks-page`、`task-page`、`jobs-page`、`job-item`、`create-task/project/job`、`import/export-*`、`requests-page` | ~600 | ~60 | 3 天 |
-| **P3 标注页** | `components/annotation-page` + `containers/annotation-page` + `labels-editor` + `aihub-canvas` 画布文本 | ~700 | ~80 | 3.5 天 |
+| **P2 资源域** ✅ | `projects-page`、`project-page`、`tasks-page`、`task-page`、`jobs-page`、`job-item`、`create-task/project/job`、`import/export-*`、`requests-page` | ~600 | ~60 | 3 天 |
+| **P3 标注页** ✅ | `components/annotation-page` + `containers/annotation-page` + `labels-editor` + `aihub-canvas` 画布文本 | ~700 | ~80 | 3.5 天 |
 | **P4 新增功能** | `trainings-page`、`models-page`、`model-runner-modal`、`storage`、`file-manager`、`shortcuts-dialog` | ~250 | ~25 | 1.5 天 |
 | **P5 管理后台** | `src/admin/**`（170 条）+ 双语邮件模板编辑 | ~180 | ~15 | 1.5 天 |
 | **P6 后端** | `api/v1`(214) + `services`(256) + `schemas/models`(30) + 邮件模板 | ~500 | ~45 | 2.5 天 |

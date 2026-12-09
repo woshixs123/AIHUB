@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: MIT
 
+import { useTranslation } from 'react-i18next';
 import React, { useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { shallowEqual } from 'utils/redux';
@@ -24,6 +25,7 @@ function ObjectItemElementComponent(props: OwnProps): JSX.Element {
     const {
         clientID, parentID, onMouseLeave,
     } = props;
+    const { t } = useTranslation();
 
     const dispatch = useDispatch();
     const {
@@ -61,7 +63,7 @@ function ObjectItemElementComponent(props: OwnProps): JSX.Element {
                 style={{ fontSize: 10 }}
                 className='cvat-objects-sidebar-state-item-object-type-text'
             >
-                {`${element.label.name} [${element.objectType === 'track' ? '轨迹' : '形状'}]`}
+                {`${element.label.name} [${element.shapeType.toUpperCase()}]`}
             </Text>
             <ObjectButtonsContainer clientID={element.clientID} />
             {!!element.label.attributes.length && (

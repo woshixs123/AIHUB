@@ -13,8 +13,10 @@ import Modal from 'antd/lib/modal';
 import config from 'config';
 import { removeObjectAsync, removeObject as removeObjectAction } from 'actions/annotation-actions';
 import { ObjectType } from 'cvat-core-wrapper';
+import { useTranslation } from 'react-i18next';
 
 export default function RemoveConfirmComponent(): JSX.Element | null {
+    const { t } = useTranslation();
     const dispatch = useDispatch();
     const [visible, setVisible] = useState(false);
     const [title, setTitle] = useState('');
@@ -35,15 +37,15 @@ export default function RemoveConfirmComponent(): JSX.Element | null {
     useEffect(() => {
         const newVisible = (!!objectState && !force && objectState.lock) ||
             (objectState?.objectType === ObjectType.TRACK && !force);
-        setTitle(objectState?.lock ? '对象已锁定' : '删除对象');
-        let descriptionMessage: string | JSX.Element = '确定要删除吗？';
+        setTitle(objectState?.lock ? t('Object is locked') : t('Remove object'));
+        let descriptionMessage: string | JSX.Element = t('Are you sure you want to remove it?');
 
         if (objectState?.objectType === ObjectType.TRACK && !force) {
             descriptionMessage = (
                 <>
                     <Text>
                         {
-                            `您正在尝试删除的对象是一个轨迹。如果继续，将删除不同帧上的许多已绘制对象。如果您只想在此帧上隐藏它，请使用外部功能。${descriptionMessage}`
+                            `${t('The object you are trying to remove is a track. If you continue, it removes many drawn objects on different frames. If you want to hide it only on this frame, use the outside feature instead.')} ${descriptionMessage}`
                         }
                     </Text>
                     <div className='cvat-remove-object-confirm-wrapper'>
@@ -64,8 +66,8 @@ export default function RemoveConfirmComponent(): JSX.Element | null {
     return (
         <Modal
             okType='primary'
-            okText='是'
-            cancelText='取消'
+            okText={t('Yes')}
+            cancelText={t('Cancel')}
             title={title}
             open={visible}
             cancelButtonProps={{

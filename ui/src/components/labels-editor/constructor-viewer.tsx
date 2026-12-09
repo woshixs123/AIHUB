@@ -3,6 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
+import { useTranslation } from 'react-i18next';
 import React from 'react';
 import { PlusCircleOutlined } from '@ant-design/icons';
 import Button from 'antd/lib/button';
@@ -21,17 +22,18 @@ function ConstructorViewer(props: ConstructorViewerProps): JSX.Element {
     const {
         onCreate, onUpdate, onDelete, labels,
     } = props;
+    const { t } = useTranslation();
     const list = [
         <Button key='create' onClick={() => onCreate('basic')} className='cvat-constructor-viewer-new-item'>
-            添加标签
+            {t('Add label')}
             <PlusCircleOutlined />
         </Button>,
         <Button key='create_skeleton' onClick={() => onCreate('skeleton')} className='cvat-constructor-viewer-new-skeleton-item'>
-            设置骨架
+            {t('Setup skeleton')}
             <PlusCircleOutlined />
         </Button>,
         <Button key='from_model' onClick={() => onCreate('model')} className='cvat-constructor-viewer-new-from-model-item'>
-            从模型导入
+            {t('Import from model')}
             <PlusCircleOutlined />
         </Button>,
     ];

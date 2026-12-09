@@ -13,36 +13,13 @@ import Text from 'antd/lib/typography/Text';
 import { UndoIcon, RedoIcon } from 'icons';
 import { ActiveControl, ToolsBlockerState } from 'reducers';
 import { registerComponentShortcuts } from 'actions/shortcuts-actions';
+import { useTranslation } from 'react-i18next';
+import i18n from 'i18n';
 
+// 动作名就是上游 cvat-core/src/enums.ts 的枚举值（'Created objects' 等），
+// 直接拿英文原文当 key；未知动作 t() 原样返回。
 function translateAction(action: string): string {
-    const map: Record<string, string> = {
-        'Created objects': '已创建对象',
-        'Removed objects': '已删除对象',
-        'Changed objects': '已更改对象',
-        'Moved objects': '已移动对象',
-        'Merged objects': '已合并对象',
-        'Split track': '已分割轨迹',
-        'Grouped objects': '已组合对象',
-        'Ungrouped objects': '已取消组合对象',
-        'Cropped objects': '已裁剪对象',
-        'Rotated objects': '已旋转对象',
-        'Resized objects': '已调整大小',
-        'Changed label': '已更改标签',
-        'Changed attributes': '已更改属性',
-        'Propagated objects': '已传播对象',
-        'Simplified polygon': '已简化多边形',
-        'Changed hidden': '已更改隐藏状态',
-        'Changed occluded': '已更改遮挡状态',
-        'Changed locked': '已更改锁定状态',
-        'Changed pinned': '已更改固定状态',
-        'Changed outside': '已更改外部状态',
-        'Changed color': '已更改颜色',
-        'Changed description': '已更改描述',
-        'Tracked objects': '已追踪对象',
-        'Switched orientation': '已切换方向',
-        'Reset cuboid perspective': '已重置长方体透视',
-    };
-    return map[action] || action;
+    return i18n.t(action);
 }
 import AnnotationMenuComponent from 'components/annotation-page/top-bar/annotation-menu';
 import CVATTooltip from 'components/common/cvat-tooltip';
@@ -71,20 +48,22 @@ interface Props {
 
 const componentShortcuts = {
     UNDO: {
-        name: '撤销',
-        description: '撤销与对象相关的最新操作',
+        name: i18n.t('Undo action'),
+        description: i18n.t('Cancel the latest action related with objects'),
         sequences: ['ctrl+z'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     REDO: {
-        name: '重做',
-        description: '撤销重做操作',
+        name: i18n.t('Redo action'),
+        description: i18n.t('Cancel undo action'),
         sequences: ['ctrl+shift+z', 'ctrl+y'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     SWITCH_TOOLS_BLOCKER_STATE: {
-        name: '切换算法阻断器',
-        description: '推迟运行交互工具的算法',
+        // i18n: 上游无对应（本项目新增）
+        name: i18n.t('Switch tools blocker state'),
+        // i18n: 上游无对应（本项目新增）
+        description: i18n.t('Postpone running the interactive tool algorithms'),
         sequences: ['tab'],
         scope: ShortcutScope.STANDARD_WORKSPACE,
     },
@@ -93,6 +72,7 @@ const componentShortcuts = {
 registerComponentShortcuts(componentShortcuts);
 
 function LeftGroup(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const {
         saving,
         keyMap,
@@ -145,14 +125,14 @@ function LeftGroup(props: Props): JSX.Element {
                     closable={false}
                     footer={[]}
                 >
-                    <Text>CVAT 正在保存您的标注，请稍候 </Text>
+                    <Text>{t('CVAT is saving your annotations, please wait ')} </Text>
                     <LoadingOutlined />
                 </Modal>
             )}
             <Col className='cvat-annotation-header-left-group'>
                 <AnnotationMenuComponent />
                 <SaveAnnotationsButton />
-                <CVATTooltip overlay={`撤销：${translateAction(undoAction)} ${undoShortcut}`}>
+                <CVATTooltip overlay={t('Undo: {{action}} {{shortcut}}', { action: translateAction(undoAction), shortcut: undoShortcut })}>
                     <Button
                         style={{ pointerEvents: undoAction ? 'initial' : 'none', opacity: undoAction ? 1 : 0.5 }}
                         type='link'
@@ -160,10 +140,10 @@ function LeftGroup(props: Props): JSX.Element {
                         onClick={onUndoClick}
                     >
                         <Icon component={UndoIcon} />
-                        <span>撤销</span>
+                        <span>{t('Undo')}</span>
                     </Button>
                 </CVATTooltip>
-                <CVATTooltip overlay={`重做：${translateAction(redoAction)} ${redoShortcut}`}>
+                <CVATTooltip overlay={t('Redo: {{action}} {{shortcut}}', { action: translateAction(redoAction), shortcut: redoShortcut })}>
                     <Button
                         style={{ pointerEvents: redoAction ? 'initial' : 'none', opacity: redoAction ? 1 : 0.5 }}
                         type='link'
@@ -171,19 +151,21 @@ function LeftGroup(props: Props): JSX.Element {
                         onClick={onRedoClick}
                     >
                         <Icon component={RedoIcon} />
-                        重做
+                        {t('Redo')}
                     </Button>
                 </CVATTooltip>
                 {includesDoneButton ? (
-                    <CVATTooltip overlay={`按 "${drawShortcut}" 完成绘制`}>
+                    <CVATTooltip overlay={t('Press "{{drawShortcut}}" to finish', { drawShortcut })}>
                         <Button type='link' className='cvat-annotation-header-done-button cvat-annotation-header-button' onClick={onFinishDraw}>
                             <CheckCircleOutlined />
-                            完成
+                            {t('Done')}
                         </Button>
                     </CVATTooltip>
                 ) : null}
                 {includesToolsBlockerButton ? (
-                    <CVATTooltip overlay={`按 "${switchToolsBlockerShortcut}" 暂缓运行算法`}>
+                    <CVATTooltip overlay={t('Press "{{switchToolsBlockerShortcut}}" to postpone running the algorithms', {
+                            switchToolsBlockerShortcut,
+                        })}>
                         <Button
                             type='link'
                             className={`cvat-annotation-header-block-tool-button cvat-annotation-header-button ${
@@ -192,7 +174,7 @@ function LeftGroup(props: Props): JSX.Element {
                             onClick={onSwitchToolsBlockerState}
                         >
                             <StopOutlined />
-                            暂缓
+                            {t('Postpone')}
                         </Button>
                     </CVATTooltip>
                 ) : null}

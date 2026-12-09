@@ -26,11 +26,13 @@ import {
 import { clamp } from 'utils/math';
 import { GridColor, CombinedState, PlayerSettingsState } from 'reducers';
 import GammaFilter from './gamma-filter';
+import { useTranslation } from 'react-i18next';
 
 const minGridSize = 5;
 const maxGridSize = 1000;
 
 export default function ImageSetupsContent(): JSX.Element {
+    const { t } = useTranslation();
     const dispatch = useDispatch();
     const {
         brightnessLevel,
@@ -44,18 +46,18 @@ export default function ImageSetupsContent(): JSX.Element {
 
     return (
         <div className='cvat-canvas-image-setups-content'>
-            <Text>图像网格</Text>
+            <Text>{t('Image grid')}</Text>
             <hr />
             <Row justify='space-between' align='middle' gutter={8}>
                 <Col span={1} />
                 <Col span={6}>
-                    <Text className='cvat-text-color'> 大小 </Text>
+                    <Text className='cvat-text-color'>{t(' Size ')}</Text>
                 </Col>
                 <Col span={8}>
-                    <Text className='cvat-text-color'> 颜色 </Text>
+                    <Text className='cvat-text-color'>{t(' Color ')}</Text>
                 </Col>
                 <Col span={8}>
-                    <Text className='cvat-text-color'> 透明度 </Text>
+                    <Text className='cvat-text-color'>{t(' Opacity ')}</Text>
                 </Col>
             </Row>
             <Row justify='space-between' align='middle' gutter={8}>
@@ -93,19 +95,19 @@ export default function ImageSetupsContent(): JSX.Element {
                         }}
                     >
                         <Select.Option key='white' value={GridColor.White}>
-                            白色
+                            {t('White')}
                         </Select.Option>
                         <Select.Option key='black' value={GridColor.Black}>
-                            黑色
+                            {t('Black')}
                         </Select.Option>
                         <Select.Option key='red' value={GridColor.Red}>
-                            红色
+                            {t('Red')}
                         </Select.Option>
                         <Select.Option key='green' value={GridColor.Green}>
-                            绿色
+                            {t('Green')}
                         </Select.Option>
                         <Select.Option key='blue' value={GridColor.Blue}>
-                            蓝色
+                            {t('Blue')}
                         </Select.Option>
                     </Select>
                 </Col>
@@ -122,13 +124,13 @@ export default function ImageSetupsContent(): JSX.Element {
                     />
                 </Col>
             </Row>
-            <Text>颜色设置</Text>
+            <Text>{t('Color settings')}</Text>
             <hr />
             <Row justify='space-around'>
                 <Col span={24}>
                     <Row className='cvat-image-setups-brightness'>
                         <Col span={6}>
-                            <Text className='cvat-text-color'> 亮度 </Text>
+                            <Text className='cvat-text-color'>{t(' Brightness ')}</Text>
                         </Col>
                         <Col span={12}>
                             <Slider
@@ -143,7 +145,7 @@ export default function ImageSetupsContent(): JSX.Element {
                     </Row>
                     <Row className='cvat-image-setups-contrast'>
                         <Col span={6}>
-                            <Text className='cvat-text-color'> 对比度 </Text>
+                            <Text className='cvat-text-color'>{t(' Contrast ')}</Text>
                         </Col>
                         <Col span={12}>
                             <Slider
@@ -158,7 +160,7 @@ export default function ImageSetupsContent(): JSX.Element {
                     </Row>
                     <Row className='cvat-image-setups-saturation'>
                         <Col span={6}>
-                            <Text className='cvat-text-color'> 饱和度 </Text>
+                            <Text className='cvat-text-color'>{t(' Saturation ')}</Text>
                         </Col>
                         <Col span={12}>
                             <Slider
@@ -186,7 +188,7 @@ export default function ImageSetupsContent(): JSX.Element {
                             dispatch(resetImageFilters());
                         }}
                     >
-                        重置颜色设置
+                        {t('Reset color settings')}
                     </Button>
                 </Col>
             </Row>

@@ -11,6 +11,7 @@ import { RotateIcon } from 'icons';
 import { Rotation } from 'reducers';
 import CVATTooltip from 'components/common/cvat-tooltip';
 import withVisibilityHandling from './handle-popover-visibility';
+import { useTranslation } from 'react-i18next';
 
 export interface Props {
     clockwiseShortcut: string;
@@ -20,6 +21,7 @@ export interface Props {
 
 const CustomPopover = withVisibilityHandling(Popover, 'rotate-canvas');
 function RotateControl(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const { anticlockwiseShortcut, clockwiseShortcut, rotateFrame } = props;
 
     return (
@@ -27,14 +29,14 @@ function RotateControl(props: Props): JSX.Element {
             placement='right'
             content={(
                 <>
-                    <CVATTooltip title={`逆时针旋转图像 ${anticlockwiseShortcut}`} placement='topRight'>
+                    <CVATTooltip title={t('Rotate the image anticlockwise {{anticlockwiseShortcut}}', { anticlockwiseShortcut })} placement='topRight'>
                         <Icon
                             className='cvat-rotate-canvas-controls-left'
                             onClick={(): void => rotateFrame(Rotation.ANTICLOCKWISE90)}
                             component={RotateIcon}
                         />
                     </CVATTooltip>
-                    <CVATTooltip title={`顺时针旋转图像 ${clockwiseShortcut}`} placement='topRight'>
+                    <CVATTooltip title={t('Rotate the image clockwise {{clockwiseShortcut}}', { clockwiseShortcut })} placement='topRight'>
                         <Icon
                             className='cvat-rotate-canvas-controls-right'
                             onClick={(): void => rotateFrame(Rotation.CLOCKWISE90)}
@@ -44,7 +46,7 @@ function RotateControl(props: Props): JSX.Element {
                 </>
             )}
         >
-            <CVATTooltip title='旋转图像' placement='right'>
+            <CVATTooltip title={t('Rotate the image')} placement='right'>
                 <Icon className='cvat-rotate-canvas-control' component={RotateIcon} />
             </CVATTooltip>
         </CustomPopover>

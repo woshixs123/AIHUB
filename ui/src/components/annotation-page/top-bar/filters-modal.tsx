@@ -19,6 +19,7 @@ import Modal from 'antd/lib/modal';
 import { CombinedState } from 'reducers';
 import { Label } from 'cvat-core-wrapper';
 import { changeAnnotationsFilters, fetchAnnotationsAsync, showFilters } from 'actions/annotation-actions';
+import { useTranslation } from 'react-i18next';
 
 const { FieldDropdown } = AntdWidgets;
 
@@ -75,6 +76,7 @@ const getAttributesSubfields = (labels: Label[]): Record<string, any> => {
 };
 
 function FiltersModalComponent(): JSX.Element {
+    const { t } = useTranslation();
     const { labels, activeFilters, visible } = useSelector(
         (state: CombinedState) => ({
             labels: state.annotation.job.labels,
@@ -94,7 +96,7 @@ function FiltersModalComponent(): JSX.Element {
             ...AntdConfig,
             fields: {
                 label: {
-                    label: '标签',
+                    label: t('Label'),
                     type: 'select',
                     valueSources: ['value'] as ('value')[],
                     fieldSettings: {
@@ -105,75 +107,75 @@ function FiltersModalComponent(): JSX.Element {
                     },
                 },
                 type: {
-                    label: '类型',
+                    label: t('Type'),
                     type: 'select',
                     fieldSettings: {
                         listValues: [
-                            { value: 'shape', title: '形状' },
-                            { value: 'track', title: '轨迹' },
-                            { value: 'tag', title: '标签' },
+                            { value: 'shape', title: t('Shape') },
+                            { value: 'track', title: t('Track') },
+                            { value: 'tag', title: t('Tag') },
                         ],
                     },
                 },
                 shape: {
-                    label: '形状',
+                    label: t('Shape'),
                     type: 'select',
                     fieldSettings: {
                         listValues: [
-                            { value: 'rectangle', title: '矩形' },
-                            { value: 'points', title: '点' },
-                            { value: 'polyline', title: '折线' },
-                            { value: 'polygon', title: '多边形' },
-                            { value: 'cuboid', title: '长方体' },
-                            { value: 'ellipse', title: '椭圆' },
-                            { value: 'skeleton', title: '骨架' },
-                            { value: 'mask', title: '掩码' },
+                            { value: 'rectangle', title: t('Rectangle') },
+                            { value: 'points', title: t('Points') },
+                            { value: 'polyline', title: t('Polyline') },
+                            { value: 'polygon', title: t('Polygon') },
+                            { value: 'cuboid', title: t('Cuboid') },
+                            { value: 'ellipse', title: t('Ellipse') },
+                            { value: 'skeleton', title: t('Skeleton') },
+                            { value: 'mask', title: t('Mask') },
                         ],
                     },
                 },
                 occluded: {
-                    label: '已遮挡',
+                    label: t('Occluded'),
                     type: 'boolean',
                 },
                 width: {
-                    label: '宽度',
+                    label: t('Width'),
                     type: 'number',
                     fieldSettings: { min: 0 },
                 },
                 height: {
-                    label: '高度',
+                    label: t('Height'),
                     type: 'number',
                     fieldSettings: { min: 0 },
                 },
                 rotation: {
-                    label: '旋转',
+                    label: t('Rotation'),
                     type: 'number',
                     fieldSettings: { min: 0 },
                 },
                 objectID: {
-                    label: '对象ID',
+                    label: t('ObjectID'),
                     type: 'number',
                     hideForCompare: true,
                     fieldSettings: { min: 0 },
                 },
                 serverID: {
-                    label: '服务器ID',
+                    label: t('ServerID'),
                     type: 'number',
                     hideForCompare: true,
                     fieldSettings: { min: 0 },
                 },
                 score: {
-                    label: '评分',
+                    label: t('Score'),
                     type: 'number',
                     fieldSettings: { min: 0, max: 1 },
                 },
                 votes: {
-                    label: '投票数',
+                    label: t('Votes'),
                     type: 'number',
                     fieldSettings: { min: 0 },
                 },
                 attr: {
-                    label: '属性',
+                    label: t('Attributes'),
                     type: '!struct',
                     subfields: getAttributesSubfields(labels),
                     fieldSettings: {
@@ -302,14 +304,14 @@ function FiltersModalComponent(): JSX.Element {
                     onClick={() => applyFilters([])}
                     className='cvat-filters-modal-clear-button'
                 >
-                    清除筛选
+                    {t('Clear filters')}
                 </Button>,
                 <Button
                     key='cancel'
                     onClick={() => dispatch(showFilters(false))}
                     className='cvat-filters-modal-cancel-button'
                 >
-                    取消
+                    {t('Cancel')}
                 </Button>,
                 <Button
                     key='submit'
@@ -318,7 +320,7 @@ function FiltersModalComponent(): JSX.Element {
                     onClick={confirmModal}
                     className='cvat-filters-modal-submit-button'
                 >
-                    提交
+                    {t('Submit')}
                 </Button>,
             ]}
         >

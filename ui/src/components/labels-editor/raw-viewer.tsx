@@ -16,6 +16,7 @@ import Paragraph from 'antd/lib/typography/Paragraph';
 import { SerializedLabel, SerializedAttribute } from 'cvat-core-wrapper';
 import CVATTooltip from 'components/common/cvat-tooltip';
 import { validateParsedLabel, idGenerator, LabelOptColor } from './common';
+import i18n from 'i18n';
 
 function replaceTrailingCommas(value: string): string {
     return value.replace(/,{1}[\s]*}/g, '}');
@@ -58,7 +59,7 @@ function validateLabels(_: RuleObject, value: string): Promise<void> {
     try {
         const parsed = JSON.parse(replaceTrailingCommas(value));
         if (!Array.isArray(parsed)) {
-            return Promise.reject(new Error('字段应为 JSON 数组'));
+            return Promise.reject(new Error(i18n.t('Field is expected to be a JSON array')));
         }
 
         for (const label of parsed) {
@@ -71,7 +72,7 @@ function validateLabels(_: RuleObject, value: string): Promise<void> {
 
         const labelNames = parsed.map((label: SerializedLabel) => label.name.trim());
         if (new Set(labelNames).size !== labelNames.length) {
-            return Promise.reject(new Error('标签名称必须唯一'));
+            return Promise.reject(new Error(i18n.t('Label name must be unique')));
         }
     } catch (error) {
         return Promise.reject(error);
@@ -153,13 +154,13 @@ export default class RawViewer extends React.PureComponent<Props> {
 
         if (deletedLabels.length || deletedAttributes.length) {
             Modal.confirm({
-                title: '您将删除现有的标签/属性',
+                title: i18n.t('You are going to remove existing labels/attributes'),
                 className: 'cvat-modal-confirm-remove-existing-labels',
                 content: (
                     <>
                         {deletedLabels.length ? (
                             <Paragraph>
-                                以下标签将被删除：
+                                {i18n.t('Following labels are going to be removed:')}
                                 <div className='cvat-modal-confirm-content-remove-existing-labels'>
                                     {deletedLabels
                                         .map((_label: LabelOptColor): JSX.Element => (
@@ -171,7 +172,7 @@ export default class RawViewer extends React.PureComponent<Props> {
                         ) : null}
                         {deletedAttributes.length ? (
                             <Paragraph>
-                                以下属性将被删除：
+                                {i18n.t('Following attributes are going to be removed:')}
                                 <div className='cvat-modal-confirm-content-remove-existing-attributes'>
                                     {deletedAttributes.map((_attr: SerializedAttribute) => (
                                         <Tag key={_attr.id as number}>{_attr.name}</Tag>
@@ -179,10 +180,10 @@ export default class RawViewer extends React.PureComponent<Props> {
                                 </div>
                             </Paragraph>
                         ) : null}
-                        <Paragraph type='danger'>所有相关标注将被销毁。继续吗？</Paragraph>
+                        <Paragraph type='danger'>{i18n.t('All related annotations will be destroyed. Continue?')}</Paragraph>
                     </>
                 ),
-                okText: '删除现有数据',
+                okText: i18n.t('Delete existing data'),
                 okButtonProps: {
                     danger: true,
                 },
@@ -231,19 +232,19 @@ export default class RawViewer extends React.PureComponent<Props> {
                 </Form.Item>
                 <Row justify='start' align='middle'>
                     <Col>
-                        <CVATTooltip title='保存标签'>
+                        <CVATTooltip title={i18n.t('Save labels')}>
                             <Button
                                 className='cvat-submit-raw-labels-conf-button'
                                 style={{ width: '150px' }}
                                 type='primary'
                                 htmlType='submit'
                             >
-                                完成
+                                {i18n.t('Save')}
                             </Button>
                         </CVATTooltip>
                     </Col>
                     <Col offset={1}>
-                        <CVATTooltip title='重置所有更改'>
+                        <CVATTooltip title={i18n.t('Reset all changes')}>
                             <Button
                                 className='cvat-reset-raw-labels-conf-button'
                                 type='primary'
@@ -255,7 +256,7 @@ export default class RawViewer extends React.PureComponent<Props> {
                                     }
                                 }}
                             >
-                                重置
+                                {i18n.t('Cancel')}
                             </Button>
                         </CVATTooltip>
                     </Col>

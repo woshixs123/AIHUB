@@ -3,6 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
+import { useTranslation } from 'react-i18next';
 import React from 'react';
 
 import Text from 'antd/lib/typography/Text';
@@ -54,6 +55,7 @@ function ObjectListComponent(props: Props): JSX.Element {
         showAllStates,
         changeShowGroundTruth,
     } = props;
+    const { t } = useTranslation();
 
     let latestZOrder: number | null = null;
     return (
@@ -93,7 +95,7 @@ function ObjectListComponent(props: Props): JSX.Element {
                                 {renderZLayer && (
                                     <div className='cvat-objects-sidebar-z-layer-mark'>
                                         <Text strong>
-                                            {`图层 ${zOrder}`}
+                                            {t('Layer {{zOrder}}', { zOrder })}
                                         </Text>
                                     </div>
                                 )}

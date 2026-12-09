@@ -20,6 +20,7 @@ import { Workspace } from 'reducers';
 
 import MDEditor from '@uiw/react-md-editor';
 import rehypeSanitize from 'rehype-sanitize';
+import { useTranslation } from 'react-i18next';
 
 interface Props {
     showStatistics(): void;
@@ -32,6 +33,7 @@ interface Props {
 }
 
 function RightGroup(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const {
         showStatistics,
         changeWorkspace,
@@ -67,8 +69,8 @@ function RightGroup(props: Props): JSX.Element {
             }
         }).catch((error: unknown) => {
             notification.error({
-                message: '无法获取标注指南',
-                description: error instanceof Error ? error.message : '未知错误',
+                message: t('Could not receive annotation guide'),
+                description: error instanceof Error ? error.message : t('Unknown error'),
             });
         });
     }, [jobInstance]);
@@ -85,7 +87,7 @@ function RightGroup(props: Props): JSX.Element {
                 try {
                     seenGuides = JSON.parse(localStorage.getItem('seenGuides') || '[]');
                     if (!Array.isArray(seenGuides) || seenGuides.some((el) => !Number.isInteger(el))) {
-                        throw new Error('本地存储中保存的结构有误');
+                        throw new Error(t('Wrong structure stored in local storage'));
                     }
                 } catch (error: unknown) {
                     seenGuides = [];
@@ -121,7 +123,7 @@ function RightGroup(props: Props): JSX.Element {
                 }}
             >
                 <Icon component={FullscreenIcon} />
-                全屏
+                {t('Fullscreen')}
             </Button>
             { jobInstance.guideId !== null && (
                 <Button
@@ -130,7 +132,7 @@ function RightGroup(props: Props): JSX.Element {
                     onClick={openGuide}
                 >
                     <Icon component={GuideIcon} />
-                    指南
+                    {t('Guide')}
                 </Button>
             )}
             <Button
@@ -139,7 +141,7 @@ function RightGroup(props: Props): JSX.Element {
                 onClick={showStatistics}
             >
                 <InfoCircleOutlined />
-                信息
+                {t('Info')}
             </Button>
             <Button
                 type='link'
@@ -149,7 +151,7 @@ function RightGroup(props: Props): JSX.Element {
                 onClick={showFilters}
             >
                 <Icon component={FilterIcon} />
-                筛选
+                {t('Filters')}
             </Button>
             <div>
                 <Select

@@ -3,6 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
+import { t } from './i18n';
 import * as SVG from 'svg.js';
 import consts from './consts';
 import Crosshair from './crosshair';
@@ -217,11 +218,11 @@ export class InteractionHandlerImpl implements InteractionHandler {
         this.onMessage([{
             type: 'text',
             icon: 'info',
-            content: '绘制矩形提示',
+            content: t('Draw a rectangle'),
         }, {
             type: 'list',
             content: [
-                '按住<鼠标滚轮>拖动图像',
+                t('Hold <mouse wheel> to drag the image'),
             ],
             className: 'cvat-canvas-notification-list-shortcuts',
         }], 'interaction');
@@ -236,20 +237,20 @@ export class InteractionHandlerImpl implements InteractionHandler {
         const textPrompts = [];
         if (pointsType === 'any') {
             textPrompts.push(
-                '点击<左键>添加正点',
-                '点击<右键>添加负点',
+                t('Click <left button> to add a positive point'),
+                t('Click <right button> to add a negative point'),
             );
         }
 
         this.onMessage([{
             type: 'text',
             icon: 'info',
-            content: '绘制点提示',
+            content: t('Draw points'),
         }, {
             type: 'list',
             content: [
                 ...textPrompts,
-                '按住<鼠标滚轮>拖动图像',
+                t('Hold <mouse wheel> to drag the image'),
             ],
             className: 'cvat-canvas-notification-list-shortcuts',
         }], 'interaction');

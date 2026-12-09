@@ -19,6 +19,8 @@ import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { subKeyMap } from 'utils/component-subkeymap';
 import { useResetShortcutsOnUnmount } from 'utils/hooks';
 import { getCVATStore } from 'cvat-store';
+import { useTranslation } from 'react-i18next';
+import i18n from 'i18n';
 
 const componentShortcuts: Record<string, KeyMapItem> = {};
 
@@ -26,8 +28,8 @@ const makeKey = (index: number) => `SWITCH_LABEL_${index}`;
 
 for (const index of [1, 2, 3, 4, 5, 6, 7, 8, 9, 0]) {
     componentShortcuts[makeKey(index)] = {
-        name: '切换标签',
-        description: '更改选中对象的标签，如果未激活对象则更改下一个创建对象的默认标签',
+        name: i18n.t('Switch label'),
+        description: i18n.t('Change label of selected objects, an activated object, or the next created object'),
         sequences: [`ctrl+${index}`],
         nonActive: true,
         scope: ShortcutScope.OBJECTS_SIDEBAR,
@@ -37,6 +39,7 @@ for (const index of [1, 2, 3, 4, 5, 6, 7, 8, 9, 0]) {
 registerComponentShortcuts(componentShortcuts);
 
 function LabelsListComponent(): JSX.Element {
+    const { t } = useTranslation();
     const dispatch = useDispatch();
 
     const { labels, keyMap } = useSelector((state: CombinedState) => ({
@@ -109,7 +112,7 @@ function LabelsListComponent(): JSX.Element {
                 }
 
                 message.destroy();
-                message.success(`默认标签已切换为「${label.name}」`);
+                message.success(t('Default label has been changed to "{{label_name}}"', { label_name: label.name }));
             }
         }
     };
@@ -126,7 +129,7 @@ function LabelsListComponent(): JSX.Element {
         <div className='cvat-objects-sidebar-labels-list'>
             <GlobalHotKeys keyMap={subKeyMap(componentShortcuts, keyMap)} handlers={handlers} />
             <div className='cvat-objects-sidebar-labels-list-header'>
-                <Text>{`数量：${labels.length}`}</Text>
+                <Text>{t('Items: {{labels_length}}', { labels_length: labels.length })}</Text>
             </div>
             {labelIDs.map(
                 (labelID: number): JSX.Element => (

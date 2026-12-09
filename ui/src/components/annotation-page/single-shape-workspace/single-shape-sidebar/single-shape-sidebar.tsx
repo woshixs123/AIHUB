@@ -38,6 +38,8 @@ import { ShortcutScope } from 'utils/enums';
 import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { subKeyMap } from 'utils/component-subkeymap';
 import { finishDraw, finishDrawAvailable } from 'utils/drawing';
+import { useTranslation } from 'react-i18next';
+import i18n from 'i18n';
 
 enum ReducerActionType {
     SWITCH_AUTO_NEXT_FRAME = 'SWITCH_AUTO_NEXT_FRAME',
@@ -56,28 +58,21 @@ function cancelCurrentCanvasOp(state: CombinedState): void {
 }
 
 function makeMessage(label: Label, labelType: State['labelType'], pointsCount: number): JSX.Element {
-    const shapeTypeLabels: Record<string, string> = {
-        [LabelType.RECTANGLE]: '一个矩形',
-        [LabelType.POLYGON]: '一个多边形',
-        [LabelType.POLYLINE]: '一条折线',
-        [LabelType.ELLIPSE]: '一个椭圆',
-        [LabelType.CUBOID]: '一个长方体',
-        [LabelType.MASK]: '一个掩码',
-    };
     let readableShape = '';
     if (labelType === LabelType.POINTS) {
-        readableShape = pointsCount === 1 ? '一个点' : `${pointsCount} 个点`;
+        readableShape = pointsCount === 1 ? i18n.t('one point') : i18n.t('{{pointsCount}} points', { pointsCount });
     } else if (labelType === LabelType.ELLIPSE) {
-        readableShape = '一个椭圆';
+        readableShape = i18n.t('an ellipse');
     } else {
-        readableShape = shapeTypeLabels[labelType] || `一个 ${labelType}`;
+        // 上游 makeMessage 就是 `a ${labelType}`，无需额外映射表
+        readableShape = i18n.t('a {{labelType}}', { labelType: i18n.t(labelType) });
     }
 
     return (
         <>
-            <Text>在图像上标注</Text>
+            <Text>{i18n.t('Annotate')}</Text>
             <Text strong>{` ${label.name} `}</Text>
-            <Text>，使用</Text>
+            <Text>{i18n.t('on the image, using')}</Text>
             <Text strong>{` ${readableShape} `}</Text>
         </>
     );
@@ -182,27 +177,27 @@ const reducer = (state: State, action: ActionUnion<typeof actionCreators>): Stat
 
 const componentShortcuts = {
     SWITCH_DRAW_MODE_SINGLE_SHAPE: {
-        name: '绘制模式',
+        name: i18n.t('Draw mode'),
         description:
-            '使用相同参数重复最近的绘制操作',
+            i18n.t('Repeat the latest procedure of drawing with the same parameters'),
         sequences: ['n'],
         scope: ShortcutScope.SINGLE_SHAPE_ANNOTATION_WORKSPACE,
     },
     CANCEL_SINGLE_SHAPE: {
-        name: '取消',
-        description: '取消任何活动的画布模式',
+        name: i18n.t('Cancel'),
+        description: i18n.t('Cancel any active canvas mode'),
         sequences: ['esc'],
         scope: ShortcutScope.SINGLE_SHAPE_ANNOTATION_WORKSPACE,
     },
     DELETE_OBJECT_SINGLE_SHAPE: {
-        name: '删除对象',
-        description: '删除活动对象。使用 Shift 强制删除锁定对象',
+        name: i18n.t('Delete object'),
+        description: i18n.t('Delete an active object. Use shift to force delete of locked objects'),
         sequences: ['del', 'shift+del'],
         scope: ShortcutScope.SINGLE_SHAPE_ANNOTATION_WORKSPACE,
     },
     HIDE_MASK_SINGLE_SHAPE: {
-        name: '隐藏掩码',
-        description: '隐藏当前编辑的掩码',
+        name: i18n.t('Hide mask'),
+        description: i18n.t('Hide currently edited mask'),
         sequences: ['h'],
         scope: ShortcutScope.SINGLE_SHAPE_ANNOTATION_WORKSPACE,
     },
@@ -211,6 +206,7 @@ const componentShortcuts = {
 registerComponentShortcuts(componentShortcuts);
 
 function SingleShapeSidebar(): JSX.Element {
+    const { t } = useTranslation();
     const appDispatch = useDispatch();
     const store = useStore<CombinedState>();
     const {
@@ -316,7 +312,7 @@ function SingleShapeSidebar(): JSX.Element {
                 message.open({
                     duration: 1,
                     type: 'success',
-                    content: '您已将作业标记为已完成',
+                    content: t('You tagged the job as completed'),
                     className: 'cvat-annotation-job-finished-success',
                 });
             })).finally(() => {
@@ -438,7 +434,7 @@ function SingleShapeSidebar(): JSX.Element {
         return (
             <Layout.Sider {...siderProps}>
                 <div className='cvat-single-shape-annotation-sidebar-not-found-wrapper'>
-                    <Text strong>没有可用的标签</Text>
+                    <Text strong>{t('No available labels found')}</Text>
                 </div>
             </Layout.Sider>
         );
@@ -463,11 +459,11 @@ function SingleShapeSidebar(): JSX.Element {
                             <Col>
                                 {typeof state.nextFrame === 'number' ? (
                                     <Button size='large' onClick={() => finishOnThisFrame(false)}>
-                                        跳过
+                                        {t('Skip')}
                                     </Button>
                                 ) : (
                                     <Button size='large' type='primary' onClick={() => finishOnThisFrame(true)}>
-                                        提交结果
+                                        {t('Submit Results')}
                                     </Button>
                                 )}
                             </Col>
@@ -480,44 +476,44 @@ function SingleShapeSidebar(): JSX.Element {
                                     { typeof state.nextFrame === 'number' ? (
                                         <li>
                                             <Text>
-                                                点击
-                                                <Text strong>{' 跳过 '}</Text>
-                                                如果没有需要标注的内容
+                                                {t('Click')}
+                                                <Text strong>{t(' Skip ')}</Text>
+                                                {t('if there is nothing to annotate')}
                                             </Text>
                                         </li>
                                     ) : (
                                         <li>
                                             <Text>
-                                                点击
-                                                <Text strong>{' 提交结果 '}</Text>
-                                                完成作业
+                                                {t('Click')}
+                                                <Text strong>{t(' Submit Results ')}</Text>
+                                                {t('to finish the job')}
                                             </Text>
                                         </li>
                                     )}
                                     <li>
                                         <Text>
-                                            按住
+                                            {t('Hold')}
                                             <Text strong>{' [Alt] '}</Text>
-                                            键可避免拖动图像和绘制
+                                            {t('button to avoid drag the image and avoid drawing')}
                                         </Text>
                                     </li>
                                     <li>
                                         <Text>
-                                            按
+                                            {t('Press')}
                                             <Text strong>{` ${normalizedKeyMap.UNDO ?? ''} `}</Text>
-                                            撤销已创建的对象
+                                            {t('to undo a created object')}
                                         </Text>
                                     </li>
                                     { (!isPolylabel || !state.pointsCountIsPredefined || state.pointsCount > 1) && (
                                         <li>
                                             <Text>
-                                                按
+                                                {t('Press')}
                                                 <Text strong>
                                                     {` ${
                                                         normalizedKeyMap.CANCEL_SINGLE_SHAPE ?? ''
                                                     } `}
                                                 </Text>
-                                                重置绘制过程
+                                                {t('to reset drawing process')}
                                             </Text>
                                         </li>
                                     ) }
@@ -525,26 +521,26 @@ function SingleShapeSidebar(): JSX.Element {
                                     { (isPolylabel && (!state.pointsCountIsPredefined || state.pointsCount > 1)) && (
                                         <li>
                                             <Text>
-                                                按
+                                                {t('Press')}
                                                 <Text strong>
                                                     {` ${
                                                         normalizedKeyMap.SWITCH_DRAW_MODE_SINGLE_SHAPE ?? ''
                                                     } `}
                                                 </Text>
-                                                完成绘制过程
+                                                {t('to finish drawing process')}
                                             </Text>
                                         </li>
                                     ) }
                                     { activatedStateID !== null && (
                                         <li>
                                             <Text>
-                                                按
+                                                {t('Press')}
                                                 <Text strong>
                                                     {` ${
                                                         normalizedKeyMap.DELETE_OBJECT_SINGLE_SHAPE ?? ''
                                                     } `}
                                                 </Text>
-                                                删除当前对象
+                                                {t('to delete current object')}
                                             </Text>
                                         </li>
                                     )}
@@ -558,7 +554,7 @@ function SingleShapeSidebar(): JSX.Element {
                 <>
                     <Row justify='start' className='cvat-single-shape-annotation-sidebar-label'>
                         <Col>
-                            <Text strong>标签选择器</Text>
+                            <Text strong>{t('Label selector')}</Text>
                         </Col>
                     </Row>
                     <Row justify='start' className='cvat-single-shape-annotation-sidebar-label-select'>
@@ -576,7 +572,7 @@ function SingleShapeSidebar(): JSX.Element {
                 <>
                     <Row justify='start' className='cvat-single-shape-annotation-sidebar-label-type'>
                         <Col>
-                            <Text strong>标签类型选择器</Text>
+                            <Text strong>{t('Label type selector')}</Text>
                         </Col>
                     </Row>
                     <Row justify='start' className='cvat-single-shape-annotation-sidebar-label-type-selector'>
@@ -587,14 +583,14 @@ function SingleShapeSidebar(): JSX.Element {
                                     actionCreators.setActiveLabel(state.label as Label, labelType),
                                 )}
                             >
-                                <Select.Option value={LabelType.ANY}>任意</Select.Option>
-                                <Select.Option value={LabelType.RECTANGLE}>矩形</Select.Option>
-                                <Select.Option value={LabelType.POLYGON}>多边形</Select.Option>
-                                <Select.Option value={LabelType.POLYLINE}>折线</Select.Option>
-                                <Select.Option value={LabelType.POINTS}>点</Select.Option>
-                                <Select.Option value={LabelType.ELLIPSE}>椭圆</Select.Option>
-                                <Select.Option value={LabelType.CUBOID}>长方体</Select.Option>
-                                <Select.Option value={LabelType.MASK}>掩码</Select.Option>
+                                <Select.Option value={LabelType.ANY}>{i18n.t('any')}</Select.Option>
+                                <Select.Option value={LabelType.RECTANGLE}>{i18n.t('rectangle')}</Select.Option>
+                                <Select.Option value={LabelType.POLYGON}>{i18n.t('polygon')}</Select.Option>
+                                <Select.Option value={LabelType.POLYLINE}>{i18n.t('polyline')}</Select.Option>
+                                <Select.Option value={LabelType.POINTS}>{i18n.t('points')}</Select.Option>
+                                <Select.Option value={LabelType.ELLIPSE}>{i18n.t('ellipse')}</Select.Option>
+                                <Select.Option value={LabelType.CUBOID}>{i18n.t('cuboid')}</Select.Option>
+                                <Select.Option value={LabelType.MASK}>{i18n.t('mask')}</Select.Option>
                             </Select>
                         </Col>
                     </Row>
@@ -609,7 +605,7 @@ function SingleShapeSidebar(): JSX.Element {
                             dispatch(actionCreators.switchAutoNextFrame(!state.autoNextFrame));
                         }}
                     >
-                        自动跳转到下一帧
+                        {t('Automatically go to the next frame')}
                     </Checkbox>
                 </Col>
             </Row>
@@ -622,7 +618,7 @@ function SingleShapeSidebar(): JSX.Element {
                             dispatch(actionCreators.switchAutoSaveOnFinish());
                         }}
                     >
-                        完成时自动保存
+                        {t('Automatically save when finish')}
                     </Checkbox>
                 </Col>
             </Row>
@@ -639,7 +635,7 @@ function SingleShapeSidebar(): JSX.Element {
                             }
                         }}
                     >
-                        仅跳转到空白帧
+                        {t('Navigate only empty frames')}
                     </Checkbox>
                 </Col>
             </Row>
@@ -653,7 +649,7 @@ function SingleShapeSidebar(): JSX.Element {
                                 dispatch(actionCreators.switchCountOfPointsIsPredefined());
                             }}
                         >
-                            预定义点数
+                            {t('Predefined number of points')}
                         </Checkbox>
                     </Col>
                 </Row>
@@ -662,7 +658,7 @@ function SingleShapeSidebar(): JSX.Element {
                 <>
                     <Row justify='start' className='cvat-single-shape-annotation-sidebar-points-count'>
                         <Col>
-                            <Text strong>点的数量</Text>
+                            <Text strong>{t('Number of points')}</Text>
                         </Col>
                     </Row>
                     <Row justify='start' className='cvat-single-shape-annotation-sidebar-points-count-input'>

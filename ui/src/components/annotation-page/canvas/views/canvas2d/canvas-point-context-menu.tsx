@@ -12,6 +12,7 @@ import { CombinedState, ContextMenuType } from 'reducers';
 import { updateAnnotationsAsync, updateCanvasContextMenu } from 'actions/annotation-actions';
 import CVATTooltip from 'components/common/cvat-tooltip';
 import { ShapeType } from 'cvat-core-wrapper';
+import { useTranslation } from 'react-i18next';
 
 interface StateToProps {
     activatedState: any | null;
@@ -66,6 +67,7 @@ function mapDispatchToProps(dispatch: any): DispatchToProps {
 type Props = StateToProps & DispatchToProps;
 
 function CanvasPointContextMenu(props: Props): React.ReactPortal | null {
+    const { t } = useTranslation();
     const {
         onCloseContextMenu, onUpdateAnnotations, activatedState, visible, type, top, left,
     } = props;
@@ -109,14 +111,14 @@ function CanvasPointContextMenu(props: Props): React.ReactPortal | null {
                     (contextMenuFor.shapeType === ShapeType.POLYLINE && contextMenuFor.points.length > 4) ||
                     (contextMenuFor.shapeType === ShapeType.POINTS && contextMenuFor.points.length > 2)) &&
                 (
-                    <CVATTooltip title='删除点 [Alt + 双击]'>
+                    <CVATTooltip title={t('Delete point [Alt + dblclick]')}>
                         <Button
                             type='link'
                             icon={<DeleteOutlined />}
                             onClick={onPointDelete}
                             className='cvat-canvas-point-context-menu-delete'
                         >
-                            删除顶点
+                            {t('Delete point')}
                         </Button>
                     </CVATTooltip>
                 )}
@@ -128,7 +130,7 @@ function CanvasPointContextMenu(props: Props): React.ReactPortal | null {
                         onClick={onSetStartPoint}
                         className='cvat-canvas-point-context-menu-set-start'
                     >
-                        设为起点
+                        {t('Set start point')}
                     </Button>
                 )}
             </div>,

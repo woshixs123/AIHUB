@@ -16,6 +16,8 @@ import { ShortcutScope } from 'utils/enums';
 import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { subKeyMap } from 'utils/component-subkeymap';
 import { useSelector } from 'react-redux';
+import { useTranslation } from 'react-i18next';
+import i18n from 'i18n';
 
 export interface Props {
     updateActiveControl(activeControl: ActiveControl): void;
@@ -26,8 +28,8 @@ export interface Props {
 
 const componentShortcuts = {
     SWITCH_SLICE_MODE_STANDARD_CONTROLS: {
-        name: '切片模式',
-        description: '激活或停用切片多边形/掩码的模式',
+        name: i18n.t('Slice mode'),
+        description: i18n.t('Activate or deactivate a mode to slice a polygon/mask'),
         sequences: ['alt+j'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
     },
@@ -36,6 +38,7 @@ const componentShortcuts = {
 registerComponentShortcuts(componentShortcuts);
 
 function SliceControl(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const {
         updateActiveControl, canvasInstance, activeControl, disabled,
     } = props;
@@ -81,7 +84,7 @@ function SliceControl(props: Props): JSX.Element {
                 keyMap={subKeyMap(componentShortcuts, keyMap)}
                 handlers={handlers}
             />
-            <CVATTooltip title={`切片蒙版/多边形形状 ${normalizedKeyMap.SWITCH_SLICE_MODE_STANDARD_CONTROLS}`} placement='right'>
+            <CVATTooltip title={t('Slice a mask/polygon shape {{normalizedKeyMap_SWITCH_SLICE_MODE_STANDARD_CONTROLS}}', { normalizedKeyMap_SWITCH_SLICE_MODE_STANDARD_CONTROLS: normalizedKeyMap.SWITCH_SLICE_MODE_STANDARD_CONTROLS })} placement='right'>
                 <Icon {...dynamicIconProps} component={SliceIcon} />
             </CVATTooltip>
         </>

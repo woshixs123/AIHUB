@@ -15,10 +15,12 @@ import { CombinedState } from 'reducers';
 import { switchAutomaticBordering, switchSnapToPoint } from 'actions/settings-actions';
 import CVATTooltip from 'components/common/cvat-tooltip';
 import withVisibilityHandling from './handle-popover-visibility';
+import { useTranslation } from 'react-i18next';
 
 const CustomPopover = withVisibilityHandling(Popover, 'snap-tools-control');
 
 function SnapToolsControlComponent(): JSX.Element {
+    const { t } = useTranslation();
     const dispatch = useDispatch();
     const { automaticBordering, snapToPoint, normalizedKeyMap } = useSelector((state: CombinedState) => ({
         automaticBordering: state.settings.workspace.automaticBordering,
@@ -33,13 +35,13 @@ function SnapToolsControlComponent(): JSX.Element {
             <Row justify='start'>
                 <Col>
                     <Text className='cvat-text-color' strong>
-                        吸附工具
+                        {t('Snap Tools')}
                     </Text>
                 </Col>
             </Row>
             <Row justify='start' className='cvat-snap-tools-row'>
                 <Col>
-                    <CVATTooltip title={`吸附到轮廓 ${normalizedKeyMap.SWITCH_AUTOMATIC_BORDERING}`}>
+                    <CVATTooltip title={t('Snap to contour {{normalizedKeyMap_SWITCH_AUTOMATIC_BORDERING}}', { normalizedKeyMap_SWITCH_AUTOMATIC_BORDERING: normalizedKeyMap.SWITCH_AUTOMATIC_BORDERING })}>
                         <Button
                             className={
                                 automaticBordering ?
@@ -55,7 +57,7 @@ function SnapToolsControlComponent(): JSX.Element {
                     </CVATTooltip>
                 </Col>
                 <Col>
-                    <CVATTooltip title={`吸附到点 ${normalizedKeyMap.SWITCH_SNAP_TO_POINT}`}>
+                    <CVATTooltip title={t('Snap to point {{normalizedKeyMap_SWITCH_SNAP_TO_POINT}}', { normalizedKeyMap_SWITCH_SNAP_TO_POINT: normalizedKeyMap.SWITCH_SNAP_TO_POINT })}>
                         <Button
                             className={
                                 snapToPoint ?
@@ -80,7 +82,7 @@ function SnapToolsControlComponent(): JSX.Element {
             overlayClassName='cvat-snap-tools-control-popover'
             content={popoverContent}
         >
-            <CVATTooltip title='吸附工具' placement='right'>
+            <CVATTooltip title={t('Snap tools')} placement='right'>
                 <Icon
                     className={`cvat-snap-tools-control ${isAnySnapEnabled ? 'cvat-snap-tools-active' : ''}`}
                     component={SnapToolsIcon}

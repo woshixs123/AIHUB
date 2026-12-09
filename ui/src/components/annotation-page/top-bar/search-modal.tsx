@@ -14,6 +14,7 @@ import type { BaseSelectRef } from 'rc-select';
 import { CombinedState } from 'reducers';
 import { changeFrameAsync, switchShowSearchFramesModal } from 'actions/annotation-actions';
 import CvatTooltip from 'components/common/cvat-tooltip';
+import { useTranslation } from 'react-i18next';
 
 interface SearchResult {
     number: number;
@@ -24,6 +25,7 @@ const SEARCH_LIMIT = 25;
 const SEARCH_DEBOUNCE_TIME = 100;
 
 function SearchFramesModal(): JSX.Element {
+    const { t } = useTranslation();
     const dispatch = useDispatch();
     const [searchTerm, setSearchTerm] = useState('');
     const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
@@ -101,10 +103,10 @@ function SearchFramesModal(): JSX.Element {
             <AutoComplete
                 ref={autoCompleteRef}
                 defaultValue={searchTerm}
-                placeholder='输入搜索内容'
+                placeholder={t('Type to search')}
                 showSearch
                 onSearch={onSearch}
-                notFoundContent={searchTerm ? <Text>未找到帧</Text> : null}
+                notFoundContent={searchTerm ? <Text>{t('No frames found')}</Text> : null}
                 options={searchResults.map((item) => ({
                     value: item.number,
                     label: (

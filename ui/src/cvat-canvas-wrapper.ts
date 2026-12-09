@@ -12,6 +12,11 @@ import {
     InteractionResult as _InteractionResult,
     HighlightSeverity as _HighlightSeverity,
 } from 'aihub-canvas/src/typescript/canvas';
+import { setTranslator } from 'aihub-canvas/src/typescript/i18n';
+import i18n from 'i18n';
+
+// canvas 包内部文案（提示、警告、绘制引导）走这里注入的翻译函数
+setTranslator((key: string, options?: Record<string, unknown>) => i18n.t(key, options));
 
 export function convertShapesForInteractor(
     shapes: InteractionResult[],

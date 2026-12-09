@@ -12,6 +12,7 @@ import { CheckCircleOutlined, CloseCircleOutlined } from '@ant-design/icons';
 
 import { Issue } from 'cvat-core-wrapper';
 import CVATTooltip from 'components/common/cvat-tooltip';
+import { useTranslation } from 'react-i18next';
 
 interface Props {
     issue: Issue;
@@ -26,6 +27,7 @@ interface Props {
 }
 
 export default function HiddenIssueLabel(props: Props): ReactPortal {
+    const { t } = useTranslation();
     const {
         issue, top, left, angle, scale, resolved, onClick, highlight, blur,
     } = props;
@@ -63,7 +65,7 @@ export default function HiddenIssueLabel(props: Props): ReactPortal {
 
     const elementID = `cvat-hidden-issue-label-${id}`;
     return ReactDOM.createPortal(
-        <CVATTooltip title={comments[0]?.message || '暂无评论'}>
+        <CVATTooltip title={comments[0]?.message || t('No comments found')}>
             <Tag
                 ref={ref}
                 id={elementID}

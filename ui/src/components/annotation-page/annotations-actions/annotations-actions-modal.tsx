@@ -32,6 +32,7 @@ import { Canvas } from 'cvat-canvas-wrapper';
 import { fetchAnnotationsAsync } from 'actions/annotation-actions';
 import { clamp } from 'utils/math';
 import CVATTooltip from 'components/common/cvat-tooltip';
+import { useTranslation } from 'react-i18next';
 
 const core = getCore();
 
@@ -310,6 +311,7 @@ interface Props {
 }
 
 function AnnotationsActionsModalContent(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const { onClose, targetObjectState: defaultTargetObjectState, defaultAnnotationAction } = props;
     const dispatch = useDispatch();
     const storage = getCVATStore();
@@ -360,20 +362,20 @@ function AnnotationsActionsModalContent(props: Props): JSX.Element {
                     <Alert
                         message={(
                             targetObjectState ? (
-                                <Text> 所选操作将应用于当前对象 </Text>
+                                <Text>{t('Selected action will be applied to the current object')}</Text>
                             ) : (
                                 <div>
-                                    <Text>操作允许对 </Text>
+                                    <Text>{t('Actions allow executing certain algorithms on ')} </Text>
                                     <Text strong>
                                         <a
                                             target='_blank'
                                             rel='noopener noreferrer'
                                             href={config.FILTERS_GUIDE_URL}
                                         >
-                                            已筛选
+                                            {t('filtered')}
                                         </a>
                                     </Text>
-                                    <Text> 标注执行特定算法。 </Text>
+                                    <Text> {t(' annotations. ')} </Text>
                                 </div>
                             )
                         )}
@@ -385,7 +387,7 @@ function AnnotationsActionsModalContent(props: Props): JSX.Element {
                 <Col span={24} className='cvat-action-runner-list'>
                     <Row>
                         <Col span={24}>
-                            <Text strong className='cvat-text-color'>选择操作</Text>
+                            <Text strong className='cvat-text-color'>{t('Select action')}</Text>
                             <hr />
                         </Col>
                         <Col span={24}>
@@ -420,11 +422,11 @@ function AnnotationsActionsModalContent(props: Props): JSX.Element {
                         <Col span={24} className='cvat-action-runner-frames'>
                             <Row>
                                 <Col span={24}>
-                                    <Text strong>指定要应用操作的帧 </Text>
+                                    <Text strong>{t('Specify frames to apply the action ')} </Text>
                                     <hr />
                                 </Col>
                                 <Col span={24}>
-                                    <Text> 起始帧 </Text>
+                                    <Text> {t(' Starting from frame ')} </Text>
                                     <InputNumber
                                         value={frameFrom}
                                         min={jobInstance.startFrame}
@@ -442,7 +444,7 @@ function AnnotationsActionsModalContent(props: Props): JSX.Element {
                                             }
                                         }}
                                     />
-                                    <Text> 到帧 </Text>
+                                    <Text> {t(' up to frame ')} </Text>
                                     <InputNumber
                                         value={frameTo}
                                         min={frameFrom}
@@ -468,7 +470,7 @@ function AnnotationsActionsModalContent(props: Props): JSX.Element {
                                 <Col span={24} className='cvat-action-runner-frames-predefined'>
                                     <Row>
                                         <Col span={24}>
-                                            <Text strong>或选择以下预设选项之一 </Text>
+                                            <Text strong>{t('Or choose one of predefined options ')} </Text>
                                             <hr />
                                         </Col>
                                         <Col span={24}>
@@ -479,7 +481,7 @@ function AnnotationsActionsModalContent(props: Props): JSX.Element {
                                                     dispatch(reducerActions.updateFrameTo(current));
                                                 }}
                                             >
-                                                当前帧
+                                                {t('Current frame')}
                                             </Button>
                                             <Button
                                                 onClick={() => {
@@ -487,7 +489,7 @@ function AnnotationsActionsModalContent(props: Props): JSX.Element {
                                                     dispatch(reducerActions.updateFrameTo(jobInstance.stopFrame));
                                                 }}
                                             >
-                                                所有帧
+                                                {t('All frames')}
                                             </Button>
                                             <Button
                                                 onClick={() => {
@@ -496,7 +498,7 @@ function AnnotationsActionsModalContent(props: Props): JSX.Element {
                                                     dispatch(reducerActions.updateFrameTo(jobInstance.stopFrame));
                                                 }}
                                             >
-                                                从当前帧开始
+                                                {t('From current')}
                                             </Button>
                                             <Button
                                                 onClick={() => {
@@ -505,7 +507,7 @@ function AnnotationsActionsModalContent(props: Props): JSX.Element {
                                                     dispatch(reducerActions.updateFrameTo(current));
                                                 }}
                                             >
-                                                到当前帧
+                                                {t('Up to current')}
                                             </Button>
                                         </Col>
                                     </Row>
@@ -519,7 +521,7 @@ function AnnotationsActionsModalContent(props: Props): JSX.Element {
                     <Col span={24} className='cvat-action-runner-action-parameters'>
                         <Row>
                             <Col span={24}>
-                                <Text strong>设置操作参数 </Text>
+                                <Text strong>{t('Setup action parameters ')} </Text>
                                 <hr />
                             </Col>
                             {Object.entries(activeAction.parameters)
@@ -610,7 +612,7 @@ function AnnotationsActionsModalContent(props: Props): JSX.Element {
                             }
                         }}
                     >
-                        { fetching ? '取消' : '关闭'}
+                        { fetching ? t('Cancel') : t('Close')}
                     </Button>
                     <Button
                         className='cvat-action-runner-run-btn'
@@ -669,7 +671,7 @@ function AnnotationsActionsModalContent(props: Props): JSX.Element {
                             }
                         }}
                     >
-                        运行
+                        {t('Run')}
                     </Button>
                 </Col>
             </Row>

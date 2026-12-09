@@ -10,6 +10,7 @@ import Text from 'antd/lib/typography/Text';
 import LabelSelector from 'components/label-selector/label-selector';
 import { PlusOutlined } from '@ant-design/icons';
 import CVATTooltip from 'components/common/cvat-tooltip';
+import { useTranslation } from 'react-i18next';
 
 interface Props {
     labels: any[];
@@ -20,6 +21,7 @@ interface Props {
 }
 
 function SetupTagPopover(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const {
         labels, selectedLabelID, repeatShapeShortcut, onChangeLabel, onSetup,
     } = props;
@@ -29,13 +31,13 @@ function SetupTagPopover(props: Props): JSX.Element {
             <Row justify='start'>
                 <Col>
                     <Text className='cvat-text-color' strong>
-                        设置标签
+                        {t('Setup tag')}
                     </Text>
                 </Col>
             </Row>
             <Row justify='start'>
                 <Col>
-                    <Text className='cvat-text-color'>标签</Text>
+                    <Text className='cvat-text-color'>{t('Label')}</Text>
                 </Col>
             </Row>
             <Row justify='start'>
@@ -46,7 +48,7 @@ function SetupTagPopover(props: Props): JSX.Element {
                         onChange={onChangeLabel}
                         onEnterPress={() => onSetup()}
                     />
-                    <CVATTooltip title={`按 ${repeatShapeShortcut} 再次添加标签`}>
+                    <CVATTooltip title={t('Press {{repeatShapeShortcut}} to add a tag again', { repeatShapeShortcut })}>
                         <Button
                             type='primary'
                             className='cvat-add-tag-button'

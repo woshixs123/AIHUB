@@ -24,8 +24,10 @@ import Paragraph from 'antd/lib/typography/Paragraph';
 import { ConflictSeverity, QualityConflict, Issue } from 'cvat-core-wrapper';
 import { changeShowGroundTruth } from 'actions/settings-actions';
 import { ShowGroundTruthIcon } from 'icons';
+import { useTranslation } from 'react-i18next';
 
 export default function LabelsListComponent(): JSX.Element {
+    const { t } = useTranslation();
     const dispatch = useDispatch();
     const {
         frame,
@@ -94,20 +96,20 @@ export default function LabelsListComponent(): JSX.Element {
             <div className='cvat-objects-sidebar-issues-list-header'>
                 <Row justify='start' align='middle'>
                     <Col>
-                        <Text>{`数量：${frameIssues.length}`}</Text>
+                        <Text>{t('Items: {{frameIssues_length}}', { frameIssues_length: frameIssues.length })}</Text>
                     </Col>
                     <Col offset={1}>
-                        <CVATTooltip title='查找上一帧的问题'>
+                        <CVATTooltip title={t('Find the previous frame with issues')}>
                             <LeftOutlined className='cvat-issues-sidebar-previous-frame' {...dynamicLeftProps} />
                         </CVATTooltip>
                     </Col>
                     <Col offset={1}>
-                        <CVATTooltip title='查找下一帧的问题'>
+                        <CVATTooltip title={t('Find the next frame with issues')}>
                             <RightOutlined className='cvat-issues-sidebar-next-frame' {...dynamicRightProps} />
                         </CVATTooltip>
                     </Col>
                     <Col offset={2}>
-                        <CVATTooltip title='显示/隐藏所有问题'>
+                        <CVATTooltip title={t('Show/hide all issues')}>
                             {issuesHidden ? (
                                 <EyeInvisibleFilled
                                     className='cvat-issues-sidebar-hidden-issues'
@@ -122,7 +124,7 @@ export default function LabelsListComponent(): JSX.Element {
                         </CVATTooltip>
                     </Col>
                     <Col offset={2}>
-                        <CVATTooltip title='显示/隐藏已解决的问题'>
+                        <CVATTooltip title={t('Show/hide resolved issues')}>
                             { issuesResolvedHidden ? (
                                 <CheckCircleFilled
                                     className='cvat-issues-sidebar-hidden-resolved-status'
@@ -140,7 +142,7 @@ export default function LabelsListComponent(): JSX.Element {
                     {
                         workspace === Workspace.REVIEW ? (
                             <Col offset={2}>
-                                <CVATTooltip title='显示真值标注和冲突'>
+                                <CVATTooltip title={t('Show Ground truth annotations and conflicts')}>
                                     <Icon
                                         className={
                                             `cvat-objects-sidebar-show-ground-truth ${showGroundTruth ? 'cvat-objects-sidebar-show-ground-truth-active' : ''}`
@@ -190,12 +192,12 @@ export default function LabelsListComponent(): JSX.Element {
                                 <Row justify='space-between'>
                                     <Col>
                                         <Text strong>
-                                            {`#${frameIssue.id} • 问题`}
+                                            {t('#{{frameIssue_id}} • Issue', { frameIssue_id: frameIssue.id })}
                                         </Text>
                                     </Col>
                                     <Col offset={1}>
                                         <Text type='secondary'>
-                                            {`创建于 ${dayjs(frameIssue.createdDate).fromNow()}`}
+                                            {t('created {{dayjs_frameIssue_createdDate__fromNow__}}', { dayjs_frameIssue_createdDate__fromNow__: dayjs(frameIssue.createdDate).fromNow() })}
                                         </Text>
                                     </Col>
                                 </Row>
@@ -252,7 +254,7 @@ export default function LabelsListComponent(): JSX.Element {
                             <Row>
                                 <Text strong>
                                     {`#${frameConflict.id} • ${frameConflict.severity === ConflictSeverity.WARNING ?
-                                        '警告' : '冲突'}`}
+                                        t('Warning') : t('Conflict')}`}
                                 </Text>
                             </Row>
                             <Row>

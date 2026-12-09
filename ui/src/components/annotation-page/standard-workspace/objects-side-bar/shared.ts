@@ -1,5 +1,6 @@
 import { ObjectState } from 'cvat-core-wrapper';
 import { ColorBy } from 'reducers';
+import i18n from 'i18n';
 
 export function getObjectStateColor(state: ObjectState, colorBy: ColorBy): {
     hex: string;
@@ -21,7 +22,7 @@ export function getObjectStateColor(state: ObjectState, colorBy: ColorBy): {
         }
 
         if (!/^([0-9a-f]{6})$/i.test(color)) {
-            throw new Error('无效的十六进制颜色格式');
+            throw new Error(i18n.t('Invalid hex color format'));
         }
     } catch (_: unknown) {
         // fallback

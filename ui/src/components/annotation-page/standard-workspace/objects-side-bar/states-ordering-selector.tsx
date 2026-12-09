@@ -9,6 +9,7 @@ import Select from 'antd/lib/select';
 import Text from 'antd/lib/typography/Text';
 
 import { StatesOrdering } from 'reducers';
+import { useTranslation } from 'react-i18next';
 
 interface StatesOrderingSelectorComponentProps {
     statesOrdering: StatesOrdering;
@@ -16,11 +17,12 @@ interface StatesOrderingSelectorComponentProps {
 }
 
 function StatesOrderingSelectorComponent(props: StatesOrderingSelectorComponentProps): JSX.Element {
+    const { t } = useTranslation();
     const { statesOrdering, changeStatesOrdering } = props;
 
     return (
         <Col>
-            <Text>排序方式</Text>
+            <Text>{t('Sort by')}</Text>
             <Select
                 size='small'
                 className='cvat-objects-sidebar-ordering-selector'

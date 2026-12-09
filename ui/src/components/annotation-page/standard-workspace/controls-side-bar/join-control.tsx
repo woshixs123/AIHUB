@@ -14,6 +14,8 @@ import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { ShortcutScope } from 'utils/enums';
 import { subKeyMap } from 'utils/component-subkeymap';
 import { useSelector } from 'react-redux';
+import { useTranslation } from 'react-i18next';
+import i18n from 'i18n';
 
 export interface Props {
     updateActiveControl(activeControl: ActiveControl): void;
@@ -24,8 +26,8 @@ export interface Props {
 
 const componentShortcuts = {
     SWITCH_JOIN_MODE_STANDARD_CONTROLS: {
-        name: '连接模式',
-        description: '激活或停用可连接多边形和掩码的模式',
+        name: i18n.t('Join mode'),
+        description: i18n.t('Activate or deactivate a mode where you can join polygons and masks'),
         sequences: ['j'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
     },
@@ -34,6 +36,7 @@ const componentShortcuts = {
 registerComponentShortcuts(componentShortcuts);
 
 function JoinControl(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const {
         updateActiveControl,
         canvasInstance,
@@ -75,7 +78,7 @@ function JoinControl(props: Props): JSX.Element {
                 keyMap={subKeyMap(componentShortcuts, keyMap)}
                 handlers={handlers}
             />
-            <CVATTooltip title={`合并工具 ${normalizedKeyMap.SWITCH_JOIN_MODE_STANDARD_CONTROLS}`} placement='right'>
+            <CVATTooltip title={t('Join tool {{normalizedKeyMap_SWITCH_JOIN_MODE_STANDARD_CONTROLS}}', { normalizedKeyMap_SWITCH_JOIN_MODE_STANDARD_CONTROLS: normalizedKeyMap.SWITCH_JOIN_MODE_STANDARD_CONTROLS })} placement='right'>
                 <Icon {...dynamicIconProps} component={JoinIcon} />
             </CVATTooltip>
         </>

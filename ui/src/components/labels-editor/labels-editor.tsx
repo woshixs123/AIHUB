@@ -16,6 +16,7 @@ import ConstructorViewer from './constructor-viewer';
 import ConstructorCreator from './constructor-creator';
 import ConstructorUpdater from './constructor-updater';
 import { idGenerator, LabelOptColor } from './common';
+import i18n from 'i18n';
 
 enum ConstructorMode {
     SHOW = 'SHOW',
@@ -161,8 +162,8 @@ export default class LabelsEditor extends React.PureComponent<LabelsEditorProps,
             modal.confirm({
                 className: 'cvat-modal-delete-label',
                 icon: <ExclamationCircleOutlined />,
-                title: `确定要删除标签「${label.name}」吗？`,
-                content: '此操作不可撤销。与该标签关联的所有标注将被删除。',
+                title: i18n.t('Do you want to delete "{{label_name}}" label?', { label_name: label.name }),
+                content: i18n.t('This action cannot be undone. All annotations associated to the label will be deleted.'),
                 type: 'warning',
                 okButtonProps: { type: 'primary', danger: true },
                 onOk() {
@@ -267,7 +268,7 @@ export default class LabelsEditor extends React.PureComponent<LabelsEditorProps,
                     label: (
                         <span>
                             <EditOutlined />
-                            <Text>原始</Text>
+                            <Text>{i18n.t('Raw')}</Text>
                         </span>
                     ),
                     children: <RawViewer key='raw' labels={savedAndUnsavedLabels} onSubmit={this.handleRawSubmit} />,
@@ -276,7 +277,7 @@ export default class LabelsEditor extends React.PureComponent<LabelsEditorProps,
                     label: (
                         <span>
                             <BuildOutlined />
-                            <Text>构造器</Text>
+                            <Text>{i18n.t('Constructor')}</Text>
                         </span>
                     ),
                     children: configuratorContent,

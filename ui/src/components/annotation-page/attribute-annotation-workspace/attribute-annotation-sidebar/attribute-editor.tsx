@@ -21,6 +21,8 @@ import { CombinedState } from 'reducers';
 import { useSelector } from 'react-redux';
 import { useResetShortcutsOnUnmount } from 'utils/hooks';
 import { shallowEqual } from 'utils/redux';
+import { useTranslation } from 'react-i18next';
+import i18n from 'i18n';
 
 interface InputElementParameters {
     clientID: number;
@@ -37,8 +39,8 @@ const makeKey = (index: number): string => `AAM_SET_ATTR_VALUE_${index}`;
 
 for (const idx of Array.from({ length: 10 }, (_, i) => i)) {
     componentShortcuts[makeKey(idx)] = {
-        name: `将第 ${idx + 1} 个值设为当前属性`,
-        description: `将属性的当前值更改为列表中的第 ${idx + 1} 个值`,
+        name: i18n.t('Set {{idx___1}} value to the current attribute', { idx___1: idx + 1 }),
+        description: i18n.t('Change current value for the attribute to the {{idx___1}} value in the list', { idx___1: idx + 1 }),
         sequences: [`${idx}`],
         nonActive: true,
         scope: ShortcutScope.ATTRIBUTE_ANNOTATION_WORKSPACE,
@@ -81,7 +83,7 @@ function renderInputElement(parameters: InputElementParameters): JSX.Element {
 
     const renderCheckbox = (): JSX.Element => (
         <>
-            <Text strong>复选框：</Text>
+            <Text strong>{i18n.t('Checkbox: ')}</Text>
             <div className='attribute-annotation-sidebar-attr-elem-wrapper'>
                 <Checkbox
                     onChange={(event: CheckboxChangeEvent): void => setAttributeValue(event.target.checked ? 'true' : 'false')}
@@ -93,7 +95,7 @@ function renderInputElement(parameters: InputElementParameters): JSX.Element {
 
     const renderSelect = (): JSX.Element => (
         <>
-            <Text strong>可选值：</Text>
+            <Text strong>{i18n.t('Values: ')}</Text>
             <div className='attribute-annotation-sidebar-attr-elem-wrapper'>
                 <Select
                     value={localAttrValue}
@@ -114,7 +116,7 @@ function renderInputElement(parameters: InputElementParameters): JSX.Element {
 
     const renderRadio = (): JSX.Element => (
         <>
-            <Text strong>可选值：</Text>
+            <Text strong>{i18n.t('Values: ')}</Text>
             <div className='attribute-annotation-sidebar-attr-elem-wrapper'>
                 <Radio.Group
                     value={localAttrValue}
@@ -145,7 +147,7 @@ function renderInputElement(parameters: InputElementParameters): JSX.Element {
         const [min, max, step] = values;
         return (
             <>
-                <Text strong>数值：</Text>
+                <Text strong>{i18n.t('Number: ')}</Text>
                 <div className='attribute-annotation-sidebar-attr-elem-wrapper'>
                     <InputNumber
                         autoFocus
@@ -168,7 +170,7 @@ function renderInputElement(parameters: InputElementParameters): JSX.Element {
 
     const renderText = (): JSX.Element => (
         <>
-            <Text strong>文本：</Text>
+            <Text strong>{i18n.t('Text: ')}</Text>
             <div className='attribute-annotation-sidebar-attr-elem-wrapper'>
                 <Input.TextArea
                     autoFocus
@@ -211,6 +213,7 @@ interface ListProps {
 }
 
 function AttrValuesList(props: ListProps): JSX.Element | null {
+    const { t } = useTranslation();
     const { inputType, values, onChange } = props;
     const { keyMap, normalizedKeyMap } = useSelector((state: CombinedState) => ({
         keyMap: state.shortcuts.keyMap,
@@ -245,8 +248,8 @@ function AttrValuesList(props: ListProps): JSX.Element | null {
                 updatedComponentShortcuts[key] = {
                     ...updatedComponentShortcuts[key],
                     nonActive: false,
-                    name: `指定属性值 ${value}`,
-                    description: `将属性的当前值更改为 ${value}`,
+                    name: t('Assign attribute value {{value}}', { value }),
+                    description: t('Change current value for the attribute to {{value}}', { value }),
                 };
             });
 
@@ -334,15 +337,15 @@ function AttrValuesList(props: ListProps): JSX.Element | null {
         return (
             <div className='attribute-annotation-sidebar-attr-list-wrapper'>
                 <div>
-                    <Text strong>最小值：</Text>
+                    <Text strong>{t('From:')}</Text>
                     <Text>{` ${values[0]}`}</Text>
                 </div>
                 <div>
-                    <Text strong>最大值：</Text>
+                    <Text strong>{t('To:')}</Text>
                     <Text>{` ${values[1]}`}</Text>
                 </div>
                 <div>
-                    <Text strong>步长：</Text>
+                    <Text strong>{t('Step:')}</Text>
                     <Text>{` ${values[2]}`}</Text>
                 </div>
             </div>

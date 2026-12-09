@@ -15,12 +15,14 @@ import { SettingOutlined } from '@ant-design/icons';
 import CVATTooltop from 'components/common/cvat-tooltip';
 import { CombinedState } from 'reducers';
 import ContextImageSelector from './context-image-selector';
+import { useTranslation } from 'react-i18next';
 
 interface Props {
     offset: number[];
 }
 
 function ContextImage(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const { offset } = props;
     const defaultFrameOffset = (offset[0] || 0);
     const defaultContextImageOffset = (offset[1] || 0);
@@ -58,7 +60,7 @@ function ContextImage(props: Props): JSX.Element {
             if (!unmounted) {
                 setHasError(true);
                 notification.error({
-                    message: `无法获取上下文图像。帧：${frameIndex}`,
+                    message: t('Could not fetch context images. Frame: {{frameIndex}}', { frameIndex }),
                     description: error.toString(),
                 });
             }
@@ -107,7 +109,7 @@ function ContextImage(props: Props): JSX.Element {
                 </div>
             </div>
             { (hasError ||
-                (!fetching && contextImageOffset >= Object.keys(contextImageData).length)) && <Text> 暂无数据 </Text>}
+                (!fetching && contextImageOffset >= Object.keys(contextImageData).length)) && <Text> {t('= Object.keys(contextImageData).length)) && ')} </Text>}
             { fetching && <Spin size='small' /> }
             {
                 contextImageOffset < Object.keys(contextImageData).length &&

@@ -9,6 +9,7 @@ import List from 'antd/lib/list';
 import CvatTooltip from 'components/common/cvat-tooltip';
 import { Chapter } from 'aihub-core/src/frames';
 import { ChapterMenuIcon } from 'icons';
+import { useTranslation } from 'react-i18next';
 
 interface Props {
     chapters: Chapter[];
@@ -17,6 +18,7 @@ interface Props {
 }
 
 function ChapterMenu(props: Readonly<Props>): JSX.Element {
+    const { t } = useTranslation();
     const {
         chapters,
         onSelectChapter,
@@ -49,7 +51,7 @@ function ChapterMenu(props: Readonly<Props>): JSX.Element {
                                     {chapter.metadata.title}
                                 </strong>
                                 <div>
-                                    帧
+                                    {t('Frames')}
                                     {' '}
                                     {chapter.start}
                                     -
@@ -68,12 +70,12 @@ function ChapterMenu(props: Readonly<Props>): JSX.Element {
         <Popover
             trigger='click'
             content={content}
-            title='章节'
+            title={t('Chapters')}
             placement='bottom'
             className='cvat-player-chapter-menu'
         >
 
-            <CvatTooltip title='选择章节'>
+            <CvatTooltip title={t('Select chapter')}>
                 <Icon
                     className='cvat-player-chapters-menu-button'
                     component={ChapterMenuIcon}

@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: MIT
 
+import { useTranslation } from 'react-i18next';
 import React from 'react';
 import Text from 'antd/lib/typography/Text';
 import Button from 'antd/lib/button';
@@ -21,11 +22,12 @@ function AttributeSwitcher(props: Props): JSX.Element {
     const {
         currentAttribute, currentIndex, attributesCount, nextAttribute, normalizedKeyMap,
     } = props;
+    const { t } = useTranslation();
 
     const title = `${currentAttribute} [${currentIndex + 1}/${attributesCount}]`;
     return (
         <div className='cvat-attribute-annotation-sidebar-attribute-switcher'>
-            <CVATTooltip title={`上一个属性 ${normalizedKeyMap.PREVIOUS_ATTRIBUTE ?? ''}`}>
+            <CVATTooltip title={t('Previous attribute {{shortcut}}', { shortcut: normalizedKeyMap.PREVIOUS_ATTRIBUTE ?? '' })}>
                 <Button
                     className='cvat-attribute-annotation-sidebar-attribute-switcher-left'
                     disabled={attributesCount <= 1}
@@ -38,7 +40,7 @@ function AttributeSwitcher(props: Props): JSX.Element {
                 <Text className='cvat-text'>{currentAttribute}</Text>
                 <Text strong>{` [${currentIndex + 1}/${attributesCount}]`}</Text>
             </CVATTooltip>
-            <CVATTooltip title={`下一个属性 ${normalizedKeyMap.NEXT_ATTRIBUTE ?? ''}`}>
+            <CVATTooltip title={t('Next attribute {{shortcut}}', { shortcut: normalizedKeyMap.NEXT_ATTRIBUTE ?? '' })}>
                 <Button
                     className='cvat-attribute-annotation-sidebar-attribute-switcher-right'
                     disabled={attributesCount <= 1}

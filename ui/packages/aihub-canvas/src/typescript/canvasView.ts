@@ -3,6 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
+import { t } from './i18n';
 import polylabel from 'polylabel';
 import { fabric } from 'fabric';
 import * as SVG from 'svg.js';
@@ -555,14 +556,16 @@ export class CanvasViewImpl implements CanvasView, Listener {
             if (selfIntersectingIndices.length > 0) {
                 const excludedIds = selfIntersectingIndices.map((idx) => objects[idx].clientID).join(', ');
                 this.onWarning(
-                    `${selfIntersectingIndices.length} 个自相交多边形已从合并中排除 ` +
-                    `（ID：${excludedIds}）。`,
-                    '合并操作',
+                    t('{{num}} self-intersecting {{noun}} excluded from merge ', {
+                        num: selfIntersectingIndices.length,
+                        noun: t(selfIntersectingIndices.length > 1 ? 'polygons' : 'polygon'),
+                    }) + t('(IDs: {{ids}}).', { ids: excludedIds }),
+                    t('Join operation'),
                 );
             }
 
             if (validObjects.length < 2) {
-                throw new Error('无法合并：有效多边形不足（至少需要 2 个不自相交的多边形）');
+                throw new Error(t('Cannot join: not enough valid polygons (need at least 2 non-self-intersecting polygons)'));
             }
 
             // Convert CVAT polygon format to martinez format
@@ -591,12 +594,12 @@ export class CanvasViewImpl implements CanvasView, Listener {
             for (let i = 1; i < polygons.length; i += 1) {
                 result = martinez.union(result, polygons[i]);
                 if (!result) {
-                    throw new Error('合并失败，多边形可能无效');
+                    throw new Error(t('Union operation failed - polygons may be invalid'));
                 }
             }
 
             if (!result || result.length === 0) {
-                throw new Error('合并结果为空多边形');
+                throw new Error(t('Union operation resulted in empty polygon'));
             }
 
             validateUnionResult(result);
@@ -606,8 +609,8 @@ export class CanvasViewImpl implements CanvasView, Listener {
             // Show warning if merge resulted in multiple disjoint polygons
             if (processedResults.length > 1) {
                 this.onWarning(
-                    `合并产生了 ${processedResults.length} 个独立的多边形。`,
-                    '合并操作',
+                    t('Merge resulted in {{num}} separate polygons.', { num: processedResults.length }),
+                    t('Join operation'),
                 );
             }
 
@@ -1247,7 +1250,7 @@ export class CanvasViewImpl implements CanvasView, Listener {
             }
 
             const title = document.createElementNS('http://www.w3.org/2000/svg', 'title');
-            title.textContent = '按住 Shift 键吸附角度';
+            title.textContent = t('Hold Shift to snap angle');
             rotationPoint.appendChild(title);
         }
 
@@ -2082,9 +2085,9 @@ export class CanvasViewImpl implements CanvasView, Listener {
                     canvasContext.textAlign = 'center';
                     canvasContext.lineWidth = fontSize / 20;
                     canvasContext.strokeStyle = 'white';
-                    canvasContext.strokeText('图像已删除', width / 2, height / 2);
+                    canvasContext.strokeText(t('IMAGE REMOVED'), width / 2, height / 2);
                     canvasContext.fillStyle = 'black';
-                    canvasContext.fillText('图像已删除', width / 2, height / 2);
+                    canvasContext.fillText(t('IMAGE REMOVED'), width / 2, height / 2);
                 } else if (this.background.classList.contains('cvat_canvas_removed_image')) {
                     this.background.classList.remove('cvat_canvas_removed_image');
                 }
@@ -2294,7 +2297,8 @@ export class CanvasViewImpl implements CanvasView, Listener {
                 this.onMessage([{
                     type: 'text',
                     icon: 'info',
-                    content: '点击要合并的多边形或掩码。再次点击已选中的形状可取消选择',
+                    // i18n: 上游为整段 markdown（'Click a shape to select it.' + 再次点击取消），此处按单行提示合并
+                    content: t('Click a shape to select it. Click a selected shape again to remove it from the selection.'),
                 }], 'join');
 
                 this.groupHandler.group(data, {

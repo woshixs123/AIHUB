@@ -19,6 +19,7 @@ import StatesOrderingSelector from 'components/annotation-page/standard-workspac
 import CVATTooltip from 'components/common/cvat-tooltip';
 import { StatesOrdering, Workspace } from 'reducers';
 import { ShowGroundTruthIcon } from 'icons';
+import { useTranslation } from 'react-i18next';
 
 interface Props {
     workspace: Workspace;
@@ -41,12 +42,13 @@ interface Props {
 }
 
 function LockAllSwitcher(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const {
         statesLocked, switchLockAllShortcut, unlockAllStates, lockAllStates,
     } = props;
     return (
         <Col span={3}>
-            <CVATTooltip title={`切换全部锁定属性 ${switchLockAllShortcut}`}>
+            <CVATTooltip title={t('Switch lock property for all {{switchLockAllShortcut}}', { switchLockAllShortcut })}>
                 {statesLocked ? <LockFilled onClick={unlockAllStates} /> : <UnlockOutlined onClick={lockAllStates} />}
             </CVATTooltip>
         </Col>
@@ -54,12 +56,13 @@ function LockAllSwitcher(props: Props): JSX.Element {
 }
 
 function HideAllSwitcher(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const {
         statesHidden, switchHiddenAllShortcut, showAllStates, hideAllStates,
     } = props;
     return (
         <Col span={3}>
-            <CVATTooltip title={`切换全部隐藏属性 ${switchHiddenAllShortcut}`}>
+            <CVATTooltip title={t('Switch hidden property for all {{switchHiddenAllShortcut}}', { switchHiddenAllShortcut })}>
                 {statesHidden ? (
                     <EyeInvisibleFilled onClick={showAllStates} />
                 ) : (
@@ -71,12 +74,13 @@ function HideAllSwitcher(props: Props): JSX.Element {
 }
 
 function GTSwitcher(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const {
         showGroundTruth, changeShowGroundTruth,
     } = props;
     return (
         <Col span={3}>
-            <CVATTooltip title='显示真值标注和冲突'>
+            <CVATTooltip title={t('Show Ground truth annotations and conflicts')}>
                 <Icon
                     className={
                         `cvat-objects-sidebar-show-ground-truth ${showGroundTruth ? 'cvat-objects-sidebar-show-ground-truth-active' : ''}`
@@ -90,10 +94,11 @@ function GTSwitcher(props: Props): JSX.Element {
 }
 
 function CollapseAllSwitcher(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const { statesCollapsed, expandAllStates, collapseAllStates } = props;
     return (
         <Col span={3}>
-            <CVATTooltip title='展开/折叠全部'>
+            <CVATTooltip title={t('Expand/collapse all')}>
                 {statesCollapsed ? (
                     <CaretDownOutlined onClick={expandAllStates} />
                 ) : (
@@ -105,6 +110,7 @@ function CollapseAllSwitcher(props: Props): JSX.Element {
 }
 
 function ObjectListHeader(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const {
         workspace, statesOrdering, count, changeStatesOrdering,
     } = props;
@@ -113,7 +119,7 @@ function ObjectListHeader(props: Props): JSX.Element {
         <div className='cvat-objects-sidebar-states-header'>
             <Row justify='space-between' align='middle'>
                 <Col span={24}>
-                    <Text>{`数量：${count}`}</Text>
+                    <Text>{t('Items: {{count}}', { count })}</Text>
                     <StatesOrderingSelector
                         statesOrdering={statesOrdering}
                         changeStatesOrdering={changeStatesOrdering}

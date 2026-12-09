@@ -13,6 +13,7 @@ import { PlusCircleOutlined } from '@ant-design/icons';
 import { CombinedState } from 'reducers';
 import { LabelType, MLModel } from 'cvat-core-wrapper';
 import { LabelOptColor } from './common';
+import { useTranslation } from 'react-i18next';
 
 interface Props {
     labelNames: string[];
@@ -30,6 +31,7 @@ function compareProps(prevProps: Props, nextProps: Props): boolean {
 }
 
 function PickFromModelComponent(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const { onCreate, onCancel, labelNames } = props;
     const [selectedModel, setSelectedModel] = useState<MLModel | null>(null);
     const models = useSelector((state: CombinedState) => state.models.detectors);
@@ -40,7 +42,7 @@ function PickFromModelComponent(props: Props): JSX.Element {
             { models.length ? (
                 <>
                     <div>
-                        <Text>选择一个模型来获取标签：</Text>
+                        <Text>{t('Select a model to pick labels:')}</Text>
                     </div>
                     <Select
                         onSelect={(id: string): void => {
@@ -57,15 +59,15 @@ function PickFromModelComponent(props: Props): JSX.Element {
                         style={{ width: '150px' }}
                         onClick={onCancel}
                     >
-                        完成
+                        {t('Done')}
                     </Button>
                 </>
 
             ) : (
                 <Empty description={(
                     <>
-                        <Text>没有找到已部署的模型</Text>
-                        <Button type='primary' onClick={onCancel}>取消</Button>
+                        <Text>{t('No deployed models found')}</Text>
+                        <Button type='primary' onClick={onCancel}>{t('Cancel')}</Button>
                     </>
                 )}
                 />
@@ -73,7 +75,7 @@ function PickFromModelComponent(props: Props): JSX.Element {
 
             <div className='cvat-label-constructor-pick-from-model-list'>
                 { !!selectedModel && !labels.length && (
-                    <Empty description='在指定模型中未找到标签' />
+                    <Empty description={t('Labels not found in the specified model')} />
                 )}
                 {labels.map((label) => (
                     <Button

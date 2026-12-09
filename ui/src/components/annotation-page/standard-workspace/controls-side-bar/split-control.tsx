@@ -3,6 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
+import { useTranslation } from 'react-i18next';
 import React from 'react';
 import Icon from '@ant-design/icons';
 
@@ -25,6 +26,7 @@ function SplitControl(props: Props): JSX.Element {
         canvasInstance,
         disabled,
     } = props;
+    const { t } = useTranslation();
 
     const { normalizedKeyMap } = useSelector((state: CombinedState) => state.shortcuts);
 
@@ -32,7 +34,7 @@ function SplitControl(props: Props): JSX.Element {
         <Icon className='cvat-split-track-control cvat-disabled-canvas-control' component={SplitIcon} />
     ) : (
         <CVATTooltip
-            title={`分割轨迹 ${
+            title={`${t('Split a track')} ${
                 canvasInstance instanceof Canvas3d ?
                     normalizedKeyMap.SWITCH_SPLIT_MODE_STANDARD_3D_CONTROLS :
                     normalizedKeyMap.SWITCH_SPLIT_MODE_STANDARD_CONTROLS

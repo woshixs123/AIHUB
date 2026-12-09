@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: MIT
 
+import { useTranslation } from 'react-i18next';
 import React from 'react';
 import Icon from '@ant-design/icons';
 
@@ -17,10 +18,11 @@ export interface Props {
 }
 
 function MoveControl(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const { canvasInstance, activeControl } = props;
 
     return (
-        <CVATTooltip title='移动图像' placement='right'>
+        <CVATTooltip title={t('Move the image')} placement='right'>
             <Icon
                 component={MoveIcon}
                 className={

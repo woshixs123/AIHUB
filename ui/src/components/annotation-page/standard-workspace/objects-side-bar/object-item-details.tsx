@@ -13,6 +13,7 @@ import Tooltip from 'antd/lib/tooltip';
 
 import { Source } from 'cvat-core-wrapper';
 import ItemAttribute from './object-item-attribute';
+import { useTranslation } from 'react-i18next';
 
 interface Props {
     readonly: boolean;
@@ -65,6 +66,7 @@ function attrAreTheSame(prevProps: Props, nextProps: Props): boolean {
 }
 
 function ItemAttributesComponent(props: Props): JSX.Element | null {
+    const { t } = useTranslation();
     const {
         collapsed, attributes, values, readonly, changeAttribute, collapse,
         sizeParams, changeSize, source, score, votes,
@@ -84,7 +86,7 @@ function ItemAttributesComponent(props: Props): JSX.Element | null {
 
     const scoreTag = withScore ? (
         <Tooltip
-            title='共识分数'
+            title={t('Consensus score')}
             align={{
                 ...baseTooltipAlign,
                 targetOffset: ['25%', '40%'],
@@ -97,7 +99,7 @@ function ItemAttributesComponent(props: Props): JSX.Element | null {
     ) : null;
     const votesTag = withVotes ? (
         <Tooltip
-            title='投票数'
+            title={t('Number of votes')}
             align={{
                 ...baseTooltipAlign,
                 targetOffset: ['40%', '40%'],
@@ -132,7 +134,7 @@ function ItemAttributesComponent(props: Props): JSX.Element | null {
                     key: 'details',
                     label: (
                         <Row style={{ width: '100%' }} align='middle' justify='space-between'>
-                            <Text style={{ fontSize: 10 }} type='secondary'>详情</Text>
+                            <Text style={{ fontSize: 10 }} type='secondary'>{t('Details')}</Text>
                             {scoreVotesElement}
                         </Row>
                     ),
@@ -142,7 +144,7 @@ function ItemAttributesComponent(props: Props): JSX.Element | null {
                                 {Object.keys(sizeParams).map((key) => (
                                     <Col key={key}>
                                         <Text type='secondary'>
-                                            {`${{ width: '宽', height: '高', length: '长' }[key as keyof SizeParams] ?? key}:`}
+                                            {`${t({ width: 'Width', height: 'Height', length: 'Length' }[key as keyof SizeParams] ?? key)}:`}
                                         </Text>
                                         <InputNumber
                                             value={sizeParams[key as keyof SizeParams] || ''}
