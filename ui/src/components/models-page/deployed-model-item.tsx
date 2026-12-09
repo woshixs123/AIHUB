@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import dayjs from 'dayjs';
 import Tag from 'antd/lib/tag';
 import Text from 'antd/lib/typography/Text';
@@ -36,6 +37,7 @@ interface Props {
 
 function DeployedModelItem(props: Readonly<Props>): JSX.Element {
     const { model, selected, onClick } = props;
+    const { t } = useTranslation();
     const [isModalShown, setIsModalShown] = useState(false);
     const height = useCardHeight();
     const { itemRef, handleContextMenuClick, handleContextMenuCapture } = useContextMenuClick<HTMLDivElement>();
@@ -123,7 +125,7 @@ function DeployedModelItem(props: Readonly<Props>): JSX.Element {
                 </div>
                 <div className='cvat-model-info-content'>
                     <Text className='cvat-model-info-description'>
-                        {model.description || '该模型暂无描述。'}
+                        {model.description || t('No description is available for this model.')}
                     </Text>
                     {
                         // 只有真正挂着用户的第三方模型才显示这行；内置模型（含本项目的
@@ -132,13 +134,13 @@ function DeployedModelItem(props: Readonly<Props>): JSX.Element {
                             <div className='cvat-model-info-external-meta'>
                                 <Text
                                     type='secondary'
-                                    ellipsis={{ tooltip: `创建者：${model.owner}` }}
+                                    ellipsis={{ tooltip: t('Created by {{owner}}', { owner: model.owner }) }}
                                     className='cvat-model-info-owner'
                                 >
-                                    {`创建者：${model.owner}`}
+                                    {t('Created by {{owner}}', { owner: model.owner })}
                                 </Text>
                                 <span />
-                                <Text type='secondary'>{`添加于 ${created}`}</Text>
+                                <Text type='secondary'>{t('Added {{date}}', { date: created })}</Text>
                             </div>
                         )
                     }

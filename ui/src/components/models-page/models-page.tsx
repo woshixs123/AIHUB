@@ -5,6 +5,7 @@
 
 import './styles.scss';
 import React, { useCallback, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useHistory } from 'react-router';
 import { useDispatch, useSelector } from 'react-redux';
 import { shallowEqual } from 'utils/redux';
@@ -31,6 +32,7 @@ function setUpModelsList(models: MLModel[], newPage: number, pageSize: number): 
 }
 
 function ModelsPageComponent(): JSX.Element {
+    const { t } = useTranslation();
     const history = useHistory();
     const dispatch = useDispatch();
     const {
@@ -75,8 +77,8 @@ function ModelsPageComponent(): JSX.Element {
         dispatch(getModelsAsync(updatedQuery));
         if (pageOutOfBounds) {
             notification.error({
-                message: '无法获取模型',
-                description: '无效页面',
+                message: t('Could not fetch models'),
+                description: t('Invalid page'),
             });
         }
     }, []);

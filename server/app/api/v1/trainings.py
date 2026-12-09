@@ -39,6 +39,7 @@ def _run_json(run: TrainingRun, project_name: str | None = None) -> dict:
         "status": run.status,
         "progress": run.progress,
         "message": run.message,
+        "cancelled": (run.message or "").strip() == training.CANCELLED_MESSAGE,
         "metrics": run.metrics or {},
         "config": {
             k: config.get(k)

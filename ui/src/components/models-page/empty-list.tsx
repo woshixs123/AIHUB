@@ -4,11 +4,14 @@
 // SPDX-License-Identifier: MIT
 
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import Text from 'antd/lib/typography/Text';
 import { Row, Col } from 'antd/lib/grid';
 import Empty from 'antd/lib/empty';
 
 export default function EmptyListComponent(): JSX.Element {
+    const { t } = useTranslation();
+
     return (
         <div className='cvat-empty-models-list'>
             <Empty
@@ -16,17 +19,21 @@ export default function EmptyListComponent(): JSX.Element {
                     <div>
                         <Row justify='center' align='middle'>
                             <Col>
-                                <Text strong>还没有可用模型</Text>
+                                <Text strong>{t('No models available yet')}</Text>
                             </Col>
                         </Row>
                         <Row justify='center' align='middle'>
                             <Col>
-                                <Text type='secondary'>先完成标注，再导出 YOLO 数据集并训练</Text>
+                                <Text type='secondary'>
+                                    {t('Annotate first, then export a YOLO dataset and train')}
+                                </Text>
                             </Col>
                         </Row>
                         <Row justify='center' align='middle'>
                             <Col>
-                                <Text type='secondary'>训练好的模型会出现在这里，可直接用于自动标注</Text>
+                                <Text type='secondary'>
+                                    {t('Trained models appear here and can be used for automatic annotation')}
+                                </Text>
                             </Col>
                         </Row>
                     </div>

@@ -24,6 +24,7 @@ import {
 import CVATTooltip from 'components/common/cvat-tooltip';
 import { getCore, CloudStorage } from 'cvat-core-wrapper';
 import config from 'config';
+import { useTranslation } from 'react-i18next';
 import { RemoteFileType } from 'reducers';
 import { useIsMounted } from 'utils/hooks';
 
@@ -119,6 +120,7 @@ function RemoteBrowser(props: Props): JSX.Element {
     const {
         resource, manifestPath, defaultPrefix, onSelectFiles,
     } = props;
+    const { t } = useTranslation();
 
     const pathFromDefPrefix = prefixToPath(defaultPrefix);
 
@@ -202,7 +204,7 @@ function RemoteBrowser(props: Props): JSX.Element {
             } catch (error: any) {
                 if (isRelevant()) {
                     notification.error({
-                        message: '存储内容获取失败',
+                        message: t('Storage content fetching failed'),
                         description: error.toString(),
                     });
                 }
@@ -295,7 +297,7 @@ function RemoteBrowser(props: Props): JSX.Element {
 
     const columns = [
         {
-            title: '名称',
+            title: t('Name'),
             dataIndex: 'name',
             key: 'name',
             render: (name: string, node: Node) => {
@@ -329,11 +331,13 @@ function RemoteBrowser(props: Props): JSX.Element {
             <>
                 <Empty />
                 <Paragraph className='cvat-remote-browser-empty'>
-                    请确保您已
+                    {t('Please, be sure you had')}
                     <Text strong>
-                        <a href={SHARE_MOUNT_GUIDE_URL}> 挂载 </a>
+                        <a target='_blank' rel='noopener noreferrer' href={SHARE_MOUNT_GUIDE_URL}>
+                            {t(' mounted ')}
+                        </a>
                     </Text>
-                    在构建 CVAT 前共享，且共享存储包含文件
+                    {t('share before you built CVAT and the shared storage contains files')}
                 </Paragraph>
             </>
         );
@@ -363,12 +367,12 @@ function RemoteBrowser(props: Props): JSX.Element {
                     <Input
                         addonBefore={<SearchOutlined />}
                         suffix={resource !== 'share' && !!resource.prefix && (
-                            <CVATTooltip title={`使用默认前缀 "${resource.prefix}"`}>
+                            <CVATTooltip title={t('Default prefix "{{prefix}}" is used', { prefix: resource.prefix })}>
                                 <InfoCircleOutlined style={{ opacity: 0.5 }} />
                             </CVATTooltip>
                         )}
                         disabled={isFetching}
-                        placeholder='按前缀搜索'
+                        placeholder={t('Search by prefix')}
                         value={curSearchString}
                         onBlur={() => resetDataSource()}
                         onPressEnter={() => resetDataSource()}
@@ -378,7 +382,7 @@ function RemoteBrowser(props: Props): JSX.Element {
                     />
                 </Col>
                 <Col>
-                    <CVATTooltip title='刷新'>
+                    <CVATTooltip title={t('Refresh')}>
                         <Button
                             disabled={isFetching}
                             onClick={() => {

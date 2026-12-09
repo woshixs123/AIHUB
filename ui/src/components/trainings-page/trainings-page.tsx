@@ -15,6 +15,8 @@ import Text from 'antd/lib/typography/Text';
 import Title from 'antd/lib/typography/Title';
 import message from 'antd/lib/message';
 import dayjs from 'dayjs';
+import { useTranslation } from 'react-i18next';
+import i18n from 'i18n';
 import { getCore } from 'cvat-core-wrapper';
 
 const core = getCore();
@@ -27,6 +29,7 @@ interface Run {
     status: 'queued' | 'running' | 'finished' | 'failed';
     progress: number;
     message: string;
+    cancelled: boolean;
     metrics: Record<string, number | null | undefined>;
     config: {
         epochs?: number;
@@ -55,23 +58,24 @@ interface Preset {
 }
 
 const STATUS_META: Record<Run['status'], { text: string; color: string }> = {
-    queued: { text: '排队中', color: 'default' },
-    running: { text: '训练中', color: 'processing' },
-    finished: { text: '已完成', color: 'success' },
-    failed: { text: '失败', color: 'error' },
+    queued: { text: 'Queued', color: 'default' },
+    running: { text: 'Training', color: 'processing' },
+    finished: { text: 'Completed', color: 'success' },
+    failed: { text: 'Failed', color: 'error' },
 };
 
 const ACTIVE = new Set(['queued', 'running']);
 
 function formatDuration(seconds: number | null | undefined): string {
     if (!seconds || seconds < 0) return '—';
-    if (seconds < 60) return `${seconds} 秒`;
+    if (seconds < 60) return i18n.t('{{seconds}} s', { seconds });
     const minutes = Math.floor(seconds / 60);
-    if (minutes < 60) return `${minutes} 分 ${seconds % 60} 秒`;
-    return `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分`;
+    if (minutes < 60) return i18n.t('{{minutes}} min {{seconds}} s', { minutes, seconds: seconds % 60 });
+    return i18n.t('{{hours}} h {{minutes}} min', { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
 }
 
 function TrainingsPage(): JSX.Element {
+    const { t } = useTranslation();
     const [runs, setRuns] = useState<Run[]>([]);
     const [loading, setLoading] = useState(false);
     const [projects, setProjects] = useState<ProjectOption[]>([]);
@@ -102,7 +106,11 @@ function TrainingsPage(): JSX.Element {
             };
             setRuns(res.data?.results ?? []);
         } catch (error) {
-            if (!silent) message.error(`加载训练列表失败：${(error as Error).message}`);
+            if (!silent) {
+                message.error(i18n.t('Failed to load the training list: {{error}}', {
+                    error: (error as Error).message,
+                }));
+            }
         } finally {
             if (!silent) setLoading(false);
         }
@@ -118,7 +126,9 @@ function TrainingsPage(): JSX.Element {
             setPresets(presetRes.data?.base_models ?? []);
             setGpu(presetRes.data?.gpu ?? { cuda: false, device_name: '' });
         } catch (error) {
-            message.error(`加载训练配置失败：${(error as Error).message}`);
+            message.error(i18n.t('Failed to load the training settings: {{error}}', {
+                error: (error as Error).message,
+            }));
         }
     }, []);
 
@@ -137,7 +147,7 @@ function TrainingsPage(): JSX.Element {
 
     const submit = useCallback(async () => {
         if (!form.projectId) {
-            message.warning('请选择项目');
+            message.warning(t('Please select a project'));
             return;
         }
         try {
@@ -154,12 +164,12 @@ function TrainingsPage(): JSX.Element {
                     device: '0',
                 },
             });
-            message.success('训练已提交，进度会自动刷新');
+            message.success(t('The training has been submitted, the progress will be refreshed automatically'));
             setCreateOpen(false);
             setForm({ ...form, name: '' });
             await fetchRuns(true);
         } catch (error) {
-            message.error(`提交失败：${(error as Error).message}`);
+            message.error(t('Failed to submit: {{error}}', { error: (error as Error).message }));
         }
     }, [form, fetchRuns]);
 
@@ -175,7 +185,7 @@ function TrainingsPage(): JSX.Element {
 
     const importModel = useCallback(async () => {
         if (!importFile) {
-            message.warning('请选择 .onnx 或 .pt 权重文件');
+            message.warning(t('Please select a .onnx or .pt weights file'));
             return;
         }
         setImporting(true);
@@ -192,15 +202,17 @@ function TrainingsPage(): JSX.Element {
             }) as { data?: { name?: string; labels?: string[] } };
             const labels = created.data?.labels ?? [];
             message.success(
-                `已导入「${created.data?.name ?? ''}」，共 ${labels.length} 个类别，` +
-                '可在任务页「操作 → 自动标注」里选用',
+                t('Imported "{{name}}": {{count}} classes. ', {
+                    name: created.data?.name ?? '',
+                    count: labels.length,
+                }) + t('You can use it in Actions → Automatic annotation on the tasks page'),
             );
             setImportOpen(false);
             setImportFile(null);
             setImportCover(null);
             setImportName('');
         } catch (error) {
-            message.error(`导入失败：${(error as Error).message}`);
+            message.error(t('Failed to import: {{error}}', { error: (error as Error).message }));
         } finally {
             setImporting(false);
         }
@@ -208,41 +220,46 @@ function TrainingsPage(): JSX.Element {
 
     const openLog = useCallback(async (run: Run) => {
         setLogRun(run);
-        setLogText('加载中…');
+        setLogText(i18n.t('Loading…'));
         try {
             const res = await core.server.request(`/api/trainings/${run.id}/log`, {
                 responseType: 'text',
             }) as { data?: string };
-            setLogText(res.data || '（空日志）');
+            setLogText(res.data || i18n.t('(empty log)'));
         } catch (error) {
-            setLogText(`读取日志失败：${(error as Error).message}`);
+            setLogText(i18n.t('Failed to read the log: {{error}}', {
+                error: (error as Error).message,
+            }));
         }
     }, []);
 
     const columns = [
         {
-            title: '训练',
+            title: t('Training'),
             key: 'name',
             render: (_: unknown, run: Run) => (
                 <Space direction='vertical' size={2}>
                     <Text strong>{run.name}</Text>
-                    <Text type='secondary'>{run.project_name || `项目 #${run.project_id}`}</Text>
+                    <Text type='secondary'>
+                        {run.project_name || t('Project #{{id}}', { id: run.project_id })}
+                    </Text>
                 </Space>
             ),
         },
         {
-            title: '状态',
+            title: t('Status'),
             dataIndex: 'status',
             width: 100,
             render: (value: Run['status'], run: Run) => {
-                // 取消后状态落成 failed（表里只有 4 种状态），展示上区分开
-                const cancelled = value === 'failed' && run.message === '已取消';
-                const meta = cancelled ? { text: '已取消', color: 'default' } : STATUS_META[value];
-                return <Tag color={meta?.color || 'default'}>{meta?.text || value}</Tag>;
+                // 取消后状态落成 failed（表里只有 4 种状态），展示上区分开。
+                // 后端为此单独返回 cancelled 字段（api/v1/trainings.py），前端不再比对中文文案。
+                const cancelled = value === 'failed' && run.cancelled;
+                const meta = cancelled ? { text: t('Cancelled'), color: 'default' } : STATUS_META[value];
+                return <Tag color={meta?.color || 'default'}>{t(meta?.text || value)}</Tag>;
             },
         },
         {
-            title: '进度',
+            title: t('Progress'),
             key: 'progress',
             width: 200,
             render: (_: unknown, run: Run) => {
@@ -258,14 +275,18 @@ function TrainingsPage(): JSX.Element {
                             status={ACTIVE.has(run.status) ? 'active' : 'normal'}
                         />
                         <Text type='secondary' className='cvat-training-epoch'>
-                            {`${epoch || 0} / ${epochs || '?'} 轮 · ${Math.round((run.progress || 0) * 100)}%`}
+                            {t('{{epoch}} / {{epochs}} epochs · {{percent}}%', {
+                                epoch: epoch || 0,
+                                epochs: epochs || '?',
+                                percent: Math.round((run.progress || 0) * 100),
+                            })}
                         </Text>
                     </Space>
                 );
             },
         },
         {
-            title: '指标',
+            title: t('Metrics'),
             key: 'metrics',
             width: 150,
             render: (_: unknown, run: Run) => {
@@ -281,20 +302,29 @@ function TrainingsPage(): JSX.Element {
             },
         },
         {
-            title: '数据 / 参数',
+            title: t('Data / Parameters'),
             key: 'config',
             width: 170,
             render: (_: unknown, run: Run) => (
                 <Space direction='vertical' size={0}>
-                    <Text type='secondary'>{`${run.config?.frames ?? '?'} 帧 · ${run.config?.classes?.length ?? '?'} 类`}</Text>
                     <Text type='secondary'>
-                        {`${run.config?.epochs ?? '?'} 轮 · ${run.config?.imgsz ?? '?'}px · batch ${run.config?.batch ?? '?'}`}
+                        {t('{{frames}} frames · {{classes}} classes', {
+                            frames: run.config?.frames ?? '?',
+                            classes: run.config?.classes?.length ?? '?',
+                        })}
+                    </Text>
+                    <Text type='secondary'>
+                        {t('{{epochs}} epochs · {{imgsz}}px · batch {{batch}}', {
+                            epochs: run.config?.epochs ?? '?',
+                            imgsz: run.config?.imgsz ?? '?',
+                            batch: run.config?.batch ?? '?',
+                        })}
                     </Text>
                 </Space>
             ),
         },
         {
-            title: '耗时',
+            title: t('Duration'),
             key: 'duration',
             width: 120,
             render: (_: unknown, run: Run) => (
@@ -306,12 +336,12 @@ function TrainingsPage(): JSX.Element {
             ),
         },
         {
-            title: '操作',
+            title: t('Actions'),
             key: 'actions',
             width: 260,
             render: (_: unknown, run: Run) => (
                 <Space size={2} wrap>
-                    <Button type='link' size='small' onClick={() => openLog(run)}>日志</Button>
+                    <Button type='link' size='small' onClick={() => openLog(run)}>{t('Log')}</Button>
                     {run.has_weights && (
                         <Button
                             type='link'
@@ -323,7 +353,7 @@ function TrainingsPage(): JSX.Element {
                                 anchor.click();
                             }}
                         >
-                            下载权重
+                            {t('Download weights')}
                         </Button>
                     )}
                     {ACTIVE.has(run.status) && (
@@ -331,9 +361,9 @@ function TrainingsPage(): JSX.Element {
                             type='link'
                             size='small'
                             danger
-                            onClick={() => act(`/api/trainings/${run.id}/cancel`, '已取消训练')}
+                            onClick={() => act(`/api/trainings/${run.id}/cancel`, t('The training has been cancelled'))}
                         >
-                            取消
+                            {t('Cancel')}
                         </Button>
                     )}
                     {!ACTIVE.has(run.status) && (
@@ -343,11 +373,11 @@ function TrainingsPage(): JSX.Element {
                             danger
                             onClick={() => {
                                 Modal.confirm({
-                                    title: `删除训练「${run.name}」？`,
-                                    content: '只删记录，磁盘上的权重和日志会保留。',
-                                    okText: '删除',
+                                    title: t('Delete the training "{{name}}"?', { name: run.name }),
+                                    content: t('Only the record is deleted, weights and logs on the disk are kept.'),
+                                    okText: t('Delete'),
                                     okButtonProps: { danger: true },
-                                    cancelText: '取消',
+                                    cancelText: t('Cancel'),
                                     onOk: async () => {
                                         await core.server.request(`/api/trainings/${run.id}`, { method: 'DELETE' });
                                         await fetchRuns(true);
@@ -355,7 +385,7 @@ function TrainingsPage(): JSX.Element {
                                 });
                             }}
                         >
-                            删除
+                            {t('Delete')}
                         </Button>
                     )}
                 </Space>
@@ -367,22 +397,23 @@ function TrainingsPage(): JSX.Element {
         <div className='cvat-trainings-page'>
             <div className='cvat-trainings-page-header'>
                 <Space size={12}>
-                    <Title level={3}>训练</Title>
+                    <Title level={3}>{t('Trainings')}</Title>
                     <Text type={gpu.cuda ? 'secondary' : 'danger'}>
                         {gpu.cuda
                             ? `GPU：${gpu.device_name}`
-                            : '未检测到可用 CUDA，训练不可用（本平台不提供 CPU 训练）'}
+                            : t('No available CUDA detected, training is unavailable '
+                                + '(this platform does not provide CPU training)')}
                     </Text>
                 </Space>
                 <Space>
-                    <Button onClick={() => fetchRuns()} loading={loading}>刷新</Button>
-                    <Button onClick={() => setImportOpen(true)}>导入模型</Button>
+                    <Button onClick={() => fetchRuns()} loading={loading}>{t('Refresh')}</Button>
+                    <Button onClick={() => setImportOpen(true)}>{t('Import model')}</Button>
                     <Button
                         type='primary'
                         disabled={!gpu.cuda}
                         onClick={() => setCreateOpen(true)}
                     >
-                        新建训练
+                        {t('New training')}
                     </Button>
                 </Space>
             </div>
@@ -394,41 +425,43 @@ function TrainingsPage(): JSX.Element {
                 dataSource={runs}
                 columns={columns}
                 pagination={false}
-                locale={{ emptyText: '还没有训练任务，点右上角「新建训练」' }}
+                locale={{ emptyText: t('No training jobs yet, click "New training" in the top right corner') }}
             />
 
             <Modal
-                title='新建 YOLO 训练'
+                title={t('New YOLO training')}
                 open={createOpen}
-                okText='开始训练'
-                cancelText='取消'
+                okText={t('Start training')}
+                cancelText={t('Cancel')}
                 onOk={submit}
                 onCancel={() => setCreateOpen(false)}
                 destroyOnClose
             >
                 <Space direction='vertical' size={12} style={{ width: '100%' }}>
                     <div>
-                        <Text strong>项目</Text>
+                        <Text strong>{t('Project')}</Text>
                         <Select
                             style={{ width: '100%', marginTop: 4 }}
-                            placeholder='选择要训练的项目'
+                            placeholder={t('Select a project to train')}
                             value={form.projectId}
                             onChange={(value: number) => setForm({ ...form, projectId: value })}
-                            options={projects.map((p) => ({ value: p.id, label: `${p.name}（#${p.id}）` }))}
+                            options={projects.map((p) => ({ value: p.id, label: `${p.name} (#${p.id})` }))}
                         />
-                        <Text type='secondary'>训练会自动导出该项目的全部图片与标注。</Text>
+                        <Text type='secondary'>
+                            {t('Training automatically exports all images and annotations of the project.')}
+                        </Text>
                     </div>
                     <div>
-                        <Text strong>训练名称</Text>
+                        <Text strong>{t('Training name')}</Text>
                         <Input
                             style={{ marginTop: 4 }}
-                            placeholder='留空则用「项目名-train」'
+                            placeholder={t('Leave empty to use "project-name-train"')}
                             value={form.name}
                             onChange={(event) => setForm({ ...form, name: event.target.value })}
                         />
                     </div>
                     <div>
-                        <Text strong>基础模型</Text>
+                        <Text strong>{t('Base model')}</Text>
                         <Select
                             style={{ width: '100%', marginTop: 4 }}
                             value={form.baseModel}
@@ -438,7 +471,7 @@ function TrainingsPage(): JSX.Element {
                     </div>
                     <Space size={12} wrap>
                         <div>
-                            <Text strong>轮数</Text>
+                            <Text strong>{t('Epochs')}</Text>
                             <InputNumber
                                 min={1}
                                 max={1000}
@@ -448,7 +481,7 @@ function TrainingsPage(): JSX.Element {
                             />
                         </div>
                         <div>
-                            <Text strong>分辨率</Text>
+                            <Text strong>{t('Image size')}</Text>
                             <InputNumber
                                 min={64}
                                 max={2048}
@@ -473,10 +506,10 @@ function TrainingsPage(): JSX.Element {
             </Modal>
 
             <Modal
-                title='导入模型'
+                title={t('Import model')}
                 open={importOpen}
-                okText={importing ? '导入中…' : '导入'}
-                cancelText='取消'
+                okText={importing ? t('Importing…') : t('Import')}
+                cancelText={t('Cancel')}
                 confirmLoading={importing}
                 onOk={importModel}
                 onCancel={() => setImportOpen(false)}
@@ -484,7 +517,7 @@ function TrainingsPage(): JSX.Element {
             >
                 <Space direction='vertical' size={12} style={{ width: '100%' }}>
                     <div>
-                        <Text strong>权重文件</Text>
+                        <Text strong>{t('Weights file')}</Text>
                         <div style={{ marginTop: 4 }}>
                             <input
                                 type='file'
@@ -498,20 +531,21 @@ function TrainingsPage(): JSX.Element {
                             />
                         </div>
                         <Text type='secondary'>
-                            支持 Ultralytics 导出的 .onnx 与 .pt；类别名会从权重元数据里读出来。
+                            {t('Supports .onnx and .pt exported by Ultralytics, '
+                                + 'class names are read from the weights metadata.')}
                         </Text>
                     </div>
                     <div>
-                        <Text strong>名称</Text>
+                        <Text strong>{t('Name')}</Text>
                         <Input
                             style={{ marginTop: 4 }}
-                            placeholder='留空则用文件名'
+                            placeholder={t('Leave empty to use the file name')}
                             value={importName}
                             onChange={(event) => setImportName(event.target.value)}
                         />
                     </div>
                     <div>
-                        <Text strong>封面（可选）</Text>
+                        <Text strong>{t('Cover (optional)')}</Text>
                         <div style={{ marginTop: 4 }}>
                             <input
                                 type='file'
@@ -520,14 +554,15 @@ function TrainingsPage(): JSX.Element {
                             />
                         </div>
                         <Text type='secondary'>
-                            模型页卡片的封面图，建议 3:2、宽 720px 以上；不传则显示灰底空占位。
+                            {t('Cover image of the model page card, 3:2 and at least 720px wide is recommended, '
+                                + 'a gray placeholder is shown if omitted.')}
                         </Text>
                     </div>
                 </Space>
             </Modal>
 
             <Modal
-                title={logRun ? `训练日志 · ${logRun.name}` : '训练日志'}
+                title={logRun ? t('Training log · {{name}}', { name: logRun.name }) : t('Training log')}
                 open={!!logRun}
                 width={900}
                 footer={null}

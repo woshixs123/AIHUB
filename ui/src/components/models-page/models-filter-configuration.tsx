@@ -4,23 +4,24 @@
 
 import { Config } from '@react-awesome-query-builder/antd';
 import asyncFetchUsers from 'components/resource-sorting-filtering/request-users';
+import i18n from 'i18n';
 
 export const config: Partial<Config> = {
     fields: {
         description: {
-            label: '描述',
+            label: i18n.t('Description'),
             type: 'text',
             valueSources: ['value'],
             operators: ['like'],
         },
         target_url: {
-            label: '目标 URL',
+            label: i18n.t('Target URL'),
             type: 'text',
             valueSources: ['value'],
             operators: ['like'],
         },
         owner: {
-            label: '拥有者',
+            label: i18n.t('Owner'),
             type: 'select',
             valueSources: ['value'],
             operators: ['select_equals'],
@@ -31,18 +32,18 @@ export const config: Partial<Config> = {
             },
         },
         updated_date: {
-            label: '最后更新',
+            label: i18n.t('Updated date'),
             type: 'datetime',
             operators: ['between', 'greater', 'greater_or_equal', 'less', 'less_or_equal'],
         },
         type: {
-            label: '类型',
+            label: i18n.t('Kind'),
             type: 'select',
             valueSources: ['value'],
             fieldSettings: {
                 listValues: [
-                    { value: '组织', title: '组织' },
-                    { value: 'project', title: '项目' },
+                    { value: 'organization', title: i18n.t('Organization') },
+                    { value: 'project', title: i18n.t('Project') },
                 ],
             },
         },

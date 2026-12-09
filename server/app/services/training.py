@@ -20,6 +20,10 @@ from app.services import task_state, yolo
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
+# 取消后仍落在 status="failed"（对外只有 4 种状态），用 message 区分。
+# 前端不再按这句中文文案判断，改为读 API 的 cancelled 字段（见 api/v1/trainings.py）。
+CANCELLED_MESSAGE = "已取消"
+
 # 预设权重：局域网首次训练需要联网下载；离线环境把 .pt 放到 models_root 下再传路径。
 PRESET_MODELS = [
     {"name": "yolo11n.pt", "label": "YOLO11n（最快，适合先跑通）"},
@@ -280,7 +284,7 @@ async def cancel_run(db: AsyncSession, run: TrainingRun) -> TrainingRun:
             except OSError:
                 pass
     run.status = "failed"
-    run.message = "已取消"
+    run.message = CANCELLED_MESSAGE
     run.ended_at = datetime.now(UTC)
     await db.commit()
     await db.refresh(run)

@@ -5,6 +5,7 @@
 
 import './styles.scss';
 import React, { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { connect } from 'react-redux';
 import Modal from 'antd/lib/modal';
 import notification from 'antd/lib/notification';
@@ -58,6 +59,7 @@ function ModelRunnerDialog(props: StateToProps & DispatchToProps): JSX.Element {
     const {
         reid, detectors, task, visible, runInference, closeDialog,
     } = props;
+    const { t } = useTranslation();
 
     const models = [...reid, ...detectors];
     const [taskInstance, setTaskInstance] = useState<Task | null>(null);
@@ -69,7 +71,7 @@ function ModelRunnerDialog(props: StateToProps & DispatchToProps): JSX.Element {
                     setTaskInstance(_task);
                 }
             }).catch((error: any) => {
-                notification.error({ message: '无法获取任务详情', description: error.toString() });
+                notification.error({ message: t('Could not get task details'), description: error.toString() });
             });
         }
     }, [visible, task]);
@@ -81,7 +83,7 @@ function ModelRunnerDialog(props: StateToProps & DispatchToProps): JSX.Element {
             footer={[]}
             onCancel={(): void => closeDialog()}
             maskClosable
-            title='自动标注'
+            title={t('Automatic annotation')}
         >
             { taskInstance ? (
                 <DetectorRunner

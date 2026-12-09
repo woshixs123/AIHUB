@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import './styles.scss';
+import i18n from 'i18n';
 import React, { RefObject } from 'react';
 
 import Tabs, { TabsProps } from 'antd/lib/tabs';
@@ -126,7 +127,7 @@ export class FileManager extends React.PureComponent<Props, State> {
 
         return {
             key: 'local',
-            label: '我的电脑',
+            label: i18n.t('My computer'),
             className: 'cvat-file-manager-local-tab',
             children: (
                 <LocalFiles
@@ -150,7 +151,7 @@ export class FileManager extends React.PureComponent<Props, State> {
     private renderShareSelector(): NonNullable<TabsProps['items']>[0] {
         return {
             key: 'share',
-            label: '已连接的文件共享',
+            label: i18n.t('Connected file share'),
             className: 'cvat-file-manager-share-tab',
             children: (
                 <RemoteBrowser
@@ -167,12 +168,12 @@ export class FileManager extends React.PureComponent<Props, State> {
 
         return {
             key: 'remote',
-            label: '远程来源',
+            label: i18n.t('Remote sources'),
             className: 'cvat-file-manager-remote-tab',
             children: (
                 <Input.TextArea
                     className='cvat-file-selector-remote'
-                    placeholder='每行输入一个URL'
+                    placeholder={i18n.t('Enter one URL per line')}
                     rows={6}
                     value={[...files.remote].join('\n')}
                     onChange={(event: React.ChangeEvent<HTMLTextAreaElement>): void => {
@@ -195,7 +196,7 @@ export class FileManager extends React.PureComponent<Props, State> {
 
         return {
             key: 'cloudStorage',
-            label: '云存储',
+            label: i18n.t('Cloud storage'),
             className: 'cvat-create-task-page-cloud-storage-tab',
             children: (
                 <CloudStorageTab

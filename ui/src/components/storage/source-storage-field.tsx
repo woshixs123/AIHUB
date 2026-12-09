@@ -4,6 +4,7 @@
 
 import './styles.scss';
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { StorageData, StorageLocation } from 'cvat-core-wrapper';
 import StorageWithSwitchField from './storage-with-switch-field';
 
@@ -20,6 +21,7 @@ export interface Props {
 }
 
 export default function SourceStorageField(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const {
         instanceId,
         switchDescription,
@@ -34,7 +36,7 @@ export default function SourceStorageField(props: Props): JSX.Element {
 
     return (
         <StorageWithSwitchField
-            storageLabel='源存储'
+            storageLabel={t('Source storage')}
             storageName='sourceStorage'
             switchName='useProjectSourceStorage'
             instanceId={instanceId}

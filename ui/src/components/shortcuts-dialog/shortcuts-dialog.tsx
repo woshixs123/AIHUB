@@ -6,6 +6,7 @@
 import Modal from 'antd/lib/modal';
 import Table from 'antd/lib/table';
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { connect } from 'react-redux';
 import { getApplicationKeyMap } from 'utils/mousetrap-react';
 import { shortcutsActions } from 'actions/shortcuts-actions';
@@ -41,6 +42,7 @@ function mapDispatchToProps(dispatch: any): DispatchToProps {
 
 function ShortcutsDialog(props: StateToProps & DispatchToProps): JSX.Element | null {
     const { visible, switchShortcutsModalVisible } = props;
+    const { t } = useTranslation();
     const keyMap = getApplicationKeyMap();
 
     const splitToRows = (data: string[]): JSX.Element[] => data.map(
@@ -55,20 +57,22 @@ function ShortcutsDialog(props: StateToProps & DispatchToProps): JSX.Element | n
 
     const columns = [
         {
-            title: '名称',
+            title: t('Name'),
             dataIndex: 'name',
             key: 'name',
         },
         {
-            title: '快捷键',
+            title: t('Shortcut'),
             dataIndex: 'shortcut',
             key: 'shortcut',
             render: splitToRows,
         },
         {
-            title: '描述',
-            dataIndex: '描述',
-            key: '描述',
+            title: t('Description'),
+            // i18n: 原先 dataIndex/key 被写成中文「描述」，而 dataSource 的字段叫 description，
+            // 该列一直渲染为空；照上游恢复成 'description'。
+            dataIndex: 'description',
+            key: 'description',
         },
     ];
 
@@ -83,7 +87,7 @@ function ShortcutsDialog(props: StateToProps & DispatchToProps): JSX.Element | n
 
     return (
         <Modal
-            title='快捷键活动列表'
+            title={t('Active list of shortcuts')}
             open={visible}
             closable={false}
             width={800}

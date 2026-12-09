@@ -5,6 +5,7 @@
 
 import './styles.scss';
 import React, { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import Form from 'antd/lib/form';
 import Select from 'antd/lib/select';
 import { CloudStorage } from 'cvat-core-wrapper';
@@ -28,6 +29,7 @@ export default function CloudStorageTab(props: Props): JSX.Element {
     const {
         formRef, cloudStorage, onSelectFiles, onSelectCloudStorage,
     } = props;
+    const { t } = useTranslation();
     const [selectedSource, setSelectedSource] = useState<string | null>(null);
 
     useEffect(() => {
@@ -54,9 +56,9 @@ export default function CloudStorageTab(props: Props): JSX.Element {
             />
             {cloudStorage ? (
                 <Form.Item
-                    label='选择数据源'
+                    label={t('Select data source')}
                     name='manifestSelect'
-                    rules={[{ required: true, message: '请指定数据源' }]}
+                    rules={[{ required: true, message: t('Please, specify a data source') }]}
                     initialValue={(cloudStorage.manifests?.length) ? cloudStorage.manifests[0] : null}
                 >
                     <Select
@@ -75,9 +77,9 @@ export default function CloudStorageTab(props: Props): JSX.Element {
 
             {cloudStorage && selectedSource ? (
                 <Form.Item
-                    label='文件'
+                    label={t('Files')}
                     name='cloudStorageFiles'
-                    rules={[{ required: true, message: '请选择文件' }]}
+                    rules={[{ required: true, message: t('Please, select a files') }]}
                 >
                     <CloudStorageBrowser
                         resource={cloudStorage}

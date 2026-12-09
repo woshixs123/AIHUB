@@ -5,6 +5,7 @@
 
 import './styles.scss';
 import React, { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Row, Col } from 'antd/lib/grid';
 import Select from 'antd/lib/select';
 import Text from 'antd/lib/typography/Text';
@@ -67,6 +68,7 @@ function DetectorRunner(props: Props): JSX.Element {
     const {
         models, withCleanup, labels, dimension, runInference,
     } = props;
+    const { t } = useTranslation();
 
     const [modelID, setModelID] = useState<string | null>(null);
     const [threshold, setThreshold] = useState<number>(0.5);
@@ -112,7 +114,7 @@ function DetectorRunner(props: Props): JSX.Element {
         if (model) {
             setModelLabels(model.labels);
             if (!model.labels.length && model.kind !== ModelKind.REID) {
-                notification.warning({ message: '此模型未指定标签' });
+                notification.warning({ message: t('This model does not have specified labels') });
             }
         } else {
             setModelLabels([]);
@@ -125,7 +127,9 @@ function DetectorRunner(props: Props): JSX.Element {
                 <Col span={4}>Model:</Col>
                 <Col span={20}>
                     <Select
-                        placeholder={dimension === DimensionType.DIMENSION_2D ? '选择模型' : '没有可用模型'}
+                        placeholder={
+                            dimension === DimensionType.DIMENSION_2D ? t('Select a model') : t('No models available')
+                        }
                         disabled={dimension !== DimensionType.DIMENSION_2D}
                         style={{ width: '100%' }}
                         onChange={(_modelID: string): void => {
@@ -146,12 +150,12 @@ function DetectorRunner(props: Props): JSX.Element {
                 <div>
                     <div className='cvat-detector-runner-mapping-header'>
                         <div>
-                            <Text strong>设置标签和属性映射</Text>
+                            <Text strong>{t('Setup mapping between labels and attributes')}</Text>
                         </div>
                         <div>
-                            <Tag>模型规格</Tag>
+                            <Tag>{t('Model spec')}</Tag>
                             <ArrowRightOutlined />
-                            <Tag>平台标注规范</Tag>
+                            <Tag>{t('Platform annotation spec')}</Tag>
                         </div>
                     </div>
                     <LabelsMapperComponent
@@ -170,7 +174,7 @@ function DetectorRunner(props: Props): JSX.Element {
                             setConvertMasksToPolygons(checked);
                         }}
                     />
-                    <Text>将掩码转换为多边形</Text>
+                    <Text>{t('Convert masks to polygons')}</Text>
                 </div>
             )}
             {isDetector && withCleanup && (
@@ -179,7 +183,7 @@ function DetectorRunner(props: Props): JSX.Element {
                         checked={cleanup}
                         onChange={(checked: boolean): void => setCleanup(checked)}
                     />
-                    <Text>清除之前的标注</Text>
+                    <Text>{t('Clean previous annotations')}</Text>
                 </div>
             )}
             {isDetector && (
@@ -197,8 +201,11 @@ function DetectorRunner(props: Props): JSX.Element {
                             />
                         </Col>
                         <Col>
-                            <Text>阈值</Text>
-                            <CVATTooltip title='检测的最小置信度阈值。留空则使用模型设置中指定的默认值'>
+                            <Text>{t('Threshold')}</Text>
+                            <CVATTooltip
+                                title={t('Minimum confidence threshold for detections. '
+                                    + 'Leave empty to use the default value specified in the model settings')}
+                            >
                                 <QuestionCircleOutlined className='cvat-info-circle-icon' />
                             </CVATTooltip>
                         </Col>
@@ -209,10 +216,10 @@ function DetectorRunner(props: Props): JSX.Element {
                 <div>
                     <Row align='middle' justify='start'>
                         <Col>
-                            <Text>阈值</Text>
+                            <Text>{t('Threshold')}</Text>
                         </Col>
                         <Col offset={1}>
-                            <CVATTooltip title='可合并形状之间的最小相似度值'>
+                            <CVATTooltip title={t('Minimum similarity value for shapes that can be merged')}>
                                 <InputNumber
                                     min={0.01}
                                     step={0.01}
@@ -229,12 +236,12 @@ function DetectorRunner(props: Props): JSX.Element {
                     </Row>
                     <Row align='middle' justify='start'>
                         <Col>
-                            <Text>最大距离</Text>
+                            <Text>{t('Maximum distance')}</Text>
                         </Col>
                         <Col offset={1}>
-                            <CVATTooltip title='可以合并的形状之间的最大距离'>
+                            <CVATTooltip title={t('Maximum distance between shapes that can be merged')}>
                                 <InputNumber
-                                    placeholder='阈值'
+                                    placeholder={t('Threshold')}
                                     min={1}
                                     value={distance}
                                     onChange={(value: number | undefined | string | null) => {

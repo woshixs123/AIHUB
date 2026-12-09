@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 
 import Text from 'antd/lib/typography/Text';
 import Upload, { RcFile } from 'antd/lib/upload';
@@ -17,8 +18,10 @@ interface Props {
 
 export default function LocalFiles(props: Props): JSX.Element {
     const { files, onUpload, many } = props;
-    const hintText = many ? '您可以上传一个或多个视频' :
-        '您可以上传包含图像的压缩包、视频或多张图像';
+    const { t } = useTranslation();
+    // 上游这里由调用方传 hint=UploadFileHints.{multi,one}（create-task-content.tsx）
+    const hintText = many ? t('You can upload one or more videos') :
+        t('You can upload an archive with images, a video, or multiple images');
 
     return (
         <>
@@ -36,13 +39,13 @@ export default function LocalFiles(props: Props): JSX.Element {
                 <p className='ant-upload-drag-icon'>
                     <InboxOutlined />
                 </p>
-                <p className='ant-upload-text'>点击或拖拽文件到此区域</p>
+                <p className='ant-upload-text'>{t('Click or drag files to this area')}</p>
                 <p className='ant-upload-hint'>{ hintText }</p>
             </Upload.Dragger>
             {files.length >= 5 && (
                 <>
                     <br />
-                    <Text className='cvat-text-color'>{`已选择 ${files.length} 个文件`}</Text>
+                    <Text className='cvat-text-color'>{t('{{count}} files selected', { count: files.length })}</Text>
                 </>
             )}
         </>
