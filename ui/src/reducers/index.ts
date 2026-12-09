@@ -781,12 +781,14 @@ export enum ActiveControl {
     OPENCV_TOOLS = 'opencv_tools',
 }
 
+// i18n：枚举值本身是逻辑（用于比较、持久化），一律取上游英文原文；
+// 需要显示的地方（states-ordering-selector.tsx）用 t(值) 现翻。
 export enum StatesOrdering {
-    ID_DESCENT = 'ID - 降序',
-    ID_ASCENT = 'ID - 升序',
-    UPDATED = '更新时间',
-    Z_ORDER = 'Z 序',
-    LABEL_NAME = '标签名称',
+    ID_DESCENT = 'ID - descent',
+    ID_ASCENT = 'ID - ascent',
+    UPDATED = 'Updated time',
+    Z_ORDER = 'Layer',
+    LABEL_NAME = 'Label name',
 }
 
 export enum ContextMenuType {
@@ -801,7 +803,7 @@ export enum Rotation {
 
 export enum NavigationType {
     REGULAR = 'regular',
-    FILTERED = '已筛选',
+    FILTERED = 'filtered',
     EMPTY = 'empty',
     CHAPTER = 'chapter',
 }
@@ -943,13 +945,14 @@ export interface AnnotationState {
     workspace: Workspace;
 }
 
+// i18n：同 StatesOrdering，枚举值取上游英文原文，显示处用 t(值) 现翻。
 export enum Workspace {
-    STANDARD3D = '标准 3D',
-    STANDARD = '标准',
-    ATTRIBUTES = '属性标注',
-    SINGLE_SHAPE = '单形状',
-    TAGS = '标签标注',
-    REVIEW = '审核',
+    STANDARD3D = 'Standard 3D',
+    STANDARD = 'Standard',
+    ATTRIBUTES = 'Attribute annotation',
+    SINGLE_SHAPE = 'Single shape',
+    TAGS = 'Tag annotation',
+    REVIEW = 'Review',
 }
 
 export enum GridColor {

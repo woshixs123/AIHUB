@@ -8,6 +8,7 @@ import { Request } from './request';
 import { RequestError } from './exceptions';
 import { PaginatedResource } from './core-types';
 import config from './config';
+import { t } from './i18n';
 
 const REQUESTS_COUNT = 5;
 const PROGRESS_EPS = 25;
@@ -129,7 +130,7 @@ class RequestsManager {
                                 .forEach((update) => update(new Request({
                                     ...request.toJSON(),
                                     status: RQStatus.FAILED,
-                                    message: `无法获取请求 ${requestID} 的状态。${error.toString()}`,
+                                    message: t('Could not get a status of the request {{id}}. {{error}}', { id: requestID, error: error.toString() }),
                                 })));
                         }
 

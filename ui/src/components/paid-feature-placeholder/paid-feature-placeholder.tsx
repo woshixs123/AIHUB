@@ -11,6 +11,7 @@ import { Row, Col } from 'antd/es/grid';
 import './styles.scss';
 import CVATMarkdown from 'components/common/cvat-markdown';
 import config from 'config';
+import i18n from 'i18n';
 
 interface Props {
     featureDescription: string;
@@ -26,21 +27,23 @@ function PaidFeaturePlaceholder(props: Readonly<Props>): JSX.Element | null {
         <div className='cvat-paid-feature-placeholder-wrapper'>
             <Card
                 className='cvat-paid-feature-placeholder'
-                cover={<img src='/assets/paid-feature.png' alt='付费功能示意图' />}
+                // alt 照上游原文（上游是占位文案 'some text'）
+                cover={<img src='/assets/paid-feature.png' alt={i18n.t('some text')} />}
             >
                 <Row className='cvat-paid-feature-placeholder-inner-wrapper'>
                     <Col span={24}>
                         <Row justify='center'>
                             <Col className='cvat-paid-feature-placeholder-title'>
                                 <Text>
-                                    你发现了一个高级功能
+                                    {i18n.t('You discovered a premium feature')}
                                 </Text>
                             </Col>
                         </Row>
                         <Row justify='center'>
                             <Col className='cvat-paid-feature-placeholder-description'>
                                 <CVATMarkdown>
-                                    {featureDescription}
+                                    {/* config 里存的是英文原文，这里按当前语言翻译 */}
+                                    {i18n.t(featureDescription)}
                                 </CVATMarkdown>
                             </Col>
                         </Row>
@@ -55,7 +58,7 @@ function PaidFeaturePlaceholder(props: Readonly<Props>): JSX.Element | null {
                                         window.open(url, '_blank');
                                     }}
                                 >
-                                    查看定价
+                                    {i18n.t('Check pricing')}
                                 </Button>
                             </Col>
                         </Row>

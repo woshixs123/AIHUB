@@ -2,10 +2,12 @@
 //
 // SPDX-License-Identifier: MIT
 
+import i18n from 'i18n';
+
 export async function toClipboard(text: string): Promise<boolean> {
     const fallback = (): boolean => {
         // eslint-disable-next-line
-        window.prompt('浏览器不允许访问剪贴板，请手动复制', text);
+        window.prompt(i18n.t('Browser Clipboard API not allowed, please copy manually'), text);
         return false;
     };
 

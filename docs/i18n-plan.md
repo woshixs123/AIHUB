@@ -1,6 +1,6 @@
 # AIHUB 中英文 i18n 引入方案
 
-> 状态：**已评审，决策已定（2026-12-09）** · 待实施
+> 状态：**P0–P7 全部完成（2026-12-09）** · 已实施并通过验收（见 §7 P7 验收结果）
 > 参照：`cvat-src`（CVAT 2.84.1-alpha，HEAD `e13066f`）+ 本项目当前源码
 > 结论先行：**上游没有可移植的 i18n 实现**，本项目需要"自建基础设施 + 复用上游英文原文作 key"。
 
@@ -379,6 +379,38 @@ const STATUS_LABEL: Record<string, string> = { annotation: t('Annotation'), ... 
   与 ultralytics 自己的英文输出混排。
 - 所有 `logger.*` 的运维日志保持中文（不面向终端用户）。
 
+**P7 落地情况（2026-12-09，收尾）**：
+
+- **前端中文残留清零**：`node scripts/i18n-check.mjs` 的 `cjk` 检查从"只查迁移清单"
+  改为**全站 535 个 ts/tsx 全量扫描**，扫出的 88 处残留全部迁移完毕（34 个文件）。
+  `ui/src/i18n/migrated-files.json` 已删除，脚本不再读它。
+- **`i18n-ignore` 豁免机制**：`DEFAULT_PROJECT_SUBSETS = ['训练','测试','验证']` 这类
+  "数据而非文案"的常量（写进 DB、按字符串比较）在目标行或上一行写 `i18n-ignore` 标注豁免。
+  **踩坑**：脚本是"先去注释再扫 CJK"，标记写在注释里会被一起抹掉 —— 必须回**原始文本**
+  匹配标记（现在同时保留 `stripped` 与 `rawText` 两份内容）。
+- **动态 key 的判定**：`t(StatesOrdering.ID_ASCENT)` / `i18n.t(shapeType.toUpperCase())` /
+  `i18n.t(featureDescription)` 这类把枚举值、常量当 key 传的写法，静态扫描看不到调用点，
+  原先会报一堆"未被使用"。现在两道措施：
+  1. 收集源码里**所有字符串字面量**（含 `'a' + 'b'` 相邻拼接合并），词表 key 命中字面量
+     即视为"字面量 + 动态 t()"使用，不报死词条（当前 15 条）；
+  2. 拼出来的 key（如 `shapeType.toUpperCase()` → `RECTANGLE`）登记在 `DYNAMIC_KEYS`。
+- **文案即逻辑的收尾**：`reducers/index.ts` 的 `StatesOrdering` / `Workspace` /
+  `ColorBy` / `NavigationType` 等枚举**值**一律改回上游英文（`'ID - ascent'`、`'Layer'`、
+  `'Standard 3D'`、`'filtered'`），显示处才 `t(值)`；这样中英文切换不会污染比较与持久化。
+- **本轮迁移的残留分布**（供回溯）：`actions/*`（annotation/tasks/csv-export/invitations/
+  organization）、`reducers/import-reducer`、`components/{bulk-progress,bulk-wrapper,
+  email-confirmation-pages×3,export-csv-button-hoc,layout-grid,md-guide×2,profile-page×5,
+  reset-password-confirm-page×2,selectors/organization-selector}`、`utils/{fetch,quality,
+  to-clipboard,opencv-wrapper×2}`、`aihub-core/annotations-actions/actions-worker`、
+  `admin/components/ui/{pagination,password-input,sidebar}`、`utils/modals.ts`。
+  英文原文全部照 `cvat-src` 同名文件；上游没有的（OpenCV 静态资源自检、admin 的 shadcn
+  组件 aria 文案）自撰并在代码里标 `i18n: 上游无对应（本项目新增）`。
+- **worker 里的文案**：`actions-worker.ts` 是 Web Worker，宿主的翻译函数注入不到里面，
+  与上游一致直接用英文（`Unknown error`），不参与双语。
+- **已知遗留（P7 明确不做）**：见上方"已知边界"四条（cli / backup ignored / 训练日志 /
+  logger），以及**已经落库的历史文案**——请求卡片 `Request.message`、`audit_logs.summary`
+  都是"写入时语言"的快照，切到英文后旧记录仍显示中文，这是 P6 的既定设计，不重写历史。
+
 ### 4.10 用户偏好持久化
 
 **一期（推荐先做）**：仅 `localStorage`，零迁移。
@@ -399,7 +431,7 @@ const STATUS_LABEL: Record<string, string> = { annotation: t('Annotation'), ... 
 | **P4 新增功能** ✅ | `trainings-page`、`models-page`、`model-runner-modal`、`storage`、`file-manager`、`shortcuts-dialog` | ~250 | ~25 | 1.5 天 |
 | **P5 管理后台** ✅ | `src/admin/**`（170 条）+ 双语邮件模板编辑 | ~180 | ~15 | 1.5 天 |
 | **P6 后端** ✅ | `api/v1`(214) + `services`(256) + `schemas/models`(30) + 邮件模板 | ~500 | ~45 | 2.5 天 |
-| **P7 收尾** | 全量残留扫描、双语截图回归、文档（key 规范/新增语言流程） | — | — | 1 天 |
+| **P7 收尾** ✅ | 全量残留扫描（88 处→0）、`i18n-ignore` 豁免、动态 key 判定、双语截图回归、文档 | 88 处 | 34 | 已完成 |
 | **合计** | | **~2167 + 617** | **~260** | **~15.5 天** |
 
 > 工时是"一人专注"的粗估，不含翻译审校往返。若启用 §6.4 的上游英文回填，P2/P3 可压缩约 30–40%。
@@ -434,22 +466,27 @@ ESLint 配置，为一条 CJK 规则引入整套 lint 工具链不划算，独�
 
 | 检查项 | 作用 | 失败条件 |
 |---|---|---|
-| `keys` | 源码里 `t('...')` 用到的 key，`zh.json` 必须覆盖 | 缺译文 |
+| `keys` | 源码里 `t('...')` / `<Trans i18nKey>` 用到的 key，`zh.json` 必须覆盖 | 缺译文 |
 | `untranslated` | `zh.json` 的值不能等于 key、必须含中文 | 未翻译 / 空值 |
 | `interp` | key 与译文里的 `{{变量}}` 集合必须一致 | 漏变量（会显示 `{{name}}`） |
-| `cjk` | **已迁移清单里的文件**不得有中文字面量 | 残留中文 |
+| `cjk` | **全站 ts/tsx** 不得有中文字面量（注释、`中文` 语言项、`i18n-ignore` 豁免行除外） | 残留中文 |
 
-另外两条 warn（不阻断）：`zh.json` 里未被源码引用的 key、`en.json` 里未被引用的 key —— 用来防词表腐烂。
+另外两类 warn（不阻断）：`zh.json` 里未被源码引用的 key、`en.json` 里未被引用的 key —— 用来防词表腐烂。
 
-**为什么 CJK 检查只查清单**：迁移期全站必然还有中文，全量扫描会让构建永久失败。
-清单在 `ui/src/i18n/migrated-files.json`，**每迁完一批就往里加文件**，P7 时删掉该文件改为全量扫描。
-这一机制取代了原计划的"ESLint 已迁移目录 error / 未迁移目录 warn"。
+**P7 起 cjk 改为全量扫描**。迁移期（P0–P6）曾用 `ui/src/i18n/migrated-files.json` 清单控制范围，
+P7 清零后清单已删除；若将来还有大批量未迁移的子系统，可重新引入同类机制，但**不要**让全站长期处于
+"检查不通过"状态，否则门禁形同虚设。
 
 **扫描实现要点**（改脚本时别踩）：
 - 必须**逐行去掉注释再匹配 key**，否则 `i18n/index.ts` 顶部注释里的 `t('Delete the task?')`
   会被当成真实引用（P0 实际踩过）。
 - 正则要同时认 `t('...')` 与 `i18n.t('...')`，且前面不能是标识符或点（否则 `format(`、`foo.t(` 误报）。
 - `中文` 单独作为语言菜单项是白名单（母语写法不翻译）。
+- **`i18n-ignore` 标记必须回原始文本匹配**：脚本先去注释再扫 CJK，标记本身写在注释里，
+  在 `stripped` 内容里已经被抹成空格（P7 踩过，表现为"标了豁免却照样报错"）。
+- **死词条判定要看字面量**：`t(枚举值)` 这类动态调用静态扫不到，若只按 `t('...')` 统计会把
+  几十条在用词条报成"未被使用"。现在收集全部字符串字面量（含 `'a' + 'b'` 拼接合并），命中即不算死词条；
+  运行时拼出来的（如 `shapeType.toUpperCase()`）登记在脚本顶部的 `DYNAMIC_KEYS`。
 
 ### 6.3 CJK 白名单（代替 ESLint 门禁）
 
@@ -469,6 +506,53 @@ scripts/i18n-backfill.mjs
 - 命中率预期：核心组件（labels-editor、annotation-page、tasks/projects/jobs-page）60–80%。
 - 未能命中的（本项目新增：训练/模型/请求/admin/备份导入）人工写英文。
 - 注意：汉化时做过"意译/合并"的地方，回填只能作候选，需人工确认。
+- **实际做法**：P1–P7 全程是"人工回到同名上游文件取英文原文"，没有再写回填脚本
+  （回填需要 JSX 结构对齐，命中率不稳定，人工取反而更快也更准）。这条脚本需求作废。
+
+### 6.5 新增文案规范（写代码时照这个来）
+
+**唯一强制规则：英文文案以 `cvat-src`（CVAT 2.84.1-alpha）为唯一真源。**
+
+1. **上游存在的界面元素**：英文必须逐字照抄上游**同名相对路径**文件
+   （本项目 `ui/src/<path>` ↔ 上游 `cvat-ui/src/<path>`），不意译、不改大小写/标点。
+   写法是 `t('上游英文原文')`，`zh.json` 的 value 放中文。
+2. **上游没有的（本项目新增）**：自撰英文，代码处标注 `// i18n: 上游无对应（本项目新增）`。
+3. **上游有、本项目曾意译/合并的**：以上游英文为准改回来；中文译文随之调整到语义一致。
+4. **严禁**：自组英文当 key、机器翻译当 key、只改中文不动英文。
+5. **调用方式**：
+   - 组件内 `const { t } = useTranslation()`（切语言要重渲染，必须用 hook）；
+   - 组件外（action / reducer / utils / antd 静态方法）`import i18n from 'i18n'` → `i18n.t(...)`，
+     或 `import { t } from 'i18n'`；
+   - 句子中间夹组件用 `<Trans i18nKey='... <0></0> ...' components={[...]} />`（见 §3.2 P1 记录）。
+6. **插值**：一律 `t('{{count}} objects', { count })`，不要 `t(a) + b`、不要模板串拼 key。
+   中英语序不同的整句用 `<Trans>`；显示名与 URL 要拆成两个变量（`{{type}}` / `{{typePath}}`）。
+7. **枚举值、URL、状态码不翻译**：它们是逻辑（比较、持久化、路由），只在显示处 `t(值)`。
+   例：`StatesOrdering.ID_ASCENT = 'ID - ascent'`，渲染时 `t(StatesOrdering.ID_ASCENT)`。
+8. **数据不是文案**：写进数据库再按字符串比较的值（如项目子集名 `训练/测试/验证`）不翻译，
+   在该行或上一行标 `i18n-ignore`。
+9. **新增 key 必须同批进 `zh.json`**，否则 `npm run build` 的 prebuild 直接失败；
+   英文不要写进 `en.json`（空表示"回落 key 本身"，即英文原文）。
+10. **自检**：任取一条 `t('...')`，`grep -rn "这句英文" /c/Users/LWYQ/Desktop/cvat-src/cvat-ui/src`
+    应能命中；命中不到就说明要么写错了，要么是新增文案（需按第 2 条标注）。
+
+### 6.6 新增第三种语言的流程
+
+结构上已经是多语言（`SUPPORTED_LANGUAGES` + `resources`），加一门语言约半天：
+
+1. `ui/src/i18n/locales/` 复制 `zh.json` 为 `xx.json`，按行翻译 value（key 不动）。
+2. `i18n/index.ts`：`SUPPORTED_LANGUAGES` 加 `'xx'`，`normalizeLanguage` 认它的前缀，
+   `resources` / `supportedLngs` 加该语言。
+3. `utils/dayjs-wrapper.ts`：`dayjsLocaleOf` 加映射并 `import 'dayjs/locale/xx'`；
+   日期格式若该语言需要不同写法，在同一个文件里按 locale 分支（不要散落到组件里）。
+4. `I18nProvider`（`ui/src/index.tsx`）的 antd locale 映射加 `xx`（antd 无对应语言时回落 `enUS`）。
+5. 语言菜单：`components/header/header.tsx`（用户菜单「语言 / Language」）、
+   `components/signing-common/signing-layout.tsx`（登录页右上角）、
+   `admin/components/Sidebar/Language.tsx` 各加一项（显示名用该语言母语写法，如 `日本語`，
+   这类字面量在门禁里走 `中文` 同款白名单）。
+6. `admin.html` / `index.html` 无需改；`document.title` 走 `t()` 自动跟随。
+7. 跑 `node scripts/i18n-check.mjs`：新语言的值必须全部非空、`{{变量}}` 集合与 key 一致。
+8. 后端若要支持：`server/app/locales/messages.py` 每条加一档、`i18n.py` 的 `SUPPORTED` 加语言、
+   邮件模板 `TEMPLATES` 的 `{zh,en}` 变成三档（`default()` / `resolve()` 已按语言档取值，无需改逻辑）。
 
 ---
 
@@ -485,6 +569,23 @@ scripts/i18n-backfill.mjs
 **回归手段**
 - 复用现有无头浏览器脚本 `.workbuddy/tmp/pw/probe.js`（cookie 注入 + pageerror 收集 + 截图），扩展 `LANG=en` 参数，对 8 个关键路由跑双语快照，比对 `body.innerText` 是否含 CJK。
 - 标注页需额外检查画布内文本（canvas 上绘制的提示不在 DOM 里，靠截图人工确认）。
+
+**P7 验收结果（2026-12-09）**
+
+| 项 | 结果 |
+|---|---|
+| 门禁 `node scripts/i18n-check.mjs` | **通过**：535 文件 / 1759 key / zh.json 1774 条，0 error、3 warn（3 条都是"译文不含中文"的纯标点/占位句，刻意如此） |
+| `npx tsc --noEmit` | 通过 |
+| `npm run build`（含 prebuild 门禁） | 通过 |
+| 双语回归脚本 | `.workbuddy/tmp/pw/p7-regression.js`：`/tasks`、`/projects`、`/jobs`、`/requests`、`/models`、`/trainings`、`/profile`、`/tasks/10`、`/admin` 共 9 条路由 × 中英各 1 次；英文模式下仅 2 处中文，且都是**落库的历史文案**（请求卡片"已导出 48 帧、101 个框"、审计日志"清理 0 条"），符合 P6 既定设计 |
+| 标注页（canvas 文本） | `p7-annotation.js` + 截图：英文模式下 DOM 与画布（`POLYGON SHAPE` 等）均无中文 |
+| antd / dayjs / `<html lang>` | 分页器 en=`10 / page`、zh=`10 条/页`；`<html lang>` = `en` / `zh-CN` |
+| 后端 | `/api/tasks/99999`：默认 `任务不存在`、`X-Locale: en` / `Accept-Language: en` → `Task not found`、`X-Locale` 能覆盖 `Accept-Language` |
+| 后台配置项 label | `site_name`：en=`Site name`、zh=`站点全称` |
+| 邮件模板 | 4 个模板均返回 `locales.{zh,en}`；`/preview?locale=en` 主题 `Confirm your email address` 且正文无中文；`locale=zh` 正常 |
+
+日期格式说明：预期中的 `utils/format-date.ts` 收敛**没有做**，也不需要 —— 上游本来就用
+dayjs 的 `format('MMM Do YYYY HH:mm')` 之类，跟着 `dayjs.locale()` 自动切换语言，不存在硬编码中文格式。
 
 ---
 
@@ -513,7 +614,7 @@ scripts/i18n-backfill.mjs
 | M2 | P1 完成 | 登录 + 导航 + 通知双语可用 |
 | M3 | P2+P3 完成 | 标注主流程双语可用（最大里程碑） |
 | M4 | P4+P5 完成 | 训练/模型/后台双语可用 |
-| M5 | P6+P7 完成 | 后端消息/邮件双语，全量残留清零 |
+| M5 ✅ | P6+P7 完成 | 后端消息/邮件双语，全量残留清零 |
 
 建议节奏：M1–M2 连续做（基础设施与首批必须一起交付，否则门禁无意义）；M3 单独评审一次（标注页改动面最大，回归成本高）。
 

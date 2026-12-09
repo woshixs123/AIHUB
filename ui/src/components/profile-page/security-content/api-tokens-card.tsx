@@ -20,6 +20,7 @@ import {
 } from '@ant-design/icons';
 import type { ColumnType } from 'antd/lib/table';
 
+import i18n from 'i18n';
 import { CombinedState } from 'reducers';
 import { ApiToken, ApiTokenModifiableFields } from 'cvat-core-wrapper';
 import {
@@ -84,15 +85,15 @@ function ApiTokensCard(): JSX.Element {
 
     const onRevokeToken = useCallback((token: ApiToken): void => {
         Modal.confirm({
-            title: '撤销 API 令牌',
-            content: `确定要撤销令牌"${token.name}"吗？此操作无法撤销。`,
-            okText: '撤销',
+            title: i18n.t('Revoke API Token'),
+            content: i18n.t('Are you sure you want to revoke the token "{{name}}"? This action cannot be undone.', { name: token.name }),
+            okText: i18n.t('Revoke'),
             okButtonProps: {
                 type: 'primary',
                 danger: true,
                 className: 'cvat-api-token-revoke-button',
             },
-            cancelText: '取消',
+            cancelText: i18n.t('Cancel'),
             onOk: () => {
                 dispatch(revokeApiTokenAsync(token, () => {
                     dispatch(getApiTokensAsync());
@@ -129,7 +130,7 @@ function ApiTokensCard(): JSX.Element {
 
     const apiTokenColumns: ColumnType<RowData>[] = [
         {
-            title: '名称',
+            title: i18n.t('Name'),
             dataIndex: 'name',
             key: 'name',
             width: 250,
@@ -137,7 +138,7 @@ function ApiTokensCard(): JSX.Element {
             className: 'cvat-api-token-name',
         },
         {
-            title: '权限',
+            title: i18n.t('Permissions'),
             dataIndex: 'readOnly',
             key: 'readOnly',
             align: 'center' as const,
@@ -146,19 +147,19 @@ function ApiTokensCard(): JSX.Element {
                 return a.readOnly ? -1 : 1;
             },
             filters: [
-                { text: '只读', value: true },
-                { text: '读写', value: false },
+                { text: i18n.t('Read Only'), value: true },
+                { text: i18n.t('Read/Write'), value: false },
             ],
             onFilter: (value: boolean | Key, record: RowData) => record.readOnly === value,
             render: (readOnly: boolean) => (
                 <Tag color={readOnly ? 'blue' : 'orange'}>
-                    {readOnly ? '只读' : '读写'}
+                    {readOnly ? i18n.t('Read Only') : i18n.t('Read/Write')}
                 </Tag>
             ),
             className: 'cvat-api-token-permissions',
         },
         {
-            title: '创建时间',
+            title: i18n.t('Created'),
             dataIndex: 'createdDate',
             key: 'createdDate',
             sorter: (a: RowData, b: RowData) => new Date(a.createdDate).getTime() - new Date(b.createdDate).getTime(),
@@ -166,7 +167,7 @@ function ApiTokensCard(): JSX.Element {
             className: 'cvat-api-token-created-date',
         },
         {
-            title: '过期时间',
+            title: i18n.t('Expires'),
             dataIndex: 'expiryDate',
             key: 'expiryDate',
             sorter: (a: RowData, b: RowData) => {
@@ -176,12 +177,12 @@ function ApiTokensCard(): JSX.Element {
                 return new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime();
             },
             render: (date: string | null) => (
-                date ? new Date(date).toLocaleDateString() : <Text underline>从不</Text>
+                date ? new Date(date).toLocaleDateString() : <Text underline>{i18n.t('Never')}</Text>
             ),
             className: 'cvat-api-token-expire-date',
         },
         {
-            title: '最后使用',
+            title: i18n.t('Last Used'),
             dataIndex: 'lastUsedDate',
             key: 'lastUsedDate',
             sorter: (a: RowData, b: RowData) => {
@@ -190,11 +191,11 @@ function ApiTokensCard(): JSX.Element {
                 if (!b.lastUsedDate) return -1;
                 return new Date(a.lastUsedDate).getTime() - new Date(b.lastUsedDate).getTime();
             },
-            render: (date: string | null) => (date ? new Date(date).toLocaleDateString() : '从不'),
+            render: (date: string | null) => (date ? new Date(date).toLocaleDateString() : i18n.t('Never')),
             className: 'cvat-api-token-last-used',
         },
         {
-            title: '操作',
+            title: i18n.t('Actions'),
             key: 'actions',
             align: 'center' as const,
             width: 60,
@@ -204,13 +205,13 @@ function ApiTokensCard(): JSX.Element {
                         items: [
                             {
                                 key: 'edit',
-                                label: '编辑',
+                                label: i18n.t('Edit'),
                                 onClick: () => onEditToken(row.token),
                             },
                             { type: 'divider' },
                             {
                                 key: 'revoke',
-                                label: '撤销',
+                                label: i18n.t('Revoke'),
                                 onClick: () => onRevokeToken(row.token),
                             },
                         ],
@@ -230,25 +231,21 @@ function ApiTokensCard(): JSX.Element {
                 title={(
                     <Row className='cvat-security-api-tokens-card-title' justify='space-between'>
                         <Col>
-                            <Title level={5}>个人访问令牌 (PATs)</Title>
+                            <Title level={5}>{i18n.t('Personal Access Tokens (PATs)')}</Title>
                             <CVATTooltip
                                 title={(
                                     <Row className='cvat-api-tokens-tooltip-inner'>
                                         <Row>
                                             <Col>
                                                 <Text>
-                                                    个人访问令牌 (PATs) 是文本字符串，
-                                                    可以代替用户名/邮箱和密码进行身份验证。
-                                                    它们允许通过各种客户端与 CVAT 服务器 API 交互，
-                                                    包括自定义脚本、CVAT Python SDK 和 CVAT CLI。
+                                                    {i18n.t('Personal Access Tokens (PATs) are text strings that can be used for authentication instead of a username/email and password. They allow interaction with the CVAT server API via various clients, including custom scripts, the CVAT Python SDK, and the CVAT CLI.')}
                                                 </Text>
                                             </Col>
                                         </Row>
                                         <Row>
                                             <Col>
                                                 <Text>
-                                                    为了提高安全性，每个令牌可以设置过期日期和受限权限。
-                                                    用户可以随时创建或撤销令牌。
+                                                    {i18n.t('For additional security, each token can have an expiration date and restricted permissions. Users can create or revoke tokens at any time.')}
                                                 </Text>
                                             </Col>
                                         </Row>
@@ -281,7 +278,7 @@ function ApiTokensCard(): JSX.Element {
                     />
                 ) : (
                     <CVATTable
-                        tableTitle={<Title level={5}>现有令牌</Title>}
+                        tableTitle={<Title level={5}>{i18n.t('Existing Tokens')}</Title>}
                         className='cvat-api-tokens-table'
                         csvExport={{ filename: 'access_tokens.csv' }}
                         columns={apiTokenColumns}

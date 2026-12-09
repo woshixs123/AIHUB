@@ -8,6 +8,7 @@ import {
     Job, Task, ActionParameterType, BaseCollectionAction,
     ObjectType, ObjectState, Source, ShapeType,
 } from 'cvat-core-wrapper';
+import i18n from 'i18n';
 
 type Collection = Parameters<BaseCollectionAction['run']>[0]['collection'];
 type Track = Collection['tracks'][0];
@@ -64,7 +65,7 @@ export default class OpenCVTrackerMIL extends BaseCollectionAction {
         }
 
         if (number >= this.#targetFrame) {
-            throw new Error('当前 OpenCV 构建不支持向后跟踪');
+            throw new Error(i18n.t('OpenCV tracking backward is not supported'));
         }
 
         const frameNumbers = this.#instance instanceof Job ?

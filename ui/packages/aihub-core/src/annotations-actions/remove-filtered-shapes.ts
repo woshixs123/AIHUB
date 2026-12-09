@@ -4,6 +4,7 @@
 
 import { BaseShapesAction, ShapesActionInput, ShapesActionOutput } from './base-shapes-action';
 import { ActionParameters } from './base-action';
+import { t } from '../i18n';
 
 export class RemoveFilteredShapes extends BaseShapesAction {
     public async init(): Promise<void> {
@@ -32,7 +33,7 @@ export class RemoveFilteredShapes extends BaseShapesAction {
     }
 
     public get name(): string {
-        return '删除筛选出的形状';
+        return t('Remove filtered shapes');
     }
 
     public get parameters(): ActionParameters | null {

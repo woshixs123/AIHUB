@@ -5,6 +5,7 @@
 import { ActionUnion, ThunkAction, createAction } from 'utils/redux';
 import { CombinedState, InvitationsQuery } from 'reducers';
 import { Invitation, Organization, getCore } from 'cvat-core-wrapper';
+import i18n from 'i18n';
 
 const cvat = getCore();
 
@@ -71,7 +72,7 @@ export function getInvitationsAsync(query: Partial<InvitationsQuery>, showNotifi
             if (error instanceof Error) {
                 dispatch(invitationActions.getInvitationsFailed(error.message));
             } else {
-                dispatch(invitationActions.getInvitationsFailed('未知错误'));
+                dispatch(invitationActions.getInvitationsFailed(i18n.t('Unknown error')));
             }
         }
     };

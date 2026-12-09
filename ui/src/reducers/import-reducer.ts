@@ -7,6 +7,7 @@ import { ImportActions, ImportActionTypes } from 'actions/import-actions';
 import { RequestInstanceType } from 'actions/requests-actions';
 import { ProjectOrTaskOrJob } from 'cvat-core-wrapper';
 import { getInstanceType } from 'actions/common';
+import i18n from 'i18n';
 import { ImportState } from '.';
 
 const defaultProgress = 0.0;
@@ -97,7 +98,7 @@ export default (state: ImportState = defaultState, action: ImportActions): Impor
             if (activitiesField === 'projects') {
                 updatedActivity = {
                     ...updatedActivity,
-                    status: '正在上传文件到服务器',
+                    status: i18n.t('The file is being uploaded to the server'),
                     progress: defaultProgress,
                 };
                 return {

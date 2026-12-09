@@ -13,6 +13,7 @@ import { CopyOutlined } from '@ant-design/icons';
 
 import { ApiToken } from 'cvat-core-wrapper';
 import { toClipboard } from 'utils/to-clipboard';
+import { useTranslation } from 'react-i18next';
 
 interface Props {
     visible: boolean;
@@ -23,6 +24,7 @@ interface Props {
 function ApiTokenCreatedModal({
     visible, token, onClose,
 }: Props): JSX.Element {
+    const { t } = useTranslation();
     const [copied, setCopied] = useState(false);
     const { value: tokenValue } = token;
 
@@ -38,7 +40,7 @@ function ApiTokenCreatedModal({
 
     return (
         <Modal
-            title='您的令牌已就绪'
+            title={t('Your token is ready')}
             open={visible}
             onCancel={onClose}
             footer={[
@@ -78,7 +80,7 @@ function ApiTokenCreatedModal({
                             onClick={handleCopyToClipboard}
                             className='cvat-api-token-copy-button'
                         >
-                            {copied ? 'Copied!' : '复制'}
+                            {copied ? t('Copied!') : t('Copy')}
                         </Button>
                     </Space.Compact>
                 </div>

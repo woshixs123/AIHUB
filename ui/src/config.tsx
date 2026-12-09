@@ -5,6 +5,8 @@
 
 import React from 'react';
 
+import i18n from 'i18n';
+
 const NO_BREAK_SPACE = '\u00a0';
 const UNDEFINED_ATTRIBUTE_VALUE = '__undefined__';
 const CHANGELOG_URL = 'https://github.com/cvat-ai/cvat/blob/develop/CHANGELOG.md';
@@ -23,8 +25,11 @@ const DATASET_MANIFEST_GUIDE_URL = 'https://docs.cvat.ai/docs/manual/advanced/da
 const CANVAS_BACKGROUND_COLORS = ['#ffffff', '#f1f1f1', '#e5e5e5', '#d8d8d8', '#CCCCCC', '#B3B3B3', '#999999'];
 const NEW_LABEL_COLOR = '#b3b3b3';
 const LATEST_COMMENTS_SHOWN_QUICK_ISSUE = 3;
-const QUICK_ISSUE_INCORRECT_POSITION_TEXT = '位置错误';
-const QUICK_ISSUE_INCORRECT_ATTRIBUTE_TEXT = '属性错误';
+const QUICK_ISSUE_INCORRECT_POSITION_TEXT = 'Wrong position';
+const QUICK_ISSUE_INCORRECT_ATTRIBUTE_TEXT = 'Wrong attribute';
+// 子集名是数据（写进项目/任务的 subset 字段并按字符串比较），不是界面文案，
+// 已有数据为中文，改成英文会让新旧项目混排，故保持中文。
+// i18n-ignore 数据而非界面文案（上游默认值见 cvat-ui/src/config.tsx 的 DEFAULT_PROJECT_SUBSETS）
 const DEFAULT_PROJECT_SUBSETS = ['训练', '测试', '验证'];
 const CANVAS_WORKSPACE_ROWS = 12;
 const CANVAS_WORKSPACE_COLS = 12;
@@ -52,18 +57,22 @@ const DEFAULT_AWS_REGIONS: string[][] = [
     ['sa-east-1', 'South America (São Paulo)'],
 ];
 
+// i18n: 上游无对应（本项目新增）—— 上游 server-unavailable.tsx 只提示服务未就绪，
+// 没有「从 2.2.0 升级需手动操作」这句，英文按本项目语义自撰。
 const SERVER_UNAVAILABLE_COMPONENT = (
     <>
-        请确保后端服务及数据库正在运行且可用。
-        如果您从 2.2.0 或更早版本升级，可能需要手动操作，请参阅&nbsp;
+        {i18n.t('Make sure the backend service and database are running and available.')}
+        {' '}
+        {i18n.t('If you are upgrading from 2.2.0 or earlier, some manual steps may be required. See the')}
+        &nbsp;
         <a
             target='_blank'
             rel='noopener noreferrer'
             href={UPGRADE_GUIDE_URL}
         >
-            升级指南
+            {i18n.t('upgrade guide')}
         </a>
-        。
+        .
     </>
 );
 
@@ -124,7 +133,9 @@ const RESET_NOTIFICATIONS_PATHS = {
         '/auth',
     ],
 };
-const BUCKET_CONTENT_KEY = '全部文件';
+// 值本身照上游（'All files'），同时充当「整桶」哨兵值与 cloudStorage.manifestPath 比较，
+// 因此渲染时用 i18n.t(BUCKET_CONTENT_KEY) 翻译，比较时用原值。
+const BUCKET_CONTENT_KEY = 'All files';
 
 const NUMERIC_VALUE_CLAMP_THRESHOLD = 5000;
 const OPENCV_PATH = '/assets/opencv_4.8.0.js';
@@ -141,12 +152,18 @@ const BLACKLISTED_GO_BACK_PATHS = [
 const PAID_PLACEHOLDER_CONFIG = {
     url: 'https://www.cvat.ai/pricing/cloud',
     features: {
+        // 这两段是传给 PaidFeaturePlaceholder 的 featureDescription，由渲染处 i18n.t() 翻译，
+        // 因此这里存英文原文（照 cvat-src/cvat-ui/src/config.tsx）。
         qualityControl:
-        '质量控制功能会创建一个作为基准（benchmark）的真实标注（Ground Truth）作业，' +
-        '并自动把所有相关作业与基准比较、计算标注精度，从而轻松评估标注质量。',
+        'The Quality Control feature enables effortless evaluation of annotation quality by creating' +
+        ' a Ground Truth job that works as benchmark. CVAT automatically compares all task-related jobs' +
+        ' to this benchmark, calculating annotation precision to ensure high-quality results.',
         analyticsReport:
-        '分析报表功能汇总对象的统计、工时与标注速度等关键指标，支持按时间段、子资源或用户筛选，' +
-        '直观呈现效率趋势，并以图表展示资源内的历史作业数据。',
+        'The Analytics Report feature provides comprehensive insights into your resource, including key metrics like' +
+        ' object statistics, working time, and annotation speed. It allows you to filter data by time period,' +
+        ' subresource, or user, offering a clear view of performance trends. Additionally, it presents historical' +
+        ' job data within the resource, along with detailed charts to visualize the information.' +
+        ' This feature is perfect for those seeking in-depth analysis and better resource management.',
     },
 };
 

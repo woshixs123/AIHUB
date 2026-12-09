@@ -11,11 +11,13 @@
  *   1. keys         源码里 t('...') 用到的 key，zh.json 必须全部覆盖
  *   2. untranslated zh.json 的值不能等于 key（英文原文），也不能不含中文
  *   3. interp       key 与译文里的 {{变量}} 集合必须一致（漏变量会导致运行时显示 {{name}}）
- *   4. cjk          已迁移文件里不得出现中文字面量（注释与 <Trans> 白名单除外）
+ *   4. cjk          全站源码不得出现中文字面量（注释除外；数据常量用 `i18n-ignore` 标注豁免）
  *
  * 用法：
  *   node scripts/i18n-check.mjs            # 全量检查
- *   node scripts/i18n-check.mjs --lenient  # 缺 key 只 warn，不阻断（P0~P1 迁移期可用）
+ *   node scripts/i18n-check.mjs --lenient  # 缺 key 只 warn，不阻断（迁移期可用）
+ *
+ * 豁免写法：在目标行或它上一行写 `i18n-ignore`（例如子系统名这类"数据而非文案"的常量）。
  */
 
 import fs from 'node:fs';
@@ -27,7 +29,6 @@ const UI = path.join(ROOT, 'ui');
 const SRC_DIRS = [path.join(UI, 'src'), path.join(UI, 'packages')];
 const ZH_PATH = path.join(UI, 'src/i18n/locales/zh.json');
 const EN_PATH = path.join(UI, 'src/i18n/locales/en.json');
-const MIGRATED_PATH = path.join(UI, 'src/i18n/migrated-files.json');
 
 const LENIENT = process.argv.includes('--lenient');
 /**
@@ -40,6 +41,19 @@ const DYNAMIC_KEYS = [
     'Open/hide the list of available shortcuts',
     'Show settings',
     'Open/hide settings dialog',
+    // 对象形状/类型名：object-item.tsx 里 i18n.t(shapeType.toUpperCase())，
+    // 枚举值是小写（'rectangle'），大写形式只存在于运行时
+    'RECTANGLE',
+    'POLYGON',
+    'POLYLINE',
+    'POINTS',
+    'ELLIPSE',
+    'CUBOID',
+    'SKELETON',
+    'MASK',
+    'SHAPE',
+    'TRACK',
+    'TAG',
 ];
 const CJK = /[\u4e00-\u9fff]/;
 /** 调用点：t('...') / i18n.t('...')；前面不能是标识符字符或点（排除 foo.t(...) 与 format(...)） */
@@ -144,13 +158,39 @@ function unescapeLiteral(text) {
 const usedKeys = new Map();
 const files = SRC_DIRS.flatMap((dir) => walk(dir));
 const stripped = new Map();
+/** 原始文本（含注释）：`i18n-ignore` 标记写在注释里，去注释后就找不到了 */
+const rawText = new Map();
+/**
+ * 源码里出现过的所有字符串字面量。
+ * 用途：`t(StatesOrdering.ID_ASCENT)` / `i18n.t(featureDescription)` 这类
+ * 「把枚举值/常量当 key 传」的写法静态扫不到调用点，但那个字面量本身还在源码里，
+ * 词表里的 key 若命中这里就不是死词条（否则会产生几十条假 warn）。
+ */
+const literals = new Set();
+const LITERAL = /(['"])((?:\\.|(?!\1)[^\\\n])*?)\1/g;
 
 for (const file of files) {
     if (file.includes(`${path.sep}i18n${path.sep}locales${path.sep}`)) continue;
     // 先去注释再匹配：注释里的示例代码（如本仓库 i18n/index.ts 顶部的
     // `t('Delete the task?')`）不能被当成真实引用
-    const content = stripCommentsAll(fs.readFileSync(file, 'utf8'));
+    const raw = fs.readFileSync(file, 'utf8');
+    rawText.set(file, raw);
+    const content = stripCommentsAll(raw);
     stripped.set(file, content);
+    for (const match of content.matchAll(LITERAL)) {
+        // 与 key 采集一样要合并相邻拼接：config.tsx 的长句是 'a' + 'b' + 'c' 写成的，
+        // 不合并就只能看到碎片，整句会被误判成死词条。
+        let value = unescapeLiteral(match[2]);
+        let pos = match.index + match[0].length;
+        for (;;) {
+            const more = /^\s*\+\s*(['"])((?:\\.|(?!\1)[^\\\n])*?)\1/.exec(content.slice(pos));
+            if (!more) break;
+            value += unescapeLiteral(more[2]);
+            pos += more[0].length;
+            literals.add(value);
+        }
+        if (value) literals.add(value);
+    }
     for (const match of content.matchAll(T_CALL)) {
         let key = unescapeLiteral(match[2]);
         // 相邻字符串拼接：t('a ' + 'b') 要合并成一条 key，否则只校验前半句
@@ -211,8 +251,15 @@ for (const [key, value] of Object.entries(zh)) {
 }
 
 // 多余的 key（源码已不再使用）→ warn，保留两个版本后再删
+let dynamicLiteralKeys = 0;
 for (const key of Object.keys(zh)) {
-    if (!usedKeys.has(key)) warnings.push(`未被使用: "${key}"`);
+    if (usedKeys.has(key)) continue;
+    // 命中了源码里的字面量：多半是 t(枚举值) / t(常量) 这类动态调用，不算死词条
+    if (literals.has(key)) {
+        dynamicLiteralKeys += 1;
+        continue;
+    }
+    warnings.push(`未被使用: "${key}"`);
 }
 
 // en.json 只允许放"与英文原文不同"的条目，因此必须是源码 key 的子集
@@ -238,26 +285,26 @@ for (const [key, meta] of usedKeys) {
 }
 
 // ---------------------------------------------------------------------------
-// 3) CJK 残留（只查已迁移清单，避免迁移期全站报错）
+// 3) CJK 残留（P7 起全量扫描；用 `i18n-ignore` 标注豁免"数据而非文案"的行）
 // ---------------------------------------------------------------------------
-const migrated = fs.existsSync(MIGRATED_PATH)
-    ? JSON.parse(fs.readFileSync(MIGRATED_PATH, 'utf8')).files || []
-    : [];
+const IGNORE_MARK = /i18n-ignore/;
 
-for (const relative of migrated) {
-    const file = path.join(ROOT, relative);
-    if (!fs.existsSync(file)) {
-        warnings.push(`migrated-files.json 里的文件不存在: ${relative}`);
-        continue;
-    }
-    const content = stripped.has(file)
-        ? stripped.get(file)
-        : stripCommentsAll(fs.readFileSync(file, 'utf8'));
-    content.split('\n').forEach((line, index) => {
+for (const file of files) {
+    if (file.includes(`${path.sep}i18n${path.sep}locales${path.sep}`)) continue;
+    const content = stripped.get(file);
+    const lines = content.split('\n');
+    // 豁免标记在注释里，必须回原始文本找（去注释后的 content 里标记已被抹掉）
+    const rawLines = (rawText.get(file) || '').split('\n');
+    lines.forEach((line, index) => {
         if (!line || !CJK.test(line)) return;
         // 语言菜单项固定用母语写法，刻意保留（header 子菜单与登录页都是这样）
         if (/['"]中文['"]/.test(line) || /^["'{}\s]*中文["'}\s]*$/.test(line.trim())) return;
-        errors.push(`${relative}:${index + 1} 仍有中文字面量 → ${line.trim().slice(0, 80)}`);
+        // 显式豁免：本行或上一行有 i18n-ignore（上一行是为了容纳较长的豁免说明注释）
+        if (
+            IGNORE_MARK.test(rawLines[index] || '') ||
+            IGNORE_MARK.test(rawLines[index - 1] || '')
+        ) return;
+        errors.push(`${rel(file)}:${index + 1} 仍有中文字面量 → ${line.trim().slice(0, 80)}`);
     });
 }
 
@@ -266,7 +313,7 @@ for (const relative of migrated) {
 // ---------------------------------------------------------------------------
 console.log(`[i18n] 扫描 ${files.length} 个文件，源码引用 ${usedKeys.size} 个 key，`);
 console.log(`        zh.json ${Object.keys(zh).length} 条，en.json ${Object.keys(en).length} 条，`);
-console.log(`        已迁移清单 ${migrated.length} 个文件。`);
+console.log(`        其中 ${dynamicLiteralKeys} 条靠「字面量 + 动态 t()」使用（静态扫描看不到调用点）。`);
 
 for (const warning of warnings) console.warn(`[warn] ${warning}`);
 for (const error of errors) console.error(`[error] ${error}`);

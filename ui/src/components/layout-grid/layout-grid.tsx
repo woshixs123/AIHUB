@@ -12,11 +12,12 @@ import './styles.scss';
 import { ShortcutScope } from 'utils/enums';
 import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { subKeyMap } from 'utils/component-subkeymap';
+import i18n from 'i18n';
 
 const componentShortcuts = {
     TOGGLE_ANNOTATION_PAGE: {
-        name: '切换布局网格',
-        description: '此网格用于 UI 开发',
+        name: i18n.t('Toggle layout grid'),
+        description: i18n.t('The grid is used to UI development'),
         sequences: ['ctrl+alt+enter'],
         scope: ShortcutScope.GENERAL,
     },

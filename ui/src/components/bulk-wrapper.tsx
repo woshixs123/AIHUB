@@ -11,6 +11,7 @@ import {
 } from 'actions/selection-actions';
 import { CombinedState, SelectedResourceType } from 'reducers';
 import GlobalHotKeys, { KeyMap } from 'utils/mousetrap-react';
+import { useTranslation } from 'react-i18next';
 import { ShortcutScope } from 'utils/enums';
 import { platformInfoV2 } from 'utils/platform-checker';
 
@@ -31,6 +32,7 @@ function BulkWrapper(props: Readonly<BulkWrapperProps>): JSX.Element {
         resourceType,
     } = props;
 
+    const { t } = useTranslation();
     const dispatch = useDispatch();
     const selectedIds = useSelector((state: CombinedState): (number | string)[] => {
         switch (resourceType) {
@@ -61,8 +63,8 @@ function BulkWrapper(props: Readonly<BulkWrapperProps>): JSX.Element {
 
     const keyMap: KeyMap = {
         SELECT_ALL: {
-            name: '全选',
-            description: '全选资源',
+            name: t('Select all'),
+            description: t('Select all resources'),
             sequences: ['ctrl+a', 'command+a'],
             scope: ShortcutScope.GENERAL,
         },

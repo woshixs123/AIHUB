@@ -11,9 +11,11 @@ import Progress from 'antd/lib/progress';
 import { CombinedState } from 'reducers';
 import { resetErrors } from 'actions/notification-actions';
 import { makeBulkOperationAsync, bulkActions } from 'actions/bulk-actions';
+import { useTranslation } from 'react-i18next';
 import CVATMarkdown from './common/cvat-markdown';
 
 export default function BulkProgress(): JSX.Element | null {
+    const { t } = useTranslation();
     const dispatch = useDispatch();
     const history = useHistory();
     const { fetching, status, bulkError } = useSelector((state: CombinedState) => ({
@@ -39,11 +41,11 @@ export default function BulkProgress(): JSX.Element | null {
             <>
                 {remainingItemsCount > 0 ? (
                     <>
-                        部分项目处理失败。您可以重试剩余操作
-                        {` ${remainingItemsCount} 项。`}
+                        {t('Some items failed to process. You can retry the operation for the remaining')}
+                        {` ${t('{{count}} items.', { count: remainingItemsCount })}`}
                     </>
                 ) : (
-                    '批量操作过程中发生错误。'
+                    t('An error occurred during the bulk operation.')
                 )}
                 {remainingItemsCount > 0 && (
                     <>
@@ -56,7 +58,7 @@ export default function BulkProgress(): JSX.Element | null {
                                 handleRetry();
                             }}
                         >
-                            重试
+                            {t('Retry')}
                         </Button>
                     </>
                 )}
@@ -87,7 +89,7 @@ export default function BulkProgress(): JSX.Element | null {
                 onClick={() => dispatch(bulkActions.cancelBulkAction())}
                 type='primary'
             >
-                取消
+                {t('Cancel')}
             </Button>
         </div>
     );

@@ -13,6 +13,7 @@ import Button from 'antd/lib/button';
 import { Row, Col } from 'antd/lib/grid';
 import Typography from 'antd/lib/typography';
 
+import i18n from 'i18n';
 import { ApiTokenModifiableFields, ApiToken } from 'cvat-core-wrapper';
 
 interface Props {
@@ -56,7 +57,7 @@ function ApiTokenForm({
     };
 
     const initialValues = {
-        name: token?.name || (tokenCount === 0 ? '新令牌' : `新令牌 ${tokenCount + 1}`),
+        name: token?.name || (tokenCount === 0 ? i18n.t('New token') : i18n.t('New token {{number}}', { number: tokenCount + 1 })),
         expirationDate: getInitialExpirationDate(),
         isReadOnly: token?.readOnly || false,
     };
@@ -69,29 +70,29 @@ function ApiTokenForm({
             initialValues={initialValues}
         >
             <Typography.Title level={5}>
-                {isEditing ? '编辑 API 令牌' : '创建 API 令牌'}
+                {isEditing ? i18n.t('Edit API Token') : i18n.t('Create API Token')}
             </Typography.Title>
             <Form.Item
                 className='cvat-api-token-form-name'
-                label='令牌名称'
+                label={i18n.t('Token Name')}
                 name='name'
                 rules={[
-                    { required: true, message: '请输入令牌名称' },
-                    { min: 3, message: '令牌名称至少需要 3 个字符' },
-                    { max: 50, message: '令牌名称不能超过 50 个字符' },
+                    { required: true, message: i18n.t('Please enter a token name') },
+                    { min: 3, message: i18n.t('Token name must be at least 3 characters') },
+                    { max: 50, message: i18n.t('Token name must not exceed 50 characters') },
                 ]}
             >
-                <Input placeholder='为此令牌输入描述性名称' allowClear />
+                <Input placeholder={i18n.t('Enter a descriptive name for this token')} allowClear />
             </Form.Item>
             <Form.Item
                 className='cvat-api-token-form-expiration-date'
-                label='过期日期'
+                label={i18n.t('Expiration Date')}
                 name='expirationDate'
-                help='留空则此令牌永不过期'
+                help={i18n.t('Leave this field empty if you do not want token to expire')}
             >
                 <DatePicker
                     style={{ width: '100%' }}
-                    placeholder='选择过期日期'
+                    placeholder={i18n.t('Select expiration date')}
                     disabledDate={(current) => current && current.valueOf() < Date.now()}
                     format='DD/MM/YYYY'
                 />
@@ -112,7 +113,7 @@ function ApiTokenForm({
                         onClick={onCancel}
                         disabled={submitting}
                     >
-                        取消
+                        {i18n.t('Cancel')}
                     </Button>
                 </Col>
                 <Col>
@@ -122,7 +123,7 @@ function ApiTokenForm({
                         onClick={handleSubmit}
                         loading={submitting}
                     >
-                        {isEditing ? '更新' : '保存'}
+                        {isEditing ? i18n.t('Update') : i18n.t('Save')}
                     </Button>
                 </Col>
             </Row>

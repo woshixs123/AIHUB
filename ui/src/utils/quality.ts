@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 import { Task } from 'cvat-core-wrapper';
+import i18n from 'i18n';
 
 export function sorter(path: string) {
     return (obj1: any, obj2: any): number => {
@@ -56,9 +57,9 @@ export function tablePaginationPageSize(pageHeight: number): number {
 export function validationModeText(task: Task): string | null {
     let result: string | null = null;
     if (task.validationMode === 'gt') {
-        result = '真值';
+        result = i18n.t('Ground truth');
     } else if (task.validationMode === 'gt_pool') {
-        result = '蜜罐';
+        result = i18n.t('Honeypots');
     }
     return result;
 }

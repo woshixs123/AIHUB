@@ -16,6 +16,7 @@ import { ArgumentError, DataError } from './exceptions';
 import PluginRegistry from './plugins';
 import serverProxy from './server-proxy';
 import User from './user';
+import { t } from './i18n';
 
 interface SerializedMembershipData {
     id: number;
@@ -442,7 +443,7 @@ Object.defineProperties(Organization.prototype.leave, {
                 const [membership] = result.results;
                 if (!membership) {
                     throw new DataError(
-                        `在组织 ${this.slug} 中找不到用户 ${user.username} 的成员信息`,
+                        t('Could not find membership for user {{user}} in organization {{org}}', { user: user.username, org: this.slug }),
                     );
                 }
                 await serverProxy.organizations.deleteMembership(membership.id);

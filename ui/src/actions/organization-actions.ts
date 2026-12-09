@@ -10,6 +10,7 @@ import {
 import { ActionUnion, createAction, ThunkAction } from 'utils/redux';
 import { filterNull } from 'utils/filter-null';
 import { OrganizationsQuery, OrganizationMembersQuery } from 'reducers';
+import i18n from 'i18n';
 
 const core = getCore();
 
@@ -147,7 +148,7 @@ export function activateOrganizationAsync(): ThunkAction {
                 if (error instanceof Error) {
                     dispatch(organizationActions.activateOrganizationFailed(curSlug, error.toString()));
                 } else {
-                    dispatch(organizationActions.activateOrganizationFailed(curSlug, '未知错误'));
+                    dispatch(organizationActions.activateOrganizationFailed(curSlug, i18n.t('Unknown error')));
                 }
             }
         } else {

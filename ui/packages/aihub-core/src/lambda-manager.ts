@@ -11,6 +11,7 @@ import {
 } from './enums';
 import { SerializedCollection, SerializedShape, SerializedFunctionRequest } from './server-response-types';
 import { mask2Rle } from './rle-utils';
+import { t } from './i18n';
 
 type InteractorShape = Pick<SerializedShape, 'group' | 'source' | 'attributes' | 'occluded' | 'rotation' | 'type'> & {
     points: Int32Array;
@@ -199,7 +200,7 @@ class LambdaManager {
                         .forEach((update) => update(
                             RQStatus.UNKNOWN,
                             0,
-                            `无法获取请求 ${requestID} 的状态。${error.toString()}`,
+                            t('Could not get a status of the request {{id}}. {{error}}', { id: requestID, error: error.toString() }),
                         ));
                 }
             }).finally(() => {

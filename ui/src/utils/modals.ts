@@ -5,6 +5,7 @@
 import Modal from 'antd/lib/modal';
 
 import { Organization, Project, Task } from 'cvat-core-wrapper';
+import { t } from 'i18n';
 
 export function confirmTransferModal(
     instances: Project[] | Task[],
@@ -17,25 +18,27 @@ export function confirmTransferModal(
         return;
     }
 
-    const instanceType = first instanceof Task ? '任务' : '项目';
+    const typeKey = first instanceof Task ? 'task' : 'project';
     const movingItems = instances.length > 1 ?
-        `${instances.length} 个${instanceType}` : `${instanceType} #${first.id}`;
-    let details = `您将移动 ${movingItems} ` +
-        `到${dstWorkspace ? `组织 ${dstWorkspace.slug}` : '个人工作区'}。`;
+        t('{{count}} {{type}}s', { count: instances.length, type: t(typeKey) }) :
+        t('the {{type}} #{{id}}', { type: t(typeKey), id: first.id });
+    const destination = dstWorkspace ? t('organization {{slug}}', { slug: dstWorkspace.slug }) : t('personal workspace');
+    let details = t('You are going to move {{items}} to the {{destination}}.', { items: movingItems, destination });
     if (activeWorkspace) {
-        details += '组织成员将失去对' +
-            `${instances.length > 1 ? '这些资源' : '此资源'}的访问权限。`;
+        details += ` ${t('Organization members will lose access to {{resources}}.', {
+            resources: instances.length > 1 ? t('these resources') : t('this resource'),
+        })}`;
     }
 
     Modal.confirm({
-        title: '工作区之间的数据传输',
-        content: `${details} 是否继续？`,
+        title: t('Data transfer between workspaces'),
+        content: `${details} ${t('Would you like to proceed?')}`,
         className: 'cvat-modal-confirm-project-transfer-between-workspaces',
         onOk,
         okButtonProps: {
             type: 'primary',
             danger: true,
         },
-        okText: '继续',
+        okText: t('Continue'),
     });
 }

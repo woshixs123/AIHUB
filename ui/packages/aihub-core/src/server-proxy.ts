@@ -30,6 +30,7 @@ import { RQStatus, StorageLocation, WebhookSourceType } from './enums';
 import { isEmail, isResourceURL } from './common';
 import config from './config';
 import { ServerError } from './exceptions';
+import { t } from './i18n';
 
 tus.defaultOptions.storeFingerprintForResuming = false;
 
@@ -228,14 +229,14 @@ function generateError(errorData: AxiosError): ServerError {
             if (typeof errorData.response.data === 'object') {
                 if ('rq_id' in errorData.response.data) {
                     return new ServerError(
-                        `此标识符对应的请求正在处理中（${errorData.response.data.rq_id}）`,
+                        t('A request with this identifier is already being processed ({{id}})', { id: errorData.response.data.rq_id }),
                         errorData.response.status,
                     );
                 }
 
                 const generalFields = ['non_field_errors', 'detail', 'message'];
                 const generalFieldsHelpers = {
-                    'Invalid token.': '请求未认证，请重新登录',
+                    'Invalid token.': t('Not authenticated request, try to login again'),
                 };
 
                 for (const field of generalFields) {
@@ -1036,7 +1037,7 @@ async function importDataset(
         // AIHUB 后端不实现 tus 分片协议，改走与图片上传一致的三段式：
         // Upload-Start（占位）→ Upload-Multiple（一次性携带文件）→ Upload-Finish（解析）
         const rqId = await phasedUpload(url, params, file as File, (percentage) => {
-            options.updateStatusCallback('数据集上传中', percentage);
+            options.updateStatusCallback(t('The dataset is being uploaded to the server'), percentage);
         });
         return rqId;
     } catch (errorData) {
@@ -1251,7 +1252,7 @@ async function createTask(
     onUpdate({
         status: RQStatus.UNKNOWN,
         progress: 0,
-        message: '正在创建任务',
+        message: t('CVAT is creating your task'),
     });
 
     try {
@@ -1265,7 +1266,7 @@ async function createTask(
     onUpdate({
         status: RQStatus.UNKNOWN,
         progress: 0,
-        message: '正在上传任务数据到服务器',
+        message: t('CVAT is uploading task data to the server'),
     });
 
     async function bulkUpload(taskId, files) {
@@ -1289,7 +1290,7 @@ async function createTask(
             onUpdate({
                 status: RQStatus.UNKNOWN,
                 progress: percentage,
-                message: '正在上传任务数据到服务器',
+                message: t('CVAT is uploading task data to the server'),
             });
             await Axios.post(`${backendAPI}/tasks/${taskId}/data`, taskData, {
                 ...params,
@@ -1317,7 +1318,7 @@ async function createTask(
                 onUpdate({
                     status: RQStatus.UNKNOWN,
                     progress: percentage,
-                    message: '正在上传任务数据到服务器',
+                    message: t('CVAT is uploading task data to the server'),
                 });
             },
             chunkSize,

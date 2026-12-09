@@ -14,6 +14,7 @@ import Button from 'antd/lib/button';
 import Space from 'antd/lib/space';
 import MDEditor, { commands } from '@uiw/react-md-editor';
 import rehypeSanitize from 'rehype-sanitize';
+import { useTranslation } from 'react-i18next';
 
 import { getCore, AnnotationGuide } from 'cvat-core-wrapper';
 import CVATLoadingSpinner from 'components/common/loading-spinner';
@@ -23,10 +24,12 @@ import dimensions from 'utils/dimensions';
 const core = getCore();
 
 function AnnotationGuidePage(): JSX.Element {
+    const { t } = useTranslation();
     const mdEditorRef = useRef<typeof MDEditor & { commandOrchestrator: commands.TextAreaCommandOrchestrator }>(null);
     const location = useLocation();
     const [value, setValue] = useState('');
     const instanceType = location.pathname.includes('projects') ? 'project' : 'task';
+    const instanceTypeName = instanceType === 'project' ? t('project') : t('task');
     const id = +useParams<{ id: string }>().id;
     const [guide, setGuide] = useState<AnnotationGuide | null>(null);
     const [fetching, setFetching] = useState(true);
@@ -49,7 +52,7 @@ function AnnotationGuidePage(): JSX.Element {
                 setGuide(guideInstance);
             }).catch((error: unknown) => {
                 notification.error({
-                    message: `无法获取${instanceType} ${id}的指南`,
+                    message: t('Could not receive guide for the {{type}} {{id}}', { type: instanceTypeName, id }),
                     description: error instanceof Error ? error.message : '',
                 });
             }).finally(() => {
@@ -64,10 +67,10 @@ function AnnotationGuidePage(): JSX.Element {
             guide.save().then((result: AnnotationGuide) => {
                 setValue(result.markdown);
                 setGuide(result);
-                notification.info({ message: '标注指南保存成功' });
+                notification.info({ message: t('Annotation guide was saved successfully') });
             }).catch((error: unknown) => {
                 notification.error({
-                    message: '无法在服务器上保存指南',
+                    message: t('Could not save guide on the server'),
                     description: error instanceof Error ? error.message : '',
                 });
             }).finally(() => {
@@ -114,7 +117,7 @@ function AnnotationGuidePage(): JSX.Element {
                         setValue(computeNewValue());
                     } catch (error: any) {
                         notification.error({
-                            message: '无法创建服务器资源',
+                            message: t('Could not create a server asset'),
                             description: error.toString(),
                         });
                     } finally {
@@ -176,7 +179,7 @@ function AnnotationGuidePage(): JSX.Element {
                         disabled={fetching || !guide?.id}
                         onClick={() => submit(value)}
                     >
-                        提交
+                        {t('Submit')}
                     </Button>
                 </Space>
             </Col>

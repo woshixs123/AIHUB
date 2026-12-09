@@ -67,7 +67,7 @@ export default function CloudStorageTab(props: Props): JSX.Element {
                         {cloudStorage.manifests.concat([config.BUCKET_CONTENT_KEY]).map(
                             (manifest: string): JSX.Element => (
                                 <Option key={manifest} value={manifest}>
-                                    {manifest}
+                                    {manifest === config.BUCKET_CONTENT_KEY ? t('All files') : manifest}
                                 </Option>
                             ),
                         )}

@@ -11,6 +11,7 @@ import { Link } from 'react-router-dom';
 import { Col, Row } from 'antd/lib/grid';
 import Layout from 'antd/lib/layout';
 import Statistic from 'antd/lib/statistic';
+import { useTranslation } from 'react-i18next';
 import './styles.scss';
 
 const { Content } = Layout;
@@ -21,6 +22,7 @@ const { Countdown } = Statistic;
  */
 
 function EmailConfirmationPage(): JSX.Element {
+    const { t } = useTranslation();
     const linkRef = useRef<HTMLAnchorElement>(null);
     const onFinish = (): void => {
         linkRef.current?.click();
@@ -30,9 +32,9 @@ function EmailConfirmationPage(): JSX.Element {
             <Content>
                 <Row justify='center' align='middle' id='email-confirmation-page-container'>
                     <Col>
-                        <h1>邮箱已验证</h1>
-                        <Countdown format='ss' title='将在以下时间后跳转到登录页...' value={Date.now() + 1000 * 6} onFinish={onFinish} />
-                        <Link to='/auth/login' ref={linkRef}>或点击此链接</Link>
+                        <h1>{t('Your email is confirmed')}</h1>
+                        <Countdown format='ss' title={t('Redirecting to login page after...')} value={Date.now() + 1000 * 6} onFinish={onFinish} />
+                        <Link to='/auth/login' ref={linkRef}>{t('Or click this link')}</Link>
                     </Col>
                 </Row>
             </Content>

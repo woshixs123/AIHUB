@@ -6,6 +6,7 @@
 
 import { initializeOpenCVInWorker } from '../worker-utils';
 import type { OpenCVInterface } from '../opencv/opencv-interface';
+import { t } from '../i18n';
 
 export enum WorkerAction {
     INITIALIZE = 'initialize',
@@ -84,7 +85,7 @@ if ((self as any).importScripts) {
                     postMessage({} as WorkerResponse);
                 })
                 .catch((error: unknown) => {
-                    const errorMessage = error instanceof Error ? error.message : '未知错误';
+                    const errorMessage = error instanceof Error ? error.message : t('Unknown error');
                     postMessage({
                         error: `Could not initialize OpenCV in worker: ${errorMessage}`,
                     } as WorkerResponse);
@@ -105,7 +106,9 @@ if ((self as any).importScripts) {
                     shapes: simplifiedShapes,
                 } as WorkerResponse);
             } catch (error: unknown) {
-                const errorMessage = error instanceof Error ? error.message : '未知错误';
+                // Worker 内没有语言上下文（宿主注入的翻译函数只在主线程），
+                // 与上游一致直接用英文；该文案只是技术性原因，拼在英文模板后面。
+                const errorMessage = error instanceof Error ? error.message : 'Unknown error';
                 postMessage({
                     error: `Error during simplification: ${errorMessage}`,
                 } as WorkerResponse);

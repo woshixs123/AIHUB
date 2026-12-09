@@ -13,6 +13,7 @@ import { useInView } from 'react-intersection-observer';
 
 import { Organization } from 'cvat-core-wrapper';
 import { getOrganizationsAsync } from 'actions/organization-actions';
+import { useTranslation } from 'react-i18next';
 
 interface Props {
     setNewOrganization: (org: Organization | null) => void;
@@ -20,6 +21,7 @@ interface Props {
 }
 
 function OrganizationSelector(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const { setNewOrganization, defaultValue } = props;
 
     const defaultPage = 1;
@@ -82,14 +84,14 @@ function OrganizationSelector(props: Props): JSX.Element {
     return (
         <AutoComplete
             defaultValue={searchPhrase}
-            placeholder='选择组织'
+            placeholder={t('Select an organization')}
             showSearch
             onSearch={_.debounce(setSearchPhrase, 500)}
             options={[
                 ...(
                     (currentOrg) ? [{
                         value: '',
-                        label: '个人工作区',
+                        label: t('Personal workspace'),
                     }] : []
                 ),
                 ...searchResults

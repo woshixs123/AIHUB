@@ -10,6 +10,7 @@ import Button from 'antd/lib/button';
 import Input from 'antd/lib/input';
 import { Row } from 'antd/lib/grid';
 
+import i18n from 'i18n';
 import { ChangePasswordData } from 'reducers';
 import { validateConfirmation, validatePassword } from 'components/register-page/register-form';
 
@@ -27,14 +28,14 @@ function ChangePasswordFormComponent({ onSubmit, onCancel }: Props): JSX.Element
                 rules={[
                     {
                         required: true,
-                        message: '请输入当前密码！',
+                        message: i18n.t('Please input your current password!'),
                     },
                 ]}
             >
                 <Input.Password
                     autoComplete='current-password'
                     prefix={<LockOutlined style={{ color: 'rgba(0, 0, 0, 0.25)' }} />}
-                    placeholder='当前密码'
+                    placeholder={i18n.t('Current password')}
                 />
             </Form.Item>
 
@@ -44,7 +45,7 @@ function ChangePasswordFormComponent({ onSubmit, onCancel }: Props): JSX.Element
                 rules={[
                     {
                         required: true,
-                        message: '请输入新密码！',
+                        message: i18n.t('Please input new password!'),
                     },
                     validatePassword,
                 ]}
@@ -52,7 +53,7 @@ function ChangePasswordFormComponent({ onSubmit, onCancel }: Props): JSX.Element
                 <Input.Password
                     autoComplete='new-password'
                     prefix={<LockOutlined style={{ color: 'rgba(0, 0, 0, 0.25)' }} />}
-                    placeholder='新密码'
+                    placeholder={i18n.t('New password')}
                 />
             </Form.Item>
 
@@ -63,7 +64,7 @@ function ChangePasswordFormComponent({ onSubmit, onCancel }: Props): JSX.Element
                 rules={[
                     {
                         required: true,
-                        message: '请确认新密码！',
+                        message: i18n.t('Please confirm your new password!'),
                     },
                     validateConfirmation('newPassword1'),
                 ]}
@@ -71,7 +72,7 @@ function ChangePasswordFormComponent({ onSubmit, onCancel }: Props): JSX.Element
                 <Input.Password
                     autoComplete='new-password'
                     prefix={<LockOutlined style={{ color: 'rgba(0, 0, 0, 0.25)' }} />}
-                    placeholder='确认新密码'
+                    placeholder={i18n.t('Confirm new password')}
                 />
             </Form.Item>
 
@@ -81,14 +82,14 @@ function ChangePasswordFormComponent({ onSubmit, onCancel }: Props): JSX.Element
                         className='cvat-change-password-cancel-button'
                         onClick={onCancel}
                     >
-                        取消
+                        {i18n.t('Cancel')}
                     </Button>
                     <Button
                         type='primary'
                         htmlType='submit'
                         className='cvat-change-password-form-button'
                     >
-                        提交
+                        {i18n.t('Submit')}
                     </Button>
                 </Row>
             </Form.Item>

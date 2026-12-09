@@ -12,6 +12,7 @@ import Card from 'antd/lib/card';
 import { Col, Row } from 'antd/lib/grid';
 import Input from 'antd/lib/input';
 import Button from 'antd/lib/button';
+import { useTranslation } from 'react-i18next';
 
 import { updateUserAsync } from 'actions/auth-actions';
 import validationRules from 'utils/validation-rules';
@@ -24,6 +25,7 @@ interface ProfileFormValues {
 }
 
 function UserInfoCard(): JSX.Element {
+    const { t } = useTranslation();
     const user = useSelector((state: CombinedState) => state.auth.user);
     const dispatch = useDispatch();
     const [form] = Form.useForm();
@@ -58,7 +60,7 @@ function UserInfoCard(): JSX.Element {
     };
 
     return (
-        <Card title='个人信息' className='cvat-profile-info-card'>
+        <Card title={t('Personal Information')} className='cvat-profile-info-card'>
             <Form
                 form={form}
                 layout='vertical'
@@ -68,7 +70,7 @@ function UserInfoCard(): JSX.Element {
                 <Row gutter={16}>
                     <Col span={12}>
                         <Form.Item
-                            label='姓'
+                            label={t('Last Name')}
                             name='lastName'
                             rules={validationRules.lastName}
                         >
@@ -77,7 +79,7 @@ function UserInfoCard(): JSX.Element {
                     </Col>
                     <Col span={12}>
                         <Form.Item
-                            label='名'
+                            label={t('First Name')}
                             name='firstName'
                             rules={validationRules.firstName}
                         >
@@ -86,14 +88,14 @@ function UserInfoCard(): JSX.Element {
                     </Col>
                 </Row>
                 <Form.Item
-                    label='邮箱'
+                    label={t('Email')}
                     name='email'
                     rules={validationRules.email}
                 >
                     <Input disabled />
                 </Form.Item>
                 <Form.Item
-                    label='用户名'
+                    label={t('Username')}
                     name='username'
                     rules={validationRules.userName}
                 >
@@ -106,7 +108,7 @@ function UserInfoCard(): JSX.Element {
                             type='primary'
                             htmlType='submit'
                         >
-                            保存更改
+                            {t('Save changes')}
                         </Button>
                     </Row>
                 </Form.Item>

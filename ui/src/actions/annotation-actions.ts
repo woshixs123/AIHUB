@@ -16,6 +16,7 @@ import {
 } from 'cvat-core-wrapper';
 import logger, { EventScope } from 'cvat-logger';
 import { getCVATStore } from 'cvat-store';
+import i18n from 'i18n';
 
 import {
     ActiveControl,
@@ -540,11 +541,11 @@ export function propagateObjectAsync(from: number, to: number): ThunkAction {
         try {
             const objectState = objectStates.find((_state: any) => _state.clientID === activatedStateID);
             if (!objectState) {
-                throw new Error('没有已激活的对象可用于传播');
+                throw new Error(i18n.t('There is not an activated object state to be propagated'));
             }
 
             if (!sessionInstance) {
-                throw new Error('SessionInstance 未定义，无法传播');
+                throw new Error(i18n.t('SessionInstance is not defined, propagation is not possible'));
             }
 
             const states = cvat.utils.propagateShapes<ObjectState>([objectState], from, to, frameNumbers);
@@ -585,7 +586,7 @@ export function removeObjectAsync(objectState: ObjectState, force: boolean): Thu
                     },
                 });
             } else {
-                throw new Error('无法删除已锁定的对象');
+                throw new Error(i18n.t('Could not remove the locked object'));
             }
         } catch (error) {
             dispatch({
@@ -765,7 +766,7 @@ export function changeFrameAsync(
 
         try {
             if (toFrame < job.startFrame || toFrame > job.stopFrame) {
-                throw Error(`帧 ${toFrame} 不在当前作业范围内`);
+                throw Error(i18n.t('Required frame {{frame}} is out of the current job', { frame: toFrame }));
             }
 
             if (toFrame === frame && !forceUpdate) {
@@ -1023,7 +1024,7 @@ export function getJobAsync({
             });
 
             if (!Number.isInteger(taskID) || !Number.isInteger(jobID)) {
-                throw new Error('请求的资源 id 无效');
+                throw new Error(i18n.t('Requested resource id is not valid'));
             }
 
             const start = Date.now();
@@ -1617,7 +1618,7 @@ export function repeatDrawShapeAsync(): ThunkAction {
 
         const [activeLabel] = labels.filter((label: any) => label.id === activeLabelID);
         if (!activeLabel) {
-            throw new Error(`找不到 ID 为 ${activeLabelID} 的标签`);
+            throw new Error(i18n.t('Label with ID {{id}}, was not found', { id: activeLabelID }));
         }
 
         if (activeObjectType === ObjectType.TAG) {

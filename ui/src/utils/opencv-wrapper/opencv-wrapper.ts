@@ -5,6 +5,7 @@
 
 import { ObjectState, ShapeType, getCore } from 'cvat-core-wrapper';
 import config from 'config';
+import i18n from 'i18n';
 import TrackerMILAction from './annotations-actions/tracker-mil';
 
 const core = getCore();
@@ -37,7 +38,7 @@ export class OpenCVWrapper {
 
     private getCVInterface(): OpenCVInterface {
         if (!this.cvInterface) {
-            throw new Error('OpenCV 尚未初始化，请先调用 initialize()。');
+            throw new Error(i18n.t('OpenCV is not initialized. Please call initialize() method first.'));
         }
         return this.cvInterface;
     }
@@ -80,7 +81,9 @@ export class OpenCVWrapper {
             const response = await fetch(config.OPENCV_PATH, { cache: 'no-store' });
 
             if (!response.ok) {
-                throw new Error(`从服务器获取数据失败：${response.status} ${response.statusText}`);
+                throw new Error(i18n.t('Could not fetch data from the server: {{status}} {{statusText}}', {
+                    status: response.status, statusText: response.statusText,
+                }));
             }
 
             const contentLengthHeader = response.headers.get('Content-Length');
@@ -118,10 +121,12 @@ export class OpenCVWrapper {
 
             if (isHtml(bytes)) {
                 const contentType = response.headers.get('Content-Type') ?? 'unknown';
-                throw new Error(
-                    `OpenCV 资源返回的不是脚本（Content-Type: ${contentType}，URL: ${config.OPENCV_PATH}），`
-                    + `请检查 ${config.OPENCV_PATH} 的静态资源映射`,
-                );
+                // i18n: 上游无对应（本项目新增）—— 部署自检：静态资源把 index.html 当成 OpenCV 脚本返回
+                throw new Error(i18n.t(
+                    'The OpenCV asset is not a script (Content-Type: {{contentType}}, URL: {{url}}). ' +
+                    'Please check the static file mapping for {{url}}',
+                    { contentType, url: config.OPENCV_PATH },
+                ));
             }
 
             if (cacheStore) {
@@ -156,7 +161,9 @@ export class OpenCVWrapper {
                 OpenCVConstructor();
             } catch (error: unknown) {
                 delete (window as any).Module;
-                reject(new Error(`初始化错误：${error instanceof Error ? error.message : '未知'}`));
+                reject(new Error(i18n.t('Initialization error: {{message}}', {
+                    message: error instanceof Error ? error.message : i18n.t('unknown'),
+                })));
             }
         });
 
@@ -243,7 +250,7 @@ export class OpenCVWrapper {
             try {
                 await this.initialize(() => {});
             } catch (error: any) {
-                throw new Error('OpenCV 初始化失败');
+                throw new Error(i18n.t('Could not initialize OpenCV'));
             }
         }
 
@@ -275,7 +282,7 @@ export class OpenCVWrapper {
             trackerMIL: {
                 model: () => this.getCVInterface().tracking.trackerMIL.model(),
                 name: 'TrackerMIL',
-                description: '轻量级客户端算法，适用于跟踪简单对象',
+                description: i18n.t('Lightweight client-side algorithm, useful to track simple objects'),
                 kind: 'opencv_tracker_mil',
             },
         };

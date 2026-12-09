@@ -13,6 +13,7 @@ import { SerializedChapterMetaData, SerializedFramesMetaData } from './server-re
 import { ArgumentError } from './exceptions';
 import { FieldUpdateTrigger } from './common';
 import config from './config';
+import { t } from './i18n';
 
 // frame storage by job id
 const frameDataCache: Record<string, {
@@ -790,7 +791,7 @@ export async function getContextImage(
 ): Promise<Record<string, ImageBitmap>> {
     if (!(jobID in frameDataCache)) {
         throw new Error(
-            '该作业的帧数据尚未初始化，请先请求任意一帧。',
+            t('Frames meta cache was not initialized for this job'),
         );
     }
 

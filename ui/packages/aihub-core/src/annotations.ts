@@ -14,6 +14,7 @@ import { Task, Job } from './session';
 import { ArgumentError } from './exceptions';
 import { getFramesMeta, getJobFramesMetaSync } from './frames';
 import { JobType } from './enums';
+import { t } from './i18n';
 
 const jobCollectionCache = new WeakMap<Task | Job, { collection: AnnotationsCollection; saver: AnnotationsSaver; }>();
 const taskCollectionCache = new WeakMap<Task | Job, { collection: AnnotationsCollection; saver: AnnotationsSaver; }>();
@@ -234,7 +235,7 @@ export function importDataset(
     const allowedFileExtensionsList = allowedFileExtensions.join(', ');
     if (typeof file === 'string' && !(allowedFileExtensions.some((ext) => file.toLowerCase().endsWith(ext)))) {
         throw new ArgumentError(
-            `文件扩展名必须是以下之一：${allowedFileExtensionsList}`,
+            t('File must be file instance with one of the following extensions: {{list}}. Found {{found}}', { list: allowedFileExtensionsList, found: file }),
         );
     }
     const allowedMimeTypes = [
@@ -244,7 +245,7 @@ export function importDataset(
     ];
     if (file instanceof File && !(allowedMimeTypes.includes(file.type))) {
         throw new ArgumentError(
-            `文件扩展名必须是以下之一：${allowedFileExtensionsList}`,
+            t('File must be file instance with one of the following extensions: {{list}}. Found {{found}}', { list: allowedFileExtensionsList, found: file.type }),
         );
     }
 

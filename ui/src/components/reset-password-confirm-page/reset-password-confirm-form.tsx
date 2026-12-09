@@ -12,6 +12,7 @@ import Form from 'antd/lib/form';
 import Button from 'antd/lib/button';
 import { LockOutlined } from '@ant-design/icons';
 import Input from 'antd/lib/input';
+import { useTranslation } from 'react-i18next';
 
 import { validateConfirmation, validatePassword } from 'components/register-page/register-form';
 
@@ -28,6 +29,7 @@ interface Props {
 }
 
 function ResetPasswordConfirmFormComponent({ fetching, onSubmit }: Props): JSX.Element {
+    const { t } = useTranslation();
     const location = useLocation();
 
     return (
@@ -48,14 +50,14 @@ function ResetPasswordConfirmFormComponent({ fetching, onSubmit }: Props): JSX.E
                 rules={[
                     {
                         required: true,
-                        message: '请输入新密码',
+                        message: t('Please input new password!'),
                     }, validatePassword,
                 ]}
             >
                 <Input.Password
                     autoComplete='new-password'
                     prefix={<LockOutlined style={{ color: 'rgba(0, 0, 0, 0.25)' }} />}
-                    placeholder='新密码'
+                    placeholder={t('New password')}
                 />
             </Form.Item>
 
@@ -66,14 +68,14 @@ function ResetPasswordConfirmFormComponent({ fetching, onSubmit }: Props): JSX.E
                 rules={[
                     {
                         required: true,
-                        message: '请再次输入新密码',
+                        message: t('Please confirm your new password!'),
                     }, validateConfirmation('newPassword1'),
                 ]}
             >
                 <Input.Password
                     autoComplete='new-password'
                     prefix={<LockOutlined style={{ color: 'rgba(0, 0, 0, 0.25)' }} />}
-                    placeholder='确认新密码'
+                    placeholder={t('Confirm new password')}
                 />
             </Form.Item>
 
@@ -85,7 +87,7 @@ function ResetPasswordConfirmFormComponent({ fetching, onSubmit }: Props): JSX.E
                     loading={fetching}
                     disabled={fetching}
                 >
-                    修改密码
+                    {t('Change password')}
                 </Button>
             </Form.Item>
         </Form>

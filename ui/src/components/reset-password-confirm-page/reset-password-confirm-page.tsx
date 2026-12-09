@@ -12,12 +12,14 @@ import { useDispatch, useSelector } from 'react-redux';
 import Title from 'antd/lib/typography/Title';
 import { Row, Col } from 'antd/lib/grid';
 import Layout from 'antd/lib/layout';
+import { useTranslation } from 'react-i18next';
 
 import { CombinedState } from 'reducers';
 import { resetPasswordAsync } from 'actions/auth-actions';
 import ResetPasswordConfirmForm, { ResetPasswordConfirmData } from './reset-password-confirm-form';
 
 function ResetPasswordConfirmPageComponent(): JSX.Element {
+    const { t } = useTranslation();
     const dispatch = useDispatch();
     const fetching = useSelector((state: CombinedState) => state.auth.fetching);
 
@@ -36,7 +38,7 @@ function ResetPasswordConfirmPageComponent(): JSX.Element {
             <Content>
                 <Row justify='center' align='middle' style={{ height: '100%' }}>
                     <Col {...sizes}>
-                        <Title level={2}> 修改密码 </Title>
+                        <Title level={2}> {t('Change password')} </Title>
                         <ResetPasswordConfirmForm
                             fetching={fetching}
                             onSubmit={(data: ResetPasswordConfirmData): void => {

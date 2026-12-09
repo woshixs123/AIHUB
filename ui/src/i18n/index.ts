@@ -12,6 +12,7 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 
+import { setTranslator as setCoreTranslator } from 'aihub-core/src/i18n';
 import { applyDayjsLocale } from 'utils/dayjs-wrapper';
 import en from './locales/en.json';
 import zh from './locales/zh.json';
@@ -76,14 +77,30 @@ i18n.use(initReactI18next).init({
         (lngs: readonly string[], _ns: string, key: string): void => {
             if (normalizeLanguage(lngs[0]) !== 'zh') return;
             // eslint-disable-next-line no-console
+            // i18n-ignore 开发期控制台告警，面向开发者不面向用户（i18n-plan §2）
             console.warn(`[i18n] 缺少译文: "${key}" (${lngs.join(', ')})`);
         } : undefined,
 });
 
 i18n.on('languageChanged', syncDocumentLanguage);
 
+// aihub-core（移植自 cvat-core）内部文案走同一个翻译函数。
+// 与 aihub-canvas 的注入点（cvat-canvas-wrapper.ts）分开，是因为 core 在
+// 面板/弹窗等模块加载时就要用到，不能等到画布组件挂载。
+setCoreTranslator((key: string, options?: Record<string, unknown>) => i18n.t(key, options));
+
 // 首屏同步一次，保证 <html lang> 与 dayjs 在首次渲染前就正确
 syncDocumentLanguage(i18n.language);
+
+/**
+ * 非组件代码（action / reducer / utils / 弹窗工具函数）用的翻译函数。
+ * 组件内请用 useTranslation：那样才会在切语言时重渲染。
+ */
+export function t(key: string, options?: Record<string, any>): string {
+    // i18next 的返回类型在传 options 时是 string | object 的联合（returnObjects 场景），
+    // 本项目的 key 全是短句，这里收窄成 string。
+    return i18n.t(key, options) as string;
+}
 
 /**
  * 切换语言。只写 localStorage + 触发 i18n；

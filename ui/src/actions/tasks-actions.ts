@@ -10,6 +10,7 @@ import {
 } from 'cvat-core-wrapper';
 import { filterNull } from 'utils/filter-null';
 import { ThunkDispatch, ThunkAction } from 'utils/redux';
+import i18n from 'i18n';
 
 import { ValidationMode } from 'components/create-task-page/quality-configuration-form';
 import { ResourceUpdateTypes } from 'utils/enums';
@@ -302,14 +303,14 @@ ThunkAction {
                     let helperMessage = '';
                     if (!message) {
                         if ([RQStatus.QUEUED, RQStatus.STARTED].includes(status)) {
-                            message = '已排队导入任务';
-                            helperMessage = '可以关闭此窗口。';
+                            message = i18n.t('CVAT queued the task to import');
+                            helperMessage = i18n.t('You may close the window.');
                         } else if (status === RQStatus.FAILED) {
-                            message = '图像处理失败';
+                            message = i18n.t('Images processing failed');
                         } else if (status === RQStatus.FINISHED) {
-                            message = '任务创建完成';
+                            message = i18n.t('Task creation finished');
                         } else {
-                            message = '收到未知状态';
+                            message = i18n.t('Unknown status received');
                         }
                     }
                     onProgress?.(`${message}${progress ? ` ${Math.floor(progress * 100)}%` : ''}. ${helperMessage}`);

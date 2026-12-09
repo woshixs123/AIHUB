@@ -12,6 +12,7 @@ import { ObjectType } from '../enums';
 
 import { ActionParameterType, ActionParameters } from './base-action';
 import { BaseCollectionAction, CollectionActionInput, CollectionActionOutput } from './base-collection-action';
+import { t } from '../i18n';
 
 export class PropagateShapes extends BaseCollectionAction {
     #instance: Task | Job;
@@ -60,7 +61,7 @@ export class PropagateShapes extends BaseCollectionAction {
     }
 
     public get name(): string {
-        return '传播形状';
+        return t('Propagate shapes');
     }
 
     public get parameters(): ActionParameters | null {

@@ -5,6 +5,7 @@
 import ObjectState from '../object-state';
 import { ShapeType, ObjectType } from '../enums';
 import config from '../config';
+import { t } from '../i18n';
 
 import { ActionParameterType, ActionParameters } from './base-action';
 import { BaseShapesAction, ShapesActionInput, ShapesActionOutput } from './base-shapes-action';
@@ -52,7 +53,7 @@ export class PolySimplify extends BaseShapesAction {
         const { onProgress, cancelled } = input;
 
         if (!this.#worker) {
-            throw new Error('Worker 尚未初始化');
+            throw new Error(t('Worker not initialized'));
         }
 
         if (!input.collection.shapes.length) {
@@ -71,14 +72,14 @@ export class PolySimplify extends BaseShapesAction {
                 return;
             }
 
-            onProgress('正在简化多边形', 0);
+            onProgress(t('Simplifying polygons'), 0);
 
             this.#worker!.onmessage = (event: MessageEvent<WorkerResponse>) => {
                 const result = event.data;
                 if (result.error) {
                     reject(new Error(result.error));
                 } else if (result.shapes) {
-                    onProgress('正在简化多边形', 100);
+                    onProgress(t('Simplifying polygons'), 100);
 
                     const simplifiedShapes = result.shapes.map((simplifiedShape) => {
                         const originalShape = input.collection.shapes.find(
@@ -132,7 +133,7 @@ export class PolySimplify extends BaseShapesAction {
     }
 
     public get name(): string {
-        return '简化多边形与折线';
+        return t('Simplify polygons and polylines');
     }
 
     public get parameters(): ActionParameters | null {
@@ -146,38 +147,38 @@ export class PolySimplify extends BaseShapesAction {
                     content: {
                         columns: [
                             {
-                                title: '距离阈值',
+                                title: t('Distance'),
                                 dataIndex: 'distance',
                                 key: 'distance',
                             },
                             {
-                                title: '保留细节',
+                                title: t('Detail'),
                                 dataIndex: 'detail',
                                 key: 'detail',
                             },
                             {
-                                title: '点数压缩',
+                                title: t('Reduction'),
                                 dataIndex: 'reduction',
                                 key: 'reduction',
                             },
                             {
-                                title: '适用场景',
+                                title: t('Use Case'),
                                 dataIndex: 'useCase',
                                 key: 'useCase',
                             },
                         ],
                         data: [
                             {
-                                distance: '0.5', detail: '高细节', reduction: '约 10%', useCase: '精细成像',
+                                distance: '0.5', detail: t('High detail'), reduction: t('~10%'), useCase: t('Precise imaging'),
                             },
                             {
-                                distance: '1.0', detail: '均衡', reduction: '约 30-50%', useCase: '常规标注',
+                                distance: '1.0', detail: t('Balanced'), reduction: t('~30-50%'), useCase: t('General annotations'),
                             },
                             {
-                                distance: '2.0', detail: '简化', reduction: '约 60-80%', useCase: '大幅优化',
+                                distance: '2.0', detail: t('Simplified'), reduction: t('~60-80%'), useCase: t('High optimization'),
                             },
                             {
-                                distance: '5.0+', detail: '极简', reduction: '约 90%', useCase: '粗略轮廓',
+                                distance: '5.0+', detail: t('Very simple'), reduction: t('~90%'), useCase: t('Rough shapes'),
                             },
                         ],
                     },

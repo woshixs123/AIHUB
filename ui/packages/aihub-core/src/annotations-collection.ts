@@ -23,6 +23,7 @@ import {
     HistoryActions, ShapeType, ObjectType, colors, Source, DimensionType, JobType,
 } from './enums';
 import AnnotationHistory from './annotations-history';
+import { t } from './i18n';
 
 const validateAttributesList = (
     attributes: { spec_id: number, value: string }[],
@@ -388,7 +389,7 @@ export default class Collection {
                 }
             } else {
                 throw new ArgumentError(
-                    '尝试合并未知类型的对象，只支持形状与轨迹。',
+                    t('Trying to merge unknown object type. Only shapes and tracks are expected.'),
                 );
             }
 
@@ -474,7 +475,7 @@ export default class Collection {
 
             if (state.shapeType === ShapeType.MASK) {
                 throw new ArgumentError(
-                    '不支持合并掩码',
+                    t('Masks merging is not supported'),
                 );
             }
             return object;
@@ -1105,7 +1106,7 @@ export default class Collection {
                 }
 
                 if (state.shapeType === 'mask' && state.points.length < 6) {
-                    throw new ArgumentError('无法创建空掩码');
+                    throw new ArgumentError(t('Could not create empty mask'));
                 }
 
                 if (state.objectType === 'shape') {

@@ -12,6 +12,7 @@ import { Col, Row } from 'antd/lib/grid';
 import Typography from 'antd/lib/typography';
 import Text from 'antd/lib/typography/Text';
 import Menu from 'antd/lib/menu';
+import { useTranslation } from 'react-i18next';
 
 import { getTabFromHash } from 'utils/location-utils';
 import CVATLoadingSpinner from 'components/common/loading-spinner';
@@ -25,6 +26,7 @@ const { Title } = Typography;
 const supportedTabs = ['profile', 'security'];
 
 function ProfilePageComponent(): JSX.Element {
+    const { t } = useTranslation();
     const { user, fetching, isPasswordChangeEnabled } = useSelector((state: CombinedState) => ({
         user: state.auth.user,
         fetching: state.auth.fetching || state.auth.apiTokens.fetching,
@@ -37,12 +39,12 @@ function ProfilePageComponent(): JSX.Element {
         {
             key: 'profile',
             icon: <UserOutlined />,
-            label: <Text className='cvat-profile-page-menu-item-profile'>个人资料</Text>,
+            label: <Text className='cvat-profile-page-menu-item-profile'>{t('Profile')}</Text>,
         },
         {
             key: 'security',
             icon: <LockOutlined />,
-            label: <Text className='cvat-profile-page-menu-item-security'>安全</Text>,
+            label: <Text className='cvat-profile-page-menu-item-security'>{t('Security')}</Text>,
         },
     ];
 
@@ -76,7 +78,7 @@ function ProfilePageComponent(): JSX.Element {
             <Row justify='center' align='middle'>
                 <Col {...dimensions}>
                     <Title level={1} className='cvat-profile-page-welcome'>
-                        {`欢迎，${user?.username}`}
+                        {t('Welcome, {{username}}', { username: user?.username })}
                     </Title>
                 </Col>
             </Row>

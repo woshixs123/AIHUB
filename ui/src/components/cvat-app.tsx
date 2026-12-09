@@ -55,6 +55,7 @@ import TrainingsPage from 'components/trainings-page/trainings-page';
 
 import AnnotationPageContainer from 'containers/annotation-page/annotation-page';
 import { Organization, getCore } from 'cvat-core-wrapper';
+import i18n from 'i18n';
 import {
     ErrorState, NotificationState, NotificationsState, PluginsState,
 } from 'reducers';
@@ -212,7 +213,7 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
                 });
 
                 Modal.error({
-                    title: '无法连接到服务器',
+                    title: i18n.t('Cannot connect to the server'),
                     className: 'cvat-modal-cannot-connect-server',
                     closable: false,
                     content:
@@ -229,22 +230,20 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
         if (showPlatformNotification()) {
             stopNotifications(false);
             Modal.warning({
-                title: '检测到不支持的平台',
+                title: i18n.t('Unsupported platform detected'),
                 className: 'cvat-modal-unsupported-platform-warning',
                 content: (
                     <>
                         <Row>
                             <Col>
                                 <Text>
-                                    {`您当前使用的浏览器是基于 ${engine} 的 ${name} ${version}。` +
-                                        'CVAT 已在最新版本的 Chrome 和 Firefox 中测试通过。' +
-                                        '建议使用 Chrome（或其他基于 Chromium 的浏览器）'}
+                                    {i18n.t('The browser you are using is {{name}} {{version}} based on {{engine}}. CVAT was tested in the latest versions of Chrome and Firefox. We recommend to use Chrome (or another Chromium based browser)', { name, version, engine })}
                                 </Text>
                             </Col>
                         </Row>
                         <Row>
                             <Col>
-                                <Text type='secondary'>{`操作系统：${os}`}</Text>
+                                <Text type='secondary'>{i18n.t('The operating system is {{os}}', { os })}</Text>
                             </Col>
                         </Row>
                     </>
@@ -254,12 +253,11 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
         } else if (showUnsupportedNotification()) {
             stopNotifications(false);
             Modal.warning({
-                title: '检测到不支持的功能',
+                title: i18n.t('Unsupported features detected'),
                 className: 'cvat-modal-unsupported-features-warning',
                 content: (
                     <Text>
-                        {`${name} v${version} 不支持 CVAT 所使用的 API。 `}
-                        强烈建议更新您的浏览器。
+                        {i18n.t('{{name}} v{{version}} does not support API, which is used by CVAT. It is strongly recommended to update your browser.', { name, version })}
                     </Text>
                 ),
                 onOk: () => stopNotifications(true),
@@ -419,7 +417,7 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
                 ),
                 duration: null,
                 description: errorLength > appConfig.MAXIMUM_NOTIFICATION_MESSAGE_LENGTH ?
-                    '打开浏览器控制台查看详情' : <CVATMarkdown history={history}>{error}</CVATMarkdown>,
+                    i18n.t('Open the browser console for details') : <CVATMarkdown history={history}>{error}</CVATMarkdown>,
             });
 
             if (shouldLog) {
@@ -584,13 +582,13 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
             return (
                 <Space align='center' direction='vertical' className='cvat-spinner'>
                     <DisconnectOutlined className='cvat-disconnected' />
-                    无法连接到服务器。
+                    {i18n.t('Cannot connect to the server')}
                 </Space>
             );
         }
 
         return (
-            <Spin size='large' fullscreen className='cvat-spinner' tip='连接中...' />
+            <Spin size='large' fullscreen className='cvat-spinner' tip={i18n.t('Connecting...')} />
         );
     }
 }
