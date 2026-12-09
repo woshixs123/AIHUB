@@ -28,7 +28,8 @@ import {
     idGenerator, LabelOptColor, SkeletonConfiguration, toSVGCoord,
 } from './common';
 import SkeletonElementContextMenu from './skeleton-element-context-menu';
-import i18n from 'i18n';
+import { TFunction } from 'i18next';
+import i18n, { translate } from 'i18n';
 
 function setAttributes(element: Element, attrs: Record<string, string | number | null>): void {
     for (const key of Object.keys(attrs)) {
@@ -51,16 +52,16 @@ interface State {
     error: null | string;
 }
 
-const componentShortcuts = {
+const getComponentShortcuts = (t: TFunction) => ({
     CANCEL_SKELETON_EDGE: {
-        name: i18n.t('Cancel skeleton drawing'),
-        description: i18n.t('Interrupts drawing a new skeleton edge'),
+        name: t('Cancel skeleton drawing'),
+        description: t('Interrupts drawing a new skeleton edge'),
         sequences: ['esc'],
         scope: ShortcutScope.LABELS_EDITOR,
     },
-};
+});
 
-registerComponentShortcuts(componentShortcuts);
+registerComponentShortcuts(getComponentShortcuts);
 
 export default class SkeletonConfigurator extends React.PureComponent<Props, State> {
     static contextType = ShortcutsContext;
@@ -680,6 +681,7 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
         const {
             activeTool, contextMenuVisible, contextMenuElement, error,
         } = this.state;
+        const componentShortcuts = getComponentShortcuts(translate);
         const keyMap = this.context;
         const disabledStyle: CSSProperties = disabled ? { opacity: 0.5, pointerEvents: 'none' } : {};
 

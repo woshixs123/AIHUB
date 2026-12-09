@@ -3,7 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import Text from 'antd/lib/typography/Text';
 import Checkbox, { CheckboxChangeEvent } from 'antd/lib/checkbox';
 import Select, { SelectValue } from 'antd/lib/select';
@@ -22,6 +22,7 @@ import { useSelector } from 'react-redux';
 import { useResetShortcutsOnUnmount } from 'utils/hooks';
 import { shallowEqual } from 'utils/redux';
 import { useTranslation } from 'react-i18next';
+import { TFunction } from 'i18next';
 import i18n from 'i18n';
 
 interface InputElementParameters {
@@ -33,21 +34,23 @@ interface InputElementParameters {
     onChange(value: string): void;
 }
 
-const componentShortcuts: Record<string, KeyMapItem> = {};
-
 const makeKey = (index: number): string => `AAM_SET_ATTR_VALUE_${index}`;
 
-for (const idx of Array.from({ length: 10 }, (_, i) => i)) {
-    componentShortcuts[makeKey(idx)] = {
-        name: i18n.t('Set {{idx___1}} value to the current attribute', { idx___1: idx + 1 }),
-        description: i18n.t('Change current value for the attribute to the {{idx___1}} value in the list', { idx___1: idx + 1 }),
-        sequences: [`${idx}`],
-        nonActive: true,
-        scope: ShortcutScope.ATTRIBUTE_ANNOTATION_WORKSPACE,
-    };
-}
+const getComponentShortcuts = (t: TFunction): Record<string, KeyMapItem> => {
+    const shortcuts: Record<string, KeyMapItem> = {};
+    for (const idx of Array.from({ length: 10 }, (_, i) => i)) {
+        shortcuts[makeKey(idx)] = {
+            name: t('Set {{idx___1}} value to the current attribute', { idx___1: idx + 1 }),
+            description: t('Change current value for the attribute to the {{idx___1}} value in the list', { idx___1: idx + 1 }),
+            sequences: [`${idx}`],
+            nonActive: true,
+            scope: ShortcutScope.ATTRIBUTE_ANNOTATION_WORKSPACE,
+        };
+    }
+    return shortcuts;
+};
 
-registerComponentShortcuts(componentShortcuts);
+registerComponentShortcuts(getComponentShortcuts);
 
 function renderInputElement(parameters: InputElementParameters): JSX.Element {
     const {
@@ -214,6 +217,7 @@ interface ListProps {
 
 function AttrValuesList(props: ListProps): JSX.Element | null {
     const { t } = useTranslation();
+    const componentShortcuts = useMemo(() => getComponentShortcuts(t), [t]);
     const { inputType, values, onChange } = props;
     const { keyMap, normalizedKeyMap } = useSelector((state: CombinedState) => ({
         keyMap: state.shortcuts.keyMap,

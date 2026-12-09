@@ -6,6 +6,8 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import dayjs from 'dayjs';
 import i18n from 'i18n';
+import { useTranslation } from 'react-i18next';
+import { TFunction } from 'i18next';
 
 import { Row, Col } from 'antd/lib/grid';
 import Card from 'antd/lib/card';
@@ -75,29 +77,31 @@ function constructTypeText(type: string): string {
 // 汉化层：CVAT 的 operation.type 形如 `export:annotations`，直接 split(':') 后首字母大写；
 // 本项目后端 operation.type 就是 requests.action（autoannotate/create/import/export/train），
 // 已知动作换成中文名词，未知动作仍回落到 constructTypeText，保持与 CVAT 相同的兜底行为。
+// value 存 i18n key（英文原文），翻译推迟到 describeAction 调用时（组件渲染阶段），
+// 避免模块加载时把语言固定死。
 const ACTION_LABELS: Record<string, string> = {
-    autoannotate: i18n.t('Auto annotation'),
-    create: i18n.t('Creation'),
-    import: i18n.t('Import'),
-    export: i18n.t('Export'),
-    train: i18n.t('Training'),
+    autoannotate: 'Auto annotation',
+    create: 'Creation',
+    import: 'Import',
+    export: 'Export',
+    train: 'Training',
 };
 
 // operation.format：CVAT 里是导出格式（如 `COCO 1.0`）原样显示；
 // 本项目存的是 subresource（dataset/annotations/backup/weights），同样原样兜底。
 const SUBRESOURCE_LABELS: Record<string, string> = {
-    dataset: i18n.t('Dataset'),
-    annotations: i18n.t('Annotations'),
-    backup: i18n.t('Backup'),
-    weights: i18n.t('Weights'),
+    dataset: 'Dataset',
+    annotations: 'Annotations',
+    backup: 'Backup',
+    weights: 'Weights',
 };
 
-function describeAction(type: string): string {
-    return ACTION_LABELS[type] || constructTypeText(type);
+function describeAction(type: string, t: TFunction): string {
+    return ACTION_LABELS[type] ? t(ACTION_LABELS[type]) : constructTypeText(type);
 }
 
-function describeSubresource(format: string): string {
-    return SUBRESOURCE_LABELS[format] || format;
+function describeSubresource(format: string, t: TFunction): string {
+    return SUBRESOURCE_LABELS[format] ? t(SUBRESOURCE_LABELS[format]) : format;
 }
 
 function renderEllipsisText(text: string, type?: BaseType): JSX.Element {
@@ -184,6 +188,8 @@ const dimensions = {
 };
 
 function RequestCard(props: Readonly<Props>): JSX.Element {
+    // 订阅语言变化：这个卡片里的文案大多走 i18n.t，没有 useTranslation 就不会重渲染
+    const { t } = useTranslation();
     const {
         request, cancelled, selected, onClick,
     } = props;
@@ -194,7 +200,7 @@ function RequestCard(props: Readonly<Props>): JSX.Element {
     const linkToEntity = constructLink(request);
     const percent = request.status === RQStatus.FINISHED ? 100 : (request.progress ?? 0) * 100;
     const timestamps = constructTimestamps(request);
-    const typeText = describeAction(type);
+    const typeText = describeAction(type, t);
 
     const name = constructName(operation);
 
@@ -261,7 +267,7 @@ function RequestCard(props: Readonly<Props>): JSX.Element {
                             {operation?.format && (
                                 <Row>
                                     <Col className='cvat-format-name'>
-                                        {renderEllipsisText(describeSubresource(operation.format), 'secondary')}
+                                        {renderEllipsisText(describeSubresource(operation.format, t), 'secondary')}
                                     </Col>
                                 </Row>
                             )}

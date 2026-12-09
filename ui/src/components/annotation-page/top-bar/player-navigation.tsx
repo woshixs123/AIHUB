@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import React, {
-    useState, useEffect, useCallback, CSSProperties,
+    useState, useEffect, useCallback, useMemo, CSSProperties,
 } from 'react';
 
 import { Row, Col } from 'antd/lib/grid';
@@ -28,7 +28,7 @@ import { subKeyMap } from 'utils/component-subkeymap';
 import { Chapter } from 'aihub-core/src/frames';
 import { usePlugins } from 'utils/hooks';
 import { useTranslation } from 'react-i18next';
-import i18n from 'i18n';
+import { TFunction } from 'i18next';
 
 interface Props {
     startFrame: number;
@@ -57,32 +57,33 @@ interface Props {
     switchShowSearchPallet(visible: boolean): void;
 }
 
-const componentShortcuts = {
+const getComponentShortcuts = (t: TFunction) => ({
     DELETE_FRAME: {
-        name: i18n.t('Delete frame'),
-        description: i18n.t('Delete frame'),
+        name: t('Delete frame'),
+        description: t('Delete frame'),
         sequences: ['alt+del'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     FOCUS_INPUT_FRAME: {
-        name: i18n.t('Focus input frame'),
-        description: i18n.t('Focus on the element to change the current frame'),
+        name: t('Focus input frame'),
+        description: t('Focus on the element to change the current frame'),
         sequences: ['`'],
         displayedSequences: ['~'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     SEARCH_FRAME_BY_NAME: {
-        name: i18n.t('Search frame by name'),
-        description: i18n.t('Open search frame by name dialog'),
+        name: t('Search frame by name'),
+        description: t('Open search frame by name dialog'),
         sequences: [],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
-};
+});
 
-registerComponentShortcuts(componentShortcuts);
+registerComponentShortcuts(getComponentShortcuts);
 
 function PlayerNavigation(props: Props): JSX.Element {
     const { t } = useTranslation();
+    const componentShortcuts = useMemo(() => getComponentShortcuts(t), [t]);
     const {
         startFrame,
         stopFrame,

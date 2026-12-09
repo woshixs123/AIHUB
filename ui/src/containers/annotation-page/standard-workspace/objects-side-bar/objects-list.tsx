@@ -35,7 +35,8 @@ import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { ShortcutScope } from 'utils/enums';
 import { subKeyMap } from 'utils/component-subkeymap';
 import { openAnnotationsActionModal } from 'components/annotation-page/annotations-actions/annotations-actions-modal';
-import i18n from 'i18n';
+import { TFunction } from 'i18next';
+import i18n, { translate } from 'i18n';
 
 interface StateToProps {
     jobInstance: any;
@@ -74,130 +75,130 @@ interface DispatchToProps {
     changeHideEditedState(value: boolean): void;
 }
 
-const componentShortcuts = {
+const getComponentShortcuts = (t: TFunction) => ({
     SWITCH_ALL_LOCK: {
-        name: i18n.t('Lock/unlock all objects'),
-        description: i18n.t('Change locked state for all objects in the side bar'),
+        name: t('Lock/unlock all objects'),
+        description: t('Change locked state for all objects in the side bar'),
         sequences: ['t l'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     SWITCH_LOCK: {
-        name: i18n.t('Lock/unlock objects'),
-        description: i18n.t('Change locked state for selected objects or an active object'),
+        name: t('Lock/unlock objects'),
+        description: t('Change locked state for selected objects or an active object'),
         sequences: ['l'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     SWITCH_ALL_HIDDEN: {
-        name: i18n.t('Hide/show all objects'),
-        description: i18n.t('Change hidden state for objects in the side bar'),
+        name: t('Hide/show all objects'),
+        description: t('Change hidden state for objects in the side bar'),
         sequences: ['t h'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     SWITCH_HIDDEN: {
-        name: i18n.t('Hide/show objects'),
-        description: i18n.t('Change hidden state for selected objects or an active object'),
+        name: t('Hide/show objects'),
+        description: t('Change hidden state for selected objects or an active object'),
         sequences: ['h'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     SWITCH_OCCLUDED: {
-        name: i18n.t('Switch occluded'),
-        description: i18n.t('Change occluded property for selected objects or an active object'),
+        name: t('Switch occluded'),
+        description: t('Change occluded property for selected objects or an active object'),
         sequences: ['q', '/'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     SWITCH_PINNED: {
-        name: i18n.t('Switch pinned property'),
-        description: i18n.t('Change pinned state for selected objects or an active object'),
+        name: t('Switch pinned property'),
+        description: t('Change pinned state for selected objects or an active object'),
         sequences: ['p'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     SWITCH_KEYFRAME: {
-        name: i18n.t('Switch keyframe'),
-        description: i18n.t('Change keyframe property for an active track'),
+        name: t('Switch keyframe'),
+        description: t('Change keyframe property for an active track'),
         sequences: ['k'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     SWITCH_OUTSIDE: {
-        name: i18n.t('Switch outside'),
-        description: i18n.t('Change outside property for an active track'),
+        name: t('Switch outside'),
+        description: t('Change outside property for an active track'),
         sequences: ['o'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     DELETE_OBJECT_STANDARD_WORKSPACE: {
-        name: i18n.t('Delete object'),
-        description: i18n.t('Delete an active object. Use shift to force delete of locked objects'),
+        name: t('Delete object'),
+        description: t('Delete an active object. Use shift to force delete of locked objects'),
         sequences: ['del', 'shift+del'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     TO_BACKGROUND: {
-        name: i18n.t('Move to background'),
-        description: i18n.t('Move an active object to the newly created background layer (decrease z-order value)'),
+        name: t('Move to background'),
+        description: t('Move an active object to the newly created background layer (decrease z-order value)'),
         sequences: ['-', '_'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     TO_FOREGROUND: {
-        name: i18n.t('Move to foreground'),
-        description: i18n.t('Move an active object to the newly created foreground layer (increase z-order value)'),
+        name: t('Move to foreground'),
+        description: t('Move an active object to the newly created foreground layer (increase z-order value)'),
         sequences: ['+', '='],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     TO_ONE_LAYER_BACKWARD: {
-        name: i18n.t('Move one layer backward'),
-        description: i18n.t('Move an active object one layer backward (decrease z-order value)'),
+        name: t('Move one layer backward'),
+        description: t('Move an active object one layer backward (decrease z-order value)'),
         sequences: [],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     TO_ONE_LAYER_FORWARD: {
-        name: i18n.t('Move one layer forward'),
-        description: i18n.t('Move an active object one layer forward (increase z-order value)'),
+        name: t('Move one layer forward'),
+        description: t('Move an active object one layer forward (increase z-order value)'),
         sequences: [],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     COPY_SHAPE: {
-        name: i18n.t('Copy shape'),
-        description: i18n.t('Copy shape to CVAT internal clipboard'),
+        name: t('Copy shape'),
+        description: t('Copy shape to CVAT internal clipboard'),
         sequences: ['ctrl+c'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     RUN_ANNOTATIONS_ACTION: {
-        name: i18n.t('Run annotations action'),
-        description: i18n.t('Opens a dialog with annotations actions'),
+        name: t('Run annotations action'),
+        description: t('Opens a dialog with annotations actions'),
         sequences: ['ctrl+e'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     PROPAGATE_OBJECT: {
-        name: i18n.t('Propagate object'),
-        description: i18n.t('Make a copy of the object on the following frames'),
+        name: t('Propagate object'),
+        description: t('Make a copy of the object on the following frames'),
         sequences: ['ctrl+b'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     NEXT_KEY_FRAME: {
-        name: i18n.t('Next keyframe'),
-        description: i18n.t('Go to the next keyframe of an active track'),
+        name: t('Next keyframe'),
+        description: t('Go to the next keyframe of an active track'),
         sequences: ['r'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     PREV_KEY_FRAME: {
-        name: i18n.t('Previous keyframe'),
-        description: i18n.t('Go to the previous keyframe of an active track'),
+        name: t('Previous keyframe'),
+        description: t('Go to the previous keyframe of an active track'),
         sequences: ['e'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     CHANGE_OBJECT_COLOR: {
-        name: i18n.t('Change color'),
-        description: i18n.t('Set the next color for an activated shape'),
+        name: t('Change color'),
+        description: t('Set the next color for an activated shape'),
         sequences: ['enter'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     SIMPLIFY_POLYGON: {
-        name: i18n.t('Simplify polygon'),
-        description: i18n.t('Activate simplification mode for the selected polygon or polyline'),
+        name: t('Simplify polygon'),
+        description: t('Activate simplification mode for the selected polygon or polyline'),
         sequences: [],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
-};
+});
 
-registerComponentShortcuts(componentShortcuts);
+registerComponentShortcuts(getComponentShortcuts);
 
 function mapStateToProps(state: CombinedState): StateToProps {
     const {
@@ -505,6 +506,7 @@ class ObjectsListContainer extends React.PureComponent<Props, State> {
             return null;
         };
 
+        const componentShortcuts = getComponentShortcuts(translate);
         const handlers: Record<keyof typeof componentShortcuts, (event?: KeyboardEvent) => void> = {
             SWITCH_ALL_LOCK: (event?: KeyboardEvent) => {
                 preventDefault(event);

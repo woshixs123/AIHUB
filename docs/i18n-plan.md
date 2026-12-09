@@ -432,6 +432,7 @@ const STATUS_LABEL: Record<string, string> = { annotation: t('Annotation'), ... 
 | **P5 管理后台** ✅ | `src/admin/**`（170 条）+ 双语邮件模板编辑 | ~180 | ~15 | 1.5 天 |
 | **P6 后端** ✅ | `api/v1`(214) + `services`(256) + `schemas/models`(30) + 邮件模板 | ~500 | ~45 | 2.5 天 |
 | **P7 收尾** ✅ | 全量残留扫描（88 处→0）、`i18n-ignore` 豁免、动态 key 判定、双语截图回归、文档 | 88 处 | 34 | 已完成 |
+| **P8 免刷新切换** ✅ | 消除模块级 `i18n.t` 求值（296 处 / 34 文件 → 0）：快捷键工厂化、筛选器配置工厂化、CSV 列工厂化、`draw-shape-popover` 标题、`request-card` 映射表改存 key、`SERVER_UNAVAILABLE_COMPONENT` 改函数组件 | 296 处 | 45 | 已完成 |
 | **合计** | | **~2167 + 617** | **~260** | **~15.5 天** |
 
 > 工时是"一人专注"的粗估，不含翻译审校往返。若启用 §6.4 的上游英文回填，P2/P3 可压缩约 30–40%。
@@ -524,6 +525,14 @@ scripts/i18n-backfill.mjs
    - 组件外（action / reducer / utils / antd 静态方法）`import i18n from 'i18n'` → `i18n.t(...)`，
      或 `import { t } from 'i18n'`；
    - 句子中间夹组件用 `<Trans i18nKey='... <0></0> ...' components={[...]} />`（见 §3.2 P1 记录）。
+   - **禁止在模块顶层求值**：`const X = { name: i18n.t('...') }`、`const LABELS = [i18n.t('...')]`、
+     `export const config = { label: i18n.t('...') }` 这类写法在 `import` 时就算死，切语言不会变。
+     改法（按场景选一种）：
+     ① 常量改工厂 `const getX = (t: TFunction) => ({...})`，组件内 `useMemo(() => getX(t), [t])`；
+     ② 常量只存 key，渲染处 `t(X[i])`；
+     ③ 类组件/非组件模块传 `translate`（`i18n/index.ts` 导出的 `TFunction`）。
+     特例：快捷键 `registerComponentShortcuts` 接受工厂，`languageChanged` 时会按新语言重建
+     name/description 并重新 dispatch（见 `ui/src/actions/shortcuts-actions.ts`）。
 6. **插值**：一律 `t('{{count}} objects', { count })`，不要 `t(a) + b`、不要模板串拼 key。
    中英语序不同的整句用 `<Trans>`；显示名与 URL 要拆成两个变量（`{{type}}` / `{{typePath}}`）。
 7. **枚举值、URL、状态码不翻译**：它们是逻辑（比较、持久化、路由），只在显示处 `t(值)`。
@@ -565,6 +574,8 @@ scripts/i18n-backfill.mjs
 4. 后端：`Accept-Language: en` 时，404/403/400（含备份拒收、训练失败）返回英文；`zh` 返回中文；不带该头默认中文。
 5. 邮件：英文用户收到英文模板，中文用户收到中文。
 6. 门禁脚本全部通过（`node scripts/i18n-check.mjs`，含 keys/untranslated/interp/cjk 四项）。
+7. **切换语言不刷新页面**：标注页 中→英→中 后，`Shift+?` 快捷键弹窗名称、绘制形状弹窗标题立即变化，
+   且未保存的标注不丢失（P8 验收）。
 
 **回归手段**
 - 复用现有无头浏览器脚本 `.workbuddy/tmp/pw/probe.js`（cookie 注入 + pageerror 收集 + 截图），扩展 `LANG=en` 参数，对 8 个关键路由跑双语快照，比对 `body.innerText` 是否含 CJK。
@@ -586,6 +597,17 @@ scripts/i18n-backfill.mjs
 
 日期格式说明：预期中的 `utils/format-date.ts` 收敛**没有做**，也不需要 —— 上游本来就用
 dayjs 的 `format('MMM Do YYYY HH:mm')` 之类，跟着 `dayjs.locale()` 自动切换语言，不存在硬编码中文格式。
+
+**P8 验收结果（2026-12-09，修复"切语言不刷新文案不变"）**
+
+| 项 | 结果 |
+|---|---|
+| 模块级 `i18n.t` 静态扫描（TypeScript AST，`.workbuddy/tmp/scan-module-i18n.cjs`） | 修复前 296 处 / 34 文件 → **0 处 / 0 文件**（剩余 737 处 `i18n.t(` 全在函数/action 内，属运行时求值） |
+| 无刷新切换（中→英→中，`/tasks/10/jobs/10`） | 页面标记存活、URL 不变、对象数 1→1（标注未丢）；`<html lang>` `zh-CN`→`en`→`zh-CN` |
+| 快捷键弹窗（`F1` / `Shift+?`，翻遍全部分页） | zh：含"显示快捷键""顺时针旋转"；en：含 "Show shortcuts""Rotate clockwise" 且**无一个汉字**；切回 zh 全部复原 |
+| 绘制形状弹窗 | zh："绘制新矩形"；en："Draw new rectangle" 且无中文；切回 zh 复原 |
+| `npx tsc --noEmit` / `npm run build` / `npm run i18n:check` | 全部通过（门禁 1754 key、0 error、3 warn） |
+| lint | 项目**无 eslint 配置**、`package.json` 无 `lint` 脚本，未跑（P7 结论同） |
 
 ---
 

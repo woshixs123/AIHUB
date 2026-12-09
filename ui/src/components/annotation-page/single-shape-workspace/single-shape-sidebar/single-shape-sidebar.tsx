@@ -6,7 +6,7 @@ import {
     useDispatch, useSelector, useStore,
 } from 'react-redux';
 import React, {
-    useCallback, useEffect, useReducer, useRef,
+    useCallback, useEffect, useMemo, useReducer, useRef,
 } from 'react';
 import Layout, { SiderProps } from 'antd/lib/layout';
 import { Row, Col } from 'antd/lib/grid';
@@ -39,6 +39,7 @@ import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { subKeyMap } from 'utils/component-subkeymap';
 import { finishDraw, finishDrawAvailable } from 'utils/drawing';
 import { useTranslation } from 'react-i18next';
+import { TFunction } from 'i18next';
 import i18n from 'i18n';
 
 enum ReducerActionType {
@@ -175,38 +176,39 @@ const reducer = (state: State, action: ActionUnion<typeof actionCreators>): Stat
     return state;
 };
 
-const componentShortcuts = {
+const getComponentShortcuts = (t: TFunction) => ({
     SWITCH_DRAW_MODE_SINGLE_SHAPE: {
-        name: i18n.t('Draw mode'),
+        name: t('Draw mode'),
         description:
-            i18n.t('Repeat the latest procedure of drawing with the same parameters'),
+            t('Repeat the latest procedure of drawing with the same parameters'),
         sequences: ['n'],
         scope: ShortcutScope.SINGLE_SHAPE_ANNOTATION_WORKSPACE,
     },
     CANCEL_SINGLE_SHAPE: {
-        name: i18n.t('Cancel'),
-        description: i18n.t('Cancel any active canvas mode'),
+        name: t('Cancel'),
+        description: t('Cancel any active canvas mode'),
         sequences: ['esc'],
         scope: ShortcutScope.SINGLE_SHAPE_ANNOTATION_WORKSPACE,
     },
     DELETE_OBJECT_SINGLE_SHAPE: {
-        name: i18n.t('Delete object'),
-        description: i18n.t('Delete an active object. Use shift to force delete of locked objects'),
+        name: t('Delete object'),
+        description: t('Delete an active object. Use shift to force delete of locked objects'),
         sequences: ['del', 'shift+del'],
         scope: ShortcutScope.SINGLE_SHAPE_ANNOTATION_WORKSPACE,
     },
     HIDE_MASK_SINGLE_SHAPE: {
-        name: i18n.t('Hide mask'),
-        description: i18n.t('Hide currently edited mask'),
+        name: t('Hide mask'),
+        description: t('Hide currently edited mask'),
         sequences: ['h'],
         scope: ShortcutScope.SINGLE_SHAPE_ANNOTATION_WORKSPACE,
     },
-};
+});
 
-registerComponentShortcuts(componentShortcuts);
+registerComponentShortcuts(getComponentShortcuts);
 
 function SingleShapeSidebar(): JSX.Element {
     const { t } = useTranslation();
+    const componentShortcuts = useMemo(() => getComponentShortcuts(t), [t]);
     const appDispatch = useDispatch();
     const store = useStore<CombinedState>();
     const {

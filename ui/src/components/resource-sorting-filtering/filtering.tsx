@@ -3,7 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
     Builder, Config, AntdConfig, ImmutableTree, Query, Utils as QbUtils,
 } from '@react-awesome-query-builder/antd';
@@ -18,6 +18,7 @@ import Checkbox, { CheckboxChangeEvent } from 'antd/lib/checkbox/Checkbox';
 import Menu from 'antd/lib/menu';
 import { useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
+import { TFunction } from 'i18next';
 import { CombinedState } from 'reducers';
 import { User } from 'cvat-core-wrapper';
 
@@ -34,16 +35,14 @@ interface ResourceFilterProps {
 }
 
 export default function ResourceFilterHOC(
-    filtrationCfg: Partial<Config>,
+    // 既接受算好的 config（老用法），也接受 `t => config` 工厂：
+    // 工厂在组件内按当前语言求值，切语言后筛选器里的字段名/选项名会跟着变，
+    // 而 FilteringComponent 的组件身份不变（不会重挂丢状态）。
+    filtrationCfg: Partial<Config> | ((t: TFunction) => Partial<Config>),
     localStorageRecentKeyword: string,
     localStorageRecentCapacity: number,
     predefinedFilterValues?: Record<string, string>,
 ): React.FunctionComponent<ResourceFilterProps> {
-    const config: Config = { ...AntdConfig, ...filtrationCfg };
-    const defaultTree = QbUtils.checkTree(
-        QbUtils.loadTree({ id: QbUtils.uuid(), type: 'group' }), config,
-    ) as ImmutableTree;
-
     function keepFilterInLocalStorage(filter: string): void {
         if (typeof filter !== 'string') {
             return;
@@ -87,10 +86,6 @@ export default function ResourceFilterHOC(
         recent: null,
         built: null,
     };
-
-    function isValidTree(tree: ImmutableTree): boolean {
-        return (QbUtils.queryString(tree, config) || '').trim().length > 0 && QbUtils.isValidTree(tree, config);
-    }
 
     function unite(filters: string[]): string {
         if (filters.length > 1) {
@@ -139,6 +134,17 @@ export default function ResourceFilterHOC(
         } = props;
 
         const { t } = useTranslation();
+        // 语言变化时重新生成：字段 label、下拉选项标题都来自 t()
+        const config = useMemo<Config>(
+            () => ({ ...AntdConfig, ...(typeof filtrationCfg === 'function' ? filtrationCfg(t) : filtrationCfg) }),
+            [t],
+        );
+        const defaultTree = useMemo(() => QbUtils.checkTree(
+            QbUtils.loadTree({ id: QbUtils.uuid(), type: 'group' }), config,
+        ) as ImmutableTree, [config]);
+        const isValidTree = (tree: ImmutableTree): boolean => (
+            (QbUtils.queryString(tree, config) || '').trim().length > 0 && QbUtils.isValidTree(tree, config)
+        );
         const user = useSelector((state: CombinedState) => state.auth.user);
         const [isMounted, setIsMounted] = useState<boolean>(false);
         const [recentFilters, setRecentFilters] = useState<Record<string, string>>({});

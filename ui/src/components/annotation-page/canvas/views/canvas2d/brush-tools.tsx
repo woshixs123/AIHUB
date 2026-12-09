@@ -4,7 +4,7 @@
 
 import './brush-toolbox-styles.scss';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, {  useCallback, useEffect, useState, useMemo } from 'react';
 import ReactDOM from 'react-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import Button from 'antd/lib/button';
@@ -33,7 +33,7 @@ import { subKeyMap } from 'utils/component-subkeymap';
 import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import useDraggable from './draggable-hoc';
 import { useTranslation } from 'react-i18next';
-import i18n from 'i18n';
+import { TFunction } from 'i18next';
 
 const DraggableArea = (
     <div className='cvat-brush-tools-draggable-area'>
@@ -41,41 +41,42 @@ const DraggableArea = (
     </div>
 );
 
-const componentShortcuts = {
+const getComponentShortcuts = (t: TFunction) => ({
     ACTIVATE_BRUSH_TOOL_STANDARD_CONTROLS: {
-        name: i18n.t('Brush tool'),
-        description: i18n.t('Activate brush tool on masks drawing toolbox'),
+        name: t('Brush tool'),
+        description: t('Activate brush tool on masks drawing toolbox'),
         sequences: ['shift+1'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
         displayWeight: 10,
     },
     ACTIVATE_ERASER_TOOL_STANDARD_CONTROLS: {
-        name: i18n.t('Eraser tool'),
-        description: i18n.t('Activate eraser tool on masks drawing toolbox'),
+        name: t('Eraser tool'),
+        description: t('Activate eraser tool on masks drawing toolbox'),
         sequences: ['shift+2'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
         displayWeight: 15,
     },
     ACTIVATE_POLYGON_TOOL_STANDARD_CONTROLS: {
-        name: i18n.t('Polygon tool'),
-        description: i18n.t('Activate polygon tool on masks drawing toolbox'),
+        name: t('Polygon tool'),
+        description: t('Activate polygon tool on masks drawing toolbox'),
         sequences: ['shift+3'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
         displayWeight: 20,
     },
     ACTIVATE_POLYGON_REMOVE_TOOL_STANDARD_CONTROLS: {
-        name: i18n.t('Polygon remove tool'),
-        description: i18n.t('Activate polygon remove tool on masks drawing toolbox'),
+        name: t('Polygon remove tool'),
+        description: t('Activate polygon remove tool on masks drawing toolbox'),
         sequences: ['shift+4'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
         displayWeight: 25,
     },
-};
-registerComponentShortcuts(componentShortcuts);
+});
+registerComponentShortcuts(getComponentShortcuts);
 
 const MIN_BRUSH_SIZE = 1;
 function BrushTools(): React.ReactPortal | null {
     const { t } = useTranslation();
+    const componentShortcuts = useMemo(() => getComponentShortcuts(t), [t]);
     const dispatch = useDispatch();
     const {
         defaultLabelID, visible, canvasInstance, labels, activeObjectHidden, keyMap, normalizedKeyMap,

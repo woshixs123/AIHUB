@@ -3,7 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Col } from 'antd/lib/grid';
 import Icon, { StopOutlined, CheckCircleOutlined, LoadingOutlined } from '@ant-design/icons';
 import Modal from 'antd/lib/modal';
@@ -14,6 +14,7 @@ import { UndoIcon, RedoIcon } from 'icons';
 import { ActiveControl, ToolsBlockerState } from 'reducers';
 import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { useTranslation } from 'react-i18next';
+import { TFunction } from 'i18next';
 import i18n from 'i18n';
 
 // 动作名就是上游 cvat-core/src/enums.ts 的枚举值（'Created objects' 等），
@@ -46,33 +47,34 @@ interface Props {
     onSwitchToolsBlockerState(): void;
 }
 
-const componentShortcuts = {
+const getComponentShortcuts = (t: TFunction) => ({
     UNDO: {
-        name: i18n.t('Undo action'),
-        description: i18n.t('Cancel the latest action related with objects'),
+        name: t('Undo action'),
+        description: t('Cancel the latest action related with objects'),
         sequences: ['ctrl+z'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     REDO: {
-        name: i18n.t('Redo action'),
-        description: i18n.t('Cancel undo action'),
+        name: t('Redo action'),
+        description: t('Cancel undo action'),
         sequences: ['ctrl+shift+z', 'ctrl+y'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     SWITCH_TOOLS_BLOCKER_STATE: {
         // i18n: 上游无对应（本项目新增）
-        name: i18n.t('Switch tools blocker state'),
+        name: t('Switch tools blocker state'),
         // i18n: 上游无对应（本项目新增）
-        description: i18n.t('Postpone running the interactive tool algorithms'),
+        description: t('Postpone running the interactive tool algorithms'),
         sequences: ['tab'],
         scope: ShortcutScope.STANDARD_WORKSPACE,
     },
-};
+});
 
-registerComponentShortcuts(componentShortcuts);
+registerComponentShortcuts(getComponentShortcuts);
 
 function LeftGroup(props: Props): JSX.Element {
     const { t } = useTranslation();
+    const componentShortcuts = useMemo(() => getComponentShortcuts(t), [t]);
     const {
         saving,
         keyMap,

@@ -3,7 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Row, Col } from 'antd/lib/grid';
 import Text from 'antd/lib/typography/Text';
 import Select from 'antd/lib/select';
@@ -17,7 +17,7 @@ import { useSelector } from 'react-redux';
 import { CombinedState } from 'reducers';
 import { useResetShortcutsOnUnmount } from 'utils/hooks';
 import { useTranslation } from 'react-i18next';
-import i18n from 'i18n';
+import { TFunction } from 'i18next';
 
 interface ShortcutLabelMap {
     [index: number]: any;
@@ -28,19 +28,21 @@ type Props = {
     labels: Label[];
 };
 
-const componentShortcuts: Record<string, KeyMapItem> = {};
+const getComponentShortcuts = (t: TFunction): Record<string, KeyMapItem> => {
+    const shortcuts: Record<string, KeyMapItem> = {};
+    for (const idx of [1, 2, 3, 4, 5, 6, 7, 8, 9, 0]) {
+        shortcuts[`SETUP_${idx}_TAG`] = {
+            name: t('Create a new tag'),
+            description: t('Create a new tag with corresponding class. The class may be setup in tag annotation sidebar'),
+            sequences: [`${idx}`],
+            nonActive: true,
+            scope: ShortcutScope.TAG_ANNOTATION_WORKSPACE,
+        };
+    }
+    return shortcuts;
+};
 
-for (const idx of [1, 2, 3, 4, 5, 6, 7, 8, 9, 0]) {
-    componentShortcuts[`SETUP_${idx}_TAG`] = {
-        name: i18n.t('Create a new tag'),
-        description: i18n.t('Create a new tag with corresponding class. The class may be setup in tag annotation sidebar'),
-        sequences: [`${idx}`],
-        nonActive: true,
-        scope: ShortcutScope.TAG_ANNOTATION_WORKSPACE,
-    };
-}
-
-registerComponentShortcuts(componentShortcuts);
+registerComponentShortcuts(getComponentShortcuts);
 
 const defaultShortcutLabelMap = {
     1: '',
@@ -57,6 +59,7 @@ const defaultShortcutLabelMap = {
 
 function ShortcutsSelect(props: Props): JSX.Element {
     const { t } = useTranslation();
+    const componentShortcuts = useMemo(() => getComponentShortcuts(t), [t]);
     const { labels, onShortcutPress } = props;
     const [shortcutLabelMap, setShortcutLabelMap] = useState(defaultShortcutLabelMap);
 

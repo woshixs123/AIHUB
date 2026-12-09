@@ -3,7 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React, { useState, useEffect } from 'react';
+import React, {  useState, useEffect, useMemo } from 'react';
 import { connect } from 'react-redux';
 import { MenuFoldOutlined, MenuUnfoldOutlined } from '@ant-design/icons';
 import Layout, { SiderProps } from 'antd/lib/layout';
@@ -30,7 +30,7 @@ import AttributeSwitcher from './attribute-switcher';
 import ObjectBasicsEditor from './object-basics-editor';
 import ObjectSwitcher from './object-switcher';
 import { useTranslation } from 'react-i18next';
-import i18n from 'i18n';
+import { TFunction } from 'i18next';
 
 interface StateToProps {
     activatedStateID: number | null;
@@ -53,52 +53,52 @@ interface LabelAttrMap {
     [index: number]: any;
 }
 
-const componentShortcuts = {
+const getComponentShortcuts = (t: TFunction) => ({
     NEXT_ATTRIBUTE: {
-        name: i18n.t('Next attribute'),
-        description: i18n.t('Go to the next attribute'),
+        name: t('Next attribute'),
+        description: t('Go to the next attribute'),
         sequences: ['down'],
         scope: ShortcutScope.ATTRIBUTE_ANNOTATION_WORKSPACE,
     },
     PREVIOUS_ATTRIBUTE: {
-        name: i18n.t('Previous attribute'),
-        description: i18n.t('Go to the previous attribute'),
+        name: t('Previous attribute'),
+        description: t('Go to the previous attribute'),
         sequences: ['up'],
         scope: ShortcutScope.ATTRIBUTE_ANNOTATION_WORKSPACE,
     },
     SWITCH_LOCK: {
-        name: i18n.t('Lock/unlock an object'),
-        description: i18n.t('Change locked state for an active object'),
+        name: t('Lock/unlock an object'),
+        description: t('Change locked state for an active object'),
         sequences: ['l'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     SWITCH_OCCLUDED: {
-        name: i18n.t('Switch occluded'),
-        description: i18n.t('Change occluded property for an active object'),
+        name: t('Switch occluded'),
+        description: t('Change occluded property for an active object'),
         sequences: ['q', '/'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     SWITCH_PINNED: {
-        name: i18n.t('Switch pinned property'),
-        description: i18n.t('Change pinned property for an active object'),
+        name: t('Switch pinned property'),
+        description: t('Change pinned property for an active object'),
         sequences: ['p'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     NEXT_KEY_FRAME: {
-        name: i18n.t('Next keyframe'),
-        description: i18n.t('Go to the next keyframe of an active track'),
+        name: t('Next keyframe'),
+        description: t('Go to the next keyframe of an active track'),
         sequences: ['r'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     PREV_KEY_FRAME: {
-        name: i18n.t('Previous keyframe'),
-        description: i18n.t('Go to the previous keyframe of an active track'),
+        name: t('Previous keyframe'),
+        description: t('Go to the previous keyframe of an active track'),
         sequences: ['e'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
-};
+});
 
-registerComponentShortcuts(componentShortcuts);
+registerComponentShortcuts(getComponentShortcuts);
 
 function mapStateToProps(state: CombinedState): StateToProps {
     const {
@@ -143,6 +143,7 @@ function mapDispatchToProps(dispatch: ThunkDispatch): DispatchToProps {
 
 function AttributeAnnotationSidebar(props: StateToProps & DispatchToProps): JSX.Element {
     const { t } = useTranslation();
+    const componentShortcuts = useMemo(() => getComponentShortcuts(t), [t]);
     const {
         labels,
         states,

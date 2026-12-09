@@ -16,11 +16,11 @@ import { CombinedState, ModelsQuery } from 'reducers';
 import { usePlugins } from 'utils/hooks';
 import dimensions from 'utils/dimensions';
 import {
-    localStorageRecentKeyword, localStorageRecentCapacity, config,
+    localStorageRecentKeyword, localStorageRecentCapacity, getConfig,
 } from './models-filter-configuration';
 
 const FilteringComponent = ResourceFilterHOC(
-    config, localStorageRecentKeyword, localStorageRecentCapacity,
+    getConfig, localStorageRecentKeyword, localStorageRecentCapacity,
 );
 
 interface VisibleTopBarProps {

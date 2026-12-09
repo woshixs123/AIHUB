@@ -3,7 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import Icon from '@ant-design/icons';
 
 import { CursorIcon } from 'icons';
@@ -17,7 +17,7 @@ import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { subKeyMap } from 'utils/component-subkeymap';
 import { useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
-import i18n from 'i18n';
+import { TFunction } from 'i18next';
 
 export interface Props {
     canvasInstance: Canvas | Canvas3d;
@@ -25,19 +25,20 @@ export interface Props {
     activeControl: ActiveControl;
 }
 
-const componentShortcuts = {
+const getComponentShortcuts = (t: TFunction) => ({
     CANCEL: {
-        name: i18n.t('Cancel'),
-        description: i18n.t('Cancel any active canvas mode'),
+        name: t('Cancel'),
+        description: t('Cancel any active canvas mode'),
         sequences: ['esc'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
     },
-};
+});
 
-registerComponentShortcuts(componentShortcuts);
+registerComponentShortcuts(getComponentShortcuts);
 
 function CursorControl(props: Props): JSX.Element {
     const { t } = useTranslation();
+    const componentShortcuts = useMemo(() => getComponentShortcuts(t), [t]);
     const {
         canvasInstance, activeControl, cursorShortkey,
     } = props;

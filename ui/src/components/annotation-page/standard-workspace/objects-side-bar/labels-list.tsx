@@ -3,7 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { shallowEqual } from 'utils/redux';
 import message from 'antd/lib/message';
@@ -20,26 +20,29 @@ import { subKeyMap } from 'utils/component-subkeymap';
 import { useResetShortcutsOnUnmount } from 'utils/hooks';
 import { getCVATStore } from 'cvat-store';
 import { useTranslation } from 'react-i18next';
-import i18n from 'i18n';
-
-const componentShortcuts: Record<string, KeyMapItem> = {};
+import { TFunction } from 'i18next';
 
 const makeKey = (index: number) => `SWITCH_LABEL_${index}`;
 
-for (const index of [1, 2, 3, 4, 5, 6, 7, 8, 9, 0]) {
-    componentShortcuts[makeKey(index)] = {
-        name: i18n.t('Switch label'),
-        description: i18n.t('Change label of selected objects, an activated object, or the next created object'),
-        sequences: [`ctrl+${index}`],
-        nonActive: true,
-        scope: ShortcutScope.OBJECTS_SIDEBAR,
-    };
-}
+const getComponentShortcuts = (t: TFunction): Record<string, KeyMapItem> => {
+    const shortcuts: Record<string, KeyMapItem> = {};
+    for (const index of [1, 2, 3, 4, 5, 6, 7, 8, 9, 0]) {
+        shortcuts[makeKey(index)] = {
+            name: t('Switch label'),
+            description: t('Change label of selected objects, an activated object, or the next created object'),
+            sequences: [`ctrl+${index}`],
+            nonActive: true,
+            scope: ShortcutScope.OBJECTS_SIDEBAR,
+        };
+    }
+    return shortcuts;
+};
 
-registerComponentShortcuts(componentShortcuts);
+registerComponentShortcuts(getComponentShortcuts);
 
 function LabelsListComponent(): JSX.Element {
     const { t } = useTranslation();
+    const componentShortcuts = useMemo(() => getComponentShortcuts(t), [t]);
     const dispatch = useDispatch();
 
     const { labels, keyMap } = useSelector((state: CombinedState) => ({

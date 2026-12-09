@@ -69,7 +69,8 @@ import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { subKeyMap } from 'utils/component-subkeymap';
 import ImageSetupsContent from './image-setups-content';
 import CanvasTipsComponent from './canvas-hints';
-import i18n from 'i18n';
+import { TFunction } from 'i18next';
+import i18n, { translate } from 'i18n';
 
 const cvat = getCore();
 const MAX_DISTANCE_TO_OPEN_SHAPE = 50;
@@ -276,34 +277,34 @@ function mapStateToProps(state: CombinedState): StateToProps {
     };
 }
 
-const componentShortcuts = {
+const getComponentShortcuts = (t: TFunction) => ({
     SWITCH_AUTOMATIC_BORDERING: {
-        name: i18n.t('Toggle snap to contour'),
-        description: i18n.t('Toggle automatic snap to contour for polygons and polylines during drawing/editing'),
+        name: t('Toggle snap to contour'),
+        description: t('Toggle automatic snap to contour for polygons and polylines during drawing/editing'),
         sequences: [],
         scope: ShortcutScope.STANDARD_WORKSPACE,
     },
     SWITCH_SNAP_TO_POINT: {
-        name: i18n.t('Toggle snap to point'),
-        description: i18n.t('Toggle automatic snapping to nearby points'),
+        name: t('Toggle snap to point'),
+        description: t('Toggle automatic snapping to nearby points'),
         sequences: [],
         scope: ShortcutScope.STANDARD_WORKSPACE,
     },
     NEXT_OBJECT: {
-        name: i18n.t('Next object'),
-        description: i18n.t('Go to the next object and center it on the canvas'),
+        name: t('Next object'),
+        description: t('Go to the next object and center it on the canvas'),
         sequences: ['tab'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     PREVIOUS_OBJECT: {
-        name: i18n.t('Previous object'),
-        description: i18n.t('Go to the previous object and center it on the canvas'),
+        name: t('Previous object'),
+        description: t('Go to the previous object and center it on the canvas'),
         sequences: ['shift+tab'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
-};
+});
 
-registerComponentShortcuts(componentShortcuts);
+registerComponentShortcuts(getComponentShortcuts);
 
 function mapDispatchToProps(dispatch: any): DispatchToProps {
     return {
@@ -1187,6 +1188,7 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
             }
         };
 
+        const componentShortcuts = getComponentShortcuts(translate);
         const handlers: Record<keyof typeof componentShortcuts, (event?: KeyboardEvent) => void> = {
             SWITCH_AUTOMATIC_BORDERING: (event: KeyboardEvent | undefined) => {
                 preventDefault(event);

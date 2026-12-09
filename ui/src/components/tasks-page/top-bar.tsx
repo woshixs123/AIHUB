@@ -27,11 +27,11 @@ import dimensions from 'utils/dimensions';
 import CvatDropdownMenuPaper from 'components/common/cvat-dropdown-menu-paper';
 import TasksCSVExportButton from './tasks-csv-export-button';
 import {
-    localStorageRecentKeyword, localStorageRecentCapacity, predefinedFilterValues, config,
+    localStorageRecentKeyword, localStorageRecentCapacity, predefinedFilterValues, getConfig,
 } from './tasks-filter-configuration';
 
 const FilteringComponent = ResourceFilterHOC(
-    config, localStorageRecentKeyword, localStorageRecentCapacity, predefinedFilterValues,
+    getConfig, localStorageRecentKeyword, localStorageRecentCapacity, predefinedFilterValues,
 );
 
 interface VisibleTopBarProps {

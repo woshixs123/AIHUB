@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import './styles.scss';
-import React, { useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import { connect } from 'react-redux';
 import { useHistory, useLocation } from 'react-router';
 import { Row, Col } from 'antd/lib/grid';
@@ -33,6 +33,7 @@ import Text from 'antd/lib/typography/Text';
 
 import config from 'config';
 import { useTranslation } from 'react-i18next';
+import { TFunction } from 'i18next';
 import { getLanguage, setLanguage } from 'i18n';
 
 import { Organization } from 'cvat-core-wrapper';
@@ -76,22 +77,22 @@ interface DispatchToProps {
 
 // 快捷键在模块加载时注册一次，之后不会重算，所以这里**必须存英文原文**，
 // 显示时由 shortcut-settings 用 t() 现翻 —— 若在此处翻译，切语言后名字会停在旧语言。
-const componentShortcuts = {
+const getComponentShortcuts = (t: TFunction) => ({
     SWITCH_SHORTCUTS: {
-        name: 'Show shortcuts',
-        description: 'Open/hide the list of available shortcuts',
+        name: t('Show shortcuts'),
+        description: t('Open/hide the list of available shortcuts'),
         sequences: ['f1'],
         scope: ShortcutScope.GENERAL,
     },
     SWITCH_SETTINGS: {
-        name: 'Show settings',
-        description: 'Open/hide settings dialog',
+        name: t('Show settings'),
+        description: t('Open/hide settings dialog'),
         sequences: ['f2'],
         scope: ShortcutScope.GENERAL,
     },
-};
+});
 
-registerComponentShortcuts(componentShortcuts);
+registerComponentShortcuts(getComponentShortcuts);
 
 function mapStateToProps(state: CombinedState): StateToProps {
     const {
@@ -177,6 +178,7 @@ function HeaderComponent(props: Props): JSX.Element {
     } = props;
 
     const { t } = useTranslation();
+    const componentShortcuts = useMemo(() => getComponentShortcuts(t), [t]);
 
     const {
         CHANGELOG_URL, LICENSE_URL, GITHUB_URL, GUIDE_URL, DISCORD_URL,

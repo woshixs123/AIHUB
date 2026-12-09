@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React, { CSSProperties } from 'react';
+import React, {  CSSProperties, useMemo } from 'react';
 import { Col } from 'antd/lib/grid';
 import Icon from '@ant-design/icons';
 import Popover from 'antd/lib/popover';
@@ -32,7 +32,7 @@ import { subKeyMap } from 'utils/component-subkeymap';
 import { Chapter } from 'aihub-core/src/frames';
 import ChapterMenu from './chapter-menu';
 import { useTranslation } from 'react-i18next';
-import i18n from 'i18n';
+import { TFunction } from 'i18next';
 
 interface Props {
     playing: boolean;
@@ -59,67 +59,68 @@ interface Props {
     setNavigationType(navigationType: NavigationType): void;
 }
 
-const componentShortcuts = {
+const getComponentShortcuts = (t: TFunction) => ({
     NEXT_FRAME: {
-        name: i18n.t('Next frame'),
-        description: i18n.t('Go to the next frame'),
+        name: t('Next frame'),
+        description: t('Go to the next frame'),
         sequences: ['f'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     PREV_FRAME: {
-        name: i18n.t('Previous frame'),
-        description: i18n.t('Go to the previous frame'),
+        name: t('Previous frame'),
+        description: t('Go to the previous frame'),
         sequences: ['d'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     FORWARD_FRAME: {
-        name: i18n.t('Forward frame'),
-        description: i18n.t('Go forward with a step'),
+        name: t('Forward frame'),
+        description: t('Go forward with a step'),
         sequences: ['v'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     BACKWARD_FRAME: {
-        name: i18n.t('Backward frame'),
-        description: i18n.t('Go backward with a step'),
+        name: t('Backward frame'),
+        description: t('Go backward with a step'),
         sequences: ['c'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     SEARCH_FORWARD: {
-        name: i18n.t('Search forward'),
-        description: i18n.t('Search the next frame that satisfies to the filters'),
+        name: t('Search forward'),
+        description: t('Search the next frame that satisfies to the filters'),
         sequences: ['right'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     SEARCH_BACKWARD: {
-        name: i18n.t('Search backward'),
-        description: i18n.t('Search the previous frame that satisfies to the filters'),
+        name: t('Search backward'),
+        description: t('Search the previous frame that satisfies to the filters'),
         sequences: ['left'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     CHAPTER_BACKWARD: {
-        name: i18n.t('Chapter backward'),
-        description: i18n.t('Go to the previous chapter'),
+        name: t('Chapter backward'),
+        description: t('Go to the previous chapter'),
         sequences: ['x'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     CHAPTER_FORWARD: {
-        name: i18n.t('Chapter forward'),
-        description: i18n.t('Go to the next chapter'),
+        name: t('Chapter forward'),
+        description: t('Go to the next chapter'),
         sequences: ['b'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     PLAY_PAUSE: {
-        name: i18n.t('Play/pause'),
-        description: i18n.t('Start/stop automatic changing frames'),
+        name: t('Play/pause'),
+        description: t('Start/stop automatic changing frames'),
         sequences: ['space'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
-};
+});
 
-registerComponentShortcuts(componentShortcuts);
+registerComponentShortcuts(getComponentShortcuts);
 
 function PlayerButtons(props: Props): JSX.Element {
     const { t } = useTranslation();
+    const componentShortcuts = useMemo(() => getComponentShortcuts(t), [t]);
     const {
         playing,
         playPauseShortcut,

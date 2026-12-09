@@ -3,7 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React, { Dispatch } from 'react';
+import React, {  Dispatch, useMemo } from 'react';
 import { AnyAction } from 'redux';
 import { connect } from 'react-redux';
 import Text from 'antd/lib/typography/Text';
@@ -33,18 +33,18 @@ import GlobalHotKeys, { KeyMap } from 'utils/mousetrap-react';
 import { ShortcutScope } from 'utils/enums';
 import { subKeyMap } from 'utils/component-subkeymap';
 import { useTranslation } from 'react-i18next';
-import i18n from 'i18n';
+import { TFunction } from 'i18next';
 
-const componentShortcuts = {
+const getComponentShortcuts = (t: TFunction) => ({
     SWITCH_COLOR_BY_APPEARANCE: {
-        name: i18n.t('Switch objects appearance setting "Color by"'),
-        description: i18n.t('Objects color mode may be by object, label, or group'),
+        name: t('Switch objects appearance setting "Color by"'),
+        description: t('Objects color mode may be by object, label, or group'),
         sequences: [],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
-};
+});
 
-registerComponentShortcuts(componentShortcuts);
+registerComponentShortcuts(getComponentShortcuts);
 
 interface StateToProps {
     appearanceCollapsed: boolean;
@@ -137,6 +137,7 @@ type Props = StateToProps & DispatchToProps;
 
 function AppearanceBlock(props: Props): JSX.Element {
     const { t } = useTranslation();
+    const componentShortcuts = useMemo(() => getComponentShortcuts(t), [t]);
     const {
         appearanceCollapsed,
         colorBy,

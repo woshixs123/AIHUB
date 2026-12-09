@@ -109,10 +109,12 @@ const defaultState: State = {
     statusInProgressTask: '',
 };
 
-const UploadFileErrorMessages = {
+// 函数而不是常量：类组件拿不到 useTranslation，但至少在每次校验/渲染时按当前语言取，
+// 不会把 import 时刻的语言固定下来。
+const uploadFileErrorMessages = (): { one: string; multi: string } => ({
     one: i18n.t('Wrong list of files. You can upload an archive with images, a video, a pdf file or multiple images. '),
     multi: i18n.t('Wrong list of files. You can upload one or more videos. '),
-};
+});
 
 function receiveExtensions(files: RemoteFile[]): string[] {
     const fileTypes = files.filter((file: RemoteFile) => file.name.includes('.'))
@@ -142,13 +144,13 @@ function validateRemoteFiles(remoteFiles: RemoteFile[], many: boolean): string {
         uploadFileErrorMessage = checkFiles(
             excludedManifests,
             SupportedShareTypes.IMAGE,
-            UploadFileErrorMessages.one,
+            uploadFileErrorMessages().one,
         );
     } else if (many) {
         uploadFileErrorMessage = checkFiles(
             regFiles,
             SupportedShareTypes.VIDEO,
-            UploadFileErrorMessages.multi,
+            uploadFileErrorMessages().multi,
         );
     }
     return uploadFileErrorMessage;
@@ -335,11 +337,11 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
         if (!many && excludedManifests.length > 1) {
             uploadFileErrorMessage = excludedManifests.every((it) => (
                 getFileContentType(it) === SupportedShareTypes.IMAGE
-            )) ? '' : UploadFileErrorMessages.one;
+            )) ? '' : uploadFileErrorMessages().one;
         } else if (many) {
             uploadFileErrorMessage = excludedManifests.every(
                 (it) => getFileContentType(it) === SupportedShareTypes.VIDEO,
-            ) ? '' : UploadFileErrorMessages.multi;
+            ) ? '' : uploadFileErrorMessages().multi;
         }
 
         this.setState({
@@ -370,7 +372,7 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
                 while (index < length) {
                     const isImageFile = getContentTypeRemoteFile(urls[index]) === 'image';
                     if (!isImageFile) {
-                        uploadFileErrorMessage = UploadFileErrorMessages.one;
+                        uploadFileErrorMessage = uploadFileErrorMessages().one;
                         break;
                     }
                     index++;
@@ -380,7 +382,7 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
                 while (index < length) {
                     const isVideoFile = getContentTypeRemoteFile(urls[index]) === 'video';
                     if (!isVideoFile) {
-                        uploadFileErrorMessage = UploadFileErrorMessages.multi;
+                        uploadFileErrorMessage = uploadFileErrorMessages().multi;
                         break;
                     }
                     index++;

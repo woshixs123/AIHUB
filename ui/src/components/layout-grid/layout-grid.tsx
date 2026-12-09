@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import ReactDOM from 'react-dom';
 import { useSelector } from 'react-redux';
 
@@ -12,20 +12,23 @@ import './styles.scss';
 import { ShortcutScope } from 'utils/enums';
 import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { subKeyMap } from 'utils/component-subkeymap';
-import i18n from 'i18n';
+import { useTranslation } from 'react-i18next';
+import { TFunction } from 'i18next';
 
-const componentShortcuts = {
+const getComponentShortcuts = (t: TFunction) => ({
     TOGGLE_ANNOTATION_PAGE: {
-        name: i18n.t('Toggle layout grid'),
-        description: i18n.t('The grid is used to UI development'),
+        name: t('Toggle layout grid'),
+        description: t('The grid is used to UI development'),
         sequences: ['ctrl+alt+enter'],
         scope: ShortcutScope.GENERAL,
     },
-};
+});
 
-registerComponentShortcuts(componentShortcuts);
+registerComponentShortcuts(getComponentShortcuts);
 
 const LayoutGrid = (): React.ReactPortal => {
+    const { t } = useTranslation();
+    const componentShortcuts = useMemo(() => getComponentShortcuts(t), [t]);
     const [showGrid, setShowGrid] = useState(false);
     const keyMap = useSelector((state: CombinedState) => state.shortcuts.keyMap);
     const toggleLayoutGrid = useCallback((): void => {

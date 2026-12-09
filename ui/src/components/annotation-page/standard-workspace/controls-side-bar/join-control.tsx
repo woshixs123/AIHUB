@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import Icon from '@ant-design/icons';
 
 import { Canvas } from 'cvat-canvas-wrapper';
@@ -15,7 +15,7 @@ import { ShortcutScope } from 'utils/enums';
 import { subKeyMap } from 'utils/component-subkeymap';
 import { useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
-import i18n from 'i18n';
+import { TFunction } from 'i18next';
 
 export interface Props {
     updateActiveControl(activeControl: ActiveControl): void;
@@ -24,19 +24,20 @@ export interface Props {
     activeControl: ActiveControl;
 }
 
-const componentShortcuts = {
+const getComponentShortcuts = (t: TFunction) => ({
     SWITCH_JOIN_MODE_STANDARD_CONTROLS: {
-        name: i18n.t('Join mode'),
-        description: i18n.t('Activate or deactivate a mode where you can join polygons and masks'),
+        name: t('Join mode'),
+        description: t('Activate or deactivate a mode where you can join polygons and masks'),
         sequences: ['j'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
     },
-};
+});
 
-registerComponentShortcuts(componentShortcuts);
+registerComponentShortcuts(getComponentShortcuts);
 
 function JoinControl(props: Props): JSX.Element {
     const { t } = useTranslation();
+    const componentShortcuts = useMemo(() => getComponentShortcuts(t), [t]);
     const {
         updateActiveControl,
         canvasInstance,

@@ -5,11 +5,12 @@
 
 import { Config } from '@react-awesome-query-builder/antd';
 import asyncFetchUsers from 'components/resource-sorting-filtering/request-users';
+import { TFunction } from 'i18next';
 import i18n from 'i18n';
 
 // i18n: 过滤字段标签是模块级常量（ResourceFilterHOC 在模块加载时创建），
 // 用 i18n.t 直接求值 —— 切语言后需刷新页面才更新，与上游「常量配置」结构保持一致。
-export const config: Partial<Config> = {
+export const getConfig = (t: TFunction): Partial<Config> => ({
     fields: {
         id: {
             label: 'ID',
@@ -19,13 +20,13 @@ export const config: Partial<Config> = {
             valueSources: ['value'],
         },
         name: {
-            label: i18n.t('Name'),
+            label: t('Name'),
             type: 'text',
             valueSources: ['value'],
             operators: ['like'],
         },
         assignee: {
-            label: i18n.t('Assignee'),
+            label: t('Assignee'),
             type: 'select',
             valueSources: ['value'],
             operators: ['select_equals'],
@@ -36,7 +37,7 @@ export const config: Partial<Config> = {
             },
         },
         owner: {
-            label: i18n.t('Owner'),
+            label: t('Owner'),
             type: 'select',
             valueSources: ['value'],
             operators: ['select_equals'],
@@ -47,25 +48,25 @@ export const config: Partial<Config> = {
             },
         },
         updated_date: {
-            label: i18n.t('Last updated'),
+            label: t('Last updated'),
             type: 'datetime',
             operators: ['between', 'greater', 'greater_or_equal', 'less', 'less_or_equal'],
         },
         status: {
-            label: i18n.t('Status'),
+            label: t('Status'),
             type: 'select',
             valueSources: ['value'],
             operators: ['select_equals', 'select_any_in', 'select_not_any_in'],
             fieldSettings: {
                 listValues: [
-                    { value: 'annotation', title: i18n.t('Annotation') },
-                    { value: 'validation', title: i18n.t('Validation') },
-                    { value: 'completed', title: i18n.t('Completed') },
+                    { value: 'annotation', title: t('Annotation') },
+                    { value: 'validation', title: t('Validation') },
+                    { value: 'completed', title: t('Completed') },
                 ],
             },
         },
     },
-};
+});
 
 export const localStorageRecentCapacity = 10;
 export const localStorageRecentKeyword = 'recentlyAppliedProjectsFilters';

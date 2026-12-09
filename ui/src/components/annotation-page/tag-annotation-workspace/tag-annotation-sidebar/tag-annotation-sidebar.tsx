@@ -3,7 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, {  useState, useEffect, useCallback, useMemo } from 'react';
 import { connect } from 'react-redux';
 import { Action } from 'redux';
 import { ThunkDispatch } from 'redux-thunk';
@@ -36,7 +36,7 @@ import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { subKeyMap } from 'utils/component-subkeymap';
 import ShortcutsSelect from './shortcuts-select';
 import { useTranslation } from 'react-i18next';
-import i18n from 'i18n';
+import { TFunction } from 'i18next';
 
 const cvat = getCore();
 
@@ -85,16 +85,16 @@ function mapStateToProps(state: CombinedState): StateToProps {
     };
 }
 
-const componentShortcuts = {
+const getComponentShortcuts = (t: TFunction) => ({
     SWITCH_DRAW_MODE_TAG_ANNOTATION: {
-        name: i18n.t('Create a tag'),
-        description: i18n.t('Add a new tag, corresponding to the selected label.'),
+        name: t('Create a tag'),
+        description: t('Add a new tag, corresponding to the selected label.'),
         sequences: ['n'],
         scope: ShortcutScope.TAG_ANNOTATION_WORKSPACE,
     },
-};
+});
 
-registerComponentShortcuts(componentShortcuts);
+registerComponentShortcuts(getComponentShortcuts);
 
 function mapDispatchToProps(dispatch: ThunkDispatch<CombinedState, {}, Action>): DispatchToProps {
     return {
@@ -115,6 +115,7 @@ function mapDispatchToProps(dispatch: ThunkDispatch<CombinedState, {}, Action>):
 
 function TagAnnotationSidebar(props: StateToProps & DispatchToProps): JSX.Element {
     const { t } = useTranslation();
+    const componentShortcuts = useMemo(() => getComponentShortcuts(t), [t]);
     const {
         states,
         labels,

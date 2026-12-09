@@ -5,7 +5,7 @@
 
 import React from 'react';
 
-import i18n from 'i18n';
+import { useTranslation } from 'react-i18next';
 
 const NO_BREAK_SPACE = '\u00a0';
 const UNDEFINED_ATTRIBUTE_VALUE = '__undefined__';
@@ -59,22 +59,27 @@ const DEFAULT_AWS_REGIONS: string[][] = [
 
 // i18n: 上游无对应（本项目新增）—— 上游 server-unavailable.tsx 只提示服务未就绪，
 // 没有「从 2.2.0 升级需手动操作」这句，英文按本项目语义自撰。
-const SERVER_UNAVAILABLE_COMPONENT = (
-    <>
-        {i18n.t('Make sure the backend service and database are running and available.')}
-        {' '}
-        {i18n.t('If you are upgrading from 2.2.0 or earlier, some manual steps may be required. See the')}
-        &nbsp;
-        <a
-            target='_blank'
-            rel='noopener noreferrer'
-            href={UPGRADE_GUIDE_URL}
-        >
-            {i18n.t('upgrade guide')}
-        </a>
-        .
-    </>
-);
+// 组件而不是常量：这段文案会被 Modal.error 渲染，做成组件才能拿到当前语言
+// （常量里的 i18n.t 在 import 时就算死了）。
+const ServerUnavailableComponent = (): JSX.Element => {
+    const { t } = useTranslation();
+    return (
+        <>
+            {t('Make sure the backend service and database are running and available.')}
+            {' '}
+            {t('If you are upgrading from 2.2.0 or earlier, some manual steps may be required. See the')}
+            &nbsp;
+            <a
+                target='_blank'
+                rel='noopener noreferrer'
+                href={UPGRADE_GUIDE_URL}
+            >
+                {t('upgrade guide')}
+            </a>
+            .
+        </>
+    );
+};
 
 const DEFAULT_GOOGLE_CLOUD_STORAGE_LOCATIONS: string[][] = [
     ['NORTHAMERICA-NORTHEAST1', 'Montréal'],
@@ -193,7 +198,7 @@ export default {
     HEALTH_CHECK_RETRIES,
     HEALTH_CHECK_PERIOD,
     HEALTH_CHECK_REQUEST_TIMEOUT,
-    SERVER_UNAVAILABLE_COMPONENT,
+    ServerUnavailableComponent,
     CANVAS_WORKSPACE_ROWS,
     CANVAS_WORKSPACE_COLS,
     CANVAS_WORKSPACE_MARGIN,

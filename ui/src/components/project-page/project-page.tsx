@@ -45,13 +45,13 @@ import DetailsComponent from './details';
 import ProjectTopBar from './top-bar';
 
 import {
-    localStorageRecentKeyword, localStorageRecentCapacity, predefinedFilterValues, config,
+    localStorageRecentKeyword, localStorageRecentCapacity, predefinedFilterValues, getConfig,
 } from './project-tasks-filter-configuration';
 
 const core = getCore();
 
 const FilteringComponent = ResourceFilterHOC(
-    config, localStorageRecentKeyword, localStorageRecentCapacity, predefinedFilterValues,
+    getConfig, localStorageRecentKeyword, localStorageRecentCapacity, predefinedFilterValues,
 );
 
 interface ParamType {

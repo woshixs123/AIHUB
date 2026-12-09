@@ -3,7 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import Layout from 'antd/lib/layout';
 
 import {
@@ -16,6 +16,8 @@ import { LabelType } from 'cvat-core-wrapper';
 import { ShortcutScope } from 'utils/enums';
 import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { subKeyMap } from 'utils/component-subkeymap';
+import { useTranslation } from 'react-i18next';
+import { TFunction } from 'i18next';
 import ControlVisibilityObserver, {
     ExtraControlsControl, ContainerHeightContext,
 } from './control-visibility-observer';
@@ -41,7 +43,6 @@ import GroupControl, { Props as GroupControlProps } from './group-control';
 import JoinControl, { Props as JoinControlProps } from './join-control';
 import SplitControl, { Props as SplitControlProps } from './split-control';
 import SliceControl, { Props as SliceControlProps } from './slice-control';
-import i18n from 'i18n';
 
 type Label = CombinedState['annotation']['job']['labels'][0];
 
@@ -61,65 +62,65 @@ interface Props {
     redrawShape(): void;
 }
 
-const componentShortcuts = {
+const getComponentShortcuts = (t: TFunction) => ({
     CLOCKWISE_ROTATION_STANDARD_CONTROLS: {
-        name: i18n.t('Rotate clockwise'),
-        description: i18n.t('Change active rectangle or ellipse orientation clockwise by 90°, or rotate the image if none is active'),
+        name: t('Rotate clockwise'),
+        description: t('Change active rectangle or ellipse orientation clockwise by 90°, or rotate the image if none is active'),
         sequences: ['ctrl+r'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
     },
     ANTICLOCKWISE_ROTATION_STANDARD_CONTROLS: {
-        name: i18n.t('Rotate anticlockwise'),
-        description: i18n.t('Change active rectangle or ellipse orientation counterclockwise by 90°, or rotate the image if none is active'),
+        name: t('Rotate anticlockwise'),
+        description: t('Change active rectangle or ellipse orientation counterclockwise by 90°, or rotate the image if none is active'),
         sequences: ['ctrl+shift+r'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
     },
     PASTE_SHAPE: {
-        name: i18n.t('Paste shape'),
-        description: i18n.t('Paste a shape from internal CVAT clipboard'),
+        name: t('Paste shape'),
+        description: t('Paste a shape from internal CVAT clipboard'),
         sequences: ['ctrl+v'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     SWITCH_DRAW_MODE_STANDARD_CONTROLS: {
-        name: i18n.t('Draw mode'),
+        name: t('Draw mode'),
         description:
-            i18n.t('Repeat the latest procedure of drawing with the same parameters'),
+            t('Repeat the latest procedure of drawing with the same parameters'),
         sequences: ['n'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
     },
     SWITCH_REDRAW_MODE_STANDARD_CONTROLS: {
-        name: i18n.t('Redraw shape'),
-        description: i18n.t('Remove selected shape and redraw it from scratch'),
+        name: t('Redraw shape'),
+        description: t('Remove selected shape and redraw it from scratch'),
         sequences: ['shift+n'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
     },
     SWITCH_GROUP_MODE_STANDARD_CONTROLS: {
-        name: i18n.t('Group mode'),
-        description: i18n.t('Activate or deactivate mode to grouping shapes'),
+        name: t('Group mode'),
+        description: t('Activate or deactivate mode to grouping shapes'),
         sequences: ['g'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
     },
     RESET_GROUP_STANDARD_CONTROLS: {
-        name: i18n.t('Reset group'),
-        description: i18n.t('Reset group for selected shapes (in group mode)'),
+        name: t('Reset group'),
+        description: t('Reset group for selected shapes (in group mode)'),
         sequences: ['shift+g'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
     },
     SWITCH_MERGE_MODE_STANDARD_CONTROLS: {
-        name: i18n.t('Merge mode'),
-        description: i18n.t('Activate or deactivate mode to merging shapes'),
+        name: t('Merge mode'),
+        description: t('Activate or deactivate mode to merging shapes'),
         sequences: ['m'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
     },
     SWITCH_SPLIT_MODE_STANDARD_CONTROLS: {
-        name: i18n.t('Split mode'),
-        description: i18n.t('Activate or deactivate mode to splitting shapes'),
+        name: t('Split mode'),
+        description: t('Activate or deactivate mode to splitting shapes'),
         sequences: ['alt+m'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
     },
-};
+});
 
-registerComponentShortcuts(componentShortcuts);
+registerComponentShortcuts(getComponentShortcuts);
 
 // We use the observer to see if these controls are in the scopeport
 // They automatically put to extra if not
@@ -147,6 +148,8 @@ const ObservedSplitControl = ControlVisibilityObserver<SplitControlProps>(SplitC
 const ObservedSliceControl = ControlVisibilityObserver<SliceControlProps>(SliceControl, 'SliceControl');
 
 export default function ControlsSideBarComponent(props: Props): JSX.Element {
+    const { t } = useTranslation();
+    const componentShortcuts = useMemo(() => getComponentShortcuts(t), [t]);
     const {
         activeControl,
         canvasInstance,

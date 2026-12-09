@@ -9,7 +9,7 @@
 //   3. 默认语言固定中文（决策 §10），只从 localStorage 取，不做浏览器语言嗅探。
 //   4. 语言变化时同步 dayjs locale 与 <html lang>；antd locale 由 I18nProvider 负责。
 
-import i18n from 'i18next';
+import i18n, { TFunction } from 'i18next';
 import { initReactI18next } from 'react-i18next';
 
 import { setTranslator as setCoreTranslator } from 'aihub-core/src/i18n';
@@ -101,6 +101,15 @@ export function t(key: string, options?: Record<string, any>): string {
     // 本项目的 key 全是短句，这里收窄成 string。
     return i18n.t(key, options) as string;
 }
+
+/**
+ * 与 `t()` 等价的函数引用，类型就是 i18next 的 TFunction。
+ *
+ * 用途：把翻译函数**当参数传**给工厂（如快捷键注册的 ComponentShortcutsFactory）。
+ * 类组件没有 useTranslation，只能拿 i18n 实例上的 t；直接传 `i18n.t` 会因为
+ * i18next 的 ParseInterpolationValues 重载而类型不兼容，这里统一收窄一次。
+ */
+export const translate: TFunction = i18n.t as unknown as TFunction;
 
 /**
  * 切换语言。只写 localStorage + 触发 i18n；

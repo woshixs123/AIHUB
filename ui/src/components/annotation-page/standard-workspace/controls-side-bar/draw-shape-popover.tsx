@@ -3,7 +3,6 @@
 //
 // SPDX-License-Identifier: MIT
 
-import i18n from 'i18n';
 import React from 'react';
 import { Row, Col } from 'antd/lib/grid';
 import Button from 'antd/lib/button';
@@ -18,17 +17,6 @@ import { clamp } from 'utils/math';
 import LabelSelector from 'components/label-selector/label-selector';
 import CVATTooltip from 'components/common/cvat-tooltip';
 import { useTranslation } from 'react-i18next';
-
-const shapeTypeLabels: Record<string, string> = {
-    [ShapeType.RECTANGLE]: i18n.t('rectangle'),
-    [ShapeType.POLYGON]: i18n.t('polygon'),
-    [ShapeType.POLYLINE]: i18n.t('polyline'),
-    [ShapeType.POINTS]: i18n.t('points'),
-    [ShapeType.ELLIPSE]: i18n.t('ellipse'),
-    [ShapeType.CUBOID]: i18n.t('cuboid'),
-    [ShapeType.SKELETON]: i18n.t('skeleton'),
-    [ShapeType.MASK]: i18n.t('mask'),
-};
 
 interface Props {
     shapeType: ShapeType;
@@ -52,6 +40,17 @@ interface Props {
 
 function DrawShapePopoverComponent(props: Props): JSX.Element {
     const { t } = useTranslation();
+    // 放在组件内求值：模块加载时算一次的话，切语言后标题还是旧语言
+    const shapeTypeLabels: Record<string, string> = {
+        [ShapeType.RECTANGLE]: t('rectangle'),
+        [ShapeType.POLYGON]: t('polygon'),
+        [ShapeType.POLYLINE]: t('polyline'),
+        [ShapeType.POINTS]: t('points'),
+        [ShapeType.ELLIPSE]: t('ellipse'),
+        [ShapeType.CUBOID]: t('cuboid'),
+        [ShapeType.SKELETON]: t('skeleton'),
+        [ShapeType.MASK]: t('mask'),
+    };
     const {
         labels,
         shapeType,

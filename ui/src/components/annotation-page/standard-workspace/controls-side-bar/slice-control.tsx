@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import Icon from '@ant-design/icons';
 
 import { getCVATStore } from 'cvat-store';
@@ -17,7 +17,7 @@ import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { subKeyMap } from 'utils/component-subkeymap';
 import { useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
-import i18n from 'i18n';
+import { TFunction } from 'i18next';
 
 export interface Props {
     updateActiveControl(activeControl: ActiveControl): void;
@@ -26,19 +26,20 @@ export interface Props {
     disabled?: boolean;
 }
 
-const componentShortcuts = {
+const getComponentShortcuts = (t: TFunction) => ({
     SWITCH_SLICE_MODE_STANDARD_CONTROLS: {
-        name: i18n.t('Slice mode'),
-        description: i18n.t('Activate or deactivate a mode to slice a polygon/mask'),
+        name: t('Slice mode'),
+        description: t('Activate or deactivate a mode to slice a polygon/mask'),
         sequences: ['alt+j'],
         scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
     },
-};
+});
 
-registerComponentShortcuts(componentShortcuts);
+registerComponentShortcuts(getComponentShortcuts);
 
 function SliceControl(props: Props): JSX.Element {
     const { t } = useTranslation();
+    const componentShortcuts = useMemo(() => getComponentShortcuts(t), [t]);
     const {
         updateActiveControl, canvasInstance, activeControl, disabled,
     } = props;

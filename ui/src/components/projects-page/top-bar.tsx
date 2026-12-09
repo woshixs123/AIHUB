@@ -25,11 +25,11 @@ import {
 import dimensions from 'utils/dimensions';
 import ProjectsCSVExportButton from './projects-csv-export-button';
 import {
-    localStorageRecentKeyword, localStorageRecentCapacity, predefinedFilterValues, config,
+    localStorageRecentKeyword, localStorageRecentCapacity, predefinedFilterValues, getConfig,
 } from './projects-filter-configuration';
 
 const FilteringComponent = ResourceFilterHOC(
-    config, localStorageRecentKeyword, localStorageRecentCapacity, predefinedFilterValues,
+    getConfig, localStorageRecentKeyword, localStorageRecentCapacity, predefinedFilterValues,
 );
 
 interface Props {

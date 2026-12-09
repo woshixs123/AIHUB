@@ -4,24 +4,24 @@
 
 import { Config } from '@react-awesome-query-builder/antd';
 import asyncFetchUsers from 'components/resource-sorting-filtering/request-users';
-import i18n from 'i18n';
+import { TFunction } from 'i18next';
 
-export const config: Partial<Config> = {
+export const getConfig = (t: TFunction): Partial<Config> => ({
     fields: {
         description: {
-            label: i18n.t('Description'),
+            label: t('Description'),
             type: 'text',
             valueSources: ['value'],
             operators: ['like'],
         },
         target_url: {
-            label: i18n.t('Target URL'),
+            label: t('Target URL'),
             type: 'text',
             valueSources: ['value'],
             operators: ['like'],
         },
         owner: {
-            label: i18n.t('Owner'),
+            label: t('Owner'),
             type: 'select',
             valueSources: ['value'],
             operators: ['select_equals'],
@@ -32,18 +32,18 @@ export const config: Partial<Config> = {
             },
         },
         updated_date: {
-            label: i18n.t('Updated date'),
+            label: t('Updated date'),
             type: 'datetime',
             operators: ['between', 'greater', 'greater_or_equal', 'less', 'less_or_equal'],
         },
         type: {
-            label: i18n.t('Kind'),
+            label: t('Kind'),
             type: 'select',
             valueSources: ['value'],
             fieldSettings: {
                 listValues: [
-                    { value: 'organization', title: i18n.t('Organization') },
-                    { value: 'project', title: i18n.t('Project') },
+                    { value: 'organization', title: t('Organization') },
+                    { value: 'project', title: t('Project') },
                 ],
             },
         },
@@ -55,7 +55,7 @@ export const config: Partial<Config> = {
             valueSources: ['value'],
         },
     },
-};
+});
 
 export const localStorageRecentCapacity = 10;
 export const localStorageRecentKeyword = 'recentlyAppliedWebhooksFilters';

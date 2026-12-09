@@ -17,11 +17,11 @@ import {
 } from 'components/resource-sorting-filtering';
 import JobsCSVExportButton from './jobs-csv-export-button';
 import {
-    localStorageRecentKeyword, localStorageRecentCapacity, predefinedFilterValues, config,
+    localStorageRecentKeyword, localStorageRecentCapacity, predefinedFilterValues, getConfig,
 } from './jobs-filter-configuration';
 
 const FilteringComponent = ResourceFilterHOC(
-    config, localStorageRecentKeyword, localStorageRecentCapacity, predefinedFilterValues,
+    getConfig, localStorageRecentKeyword, localStorageRecentCapacity, predefinedFilterValues,
 );
 
 interface Props {

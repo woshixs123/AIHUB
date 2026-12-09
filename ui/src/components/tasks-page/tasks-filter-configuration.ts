@@ -5,12 +5,12 @@
 
 import { Config } from '@react-awesome-query-builder/antd';
 import asyncFetchUsers from 'components/resource-sorting-filtering/request-users';
-import i18n from 'i18n';
+import { TFunction } from 'i18next';
 
-export const config: Partial<Config> = {
+export const getConfig = (t: TFunction): Partial<Config> => ({
     fields: {
         dimension: {
-            label: i18n.t('Dimension'),
+            label: t('Dimension'),
             type: 'select',
             operators: ['select_equals'],
             valueSources: ['value'],
@@ -22,37 +22,37 @@ export const config: Partial<Config> = {
             },
         },
         status: {
-            label: i18n.t('Status'),
+            label: t('Status'),
             type: 'select',
             valueSources: ['value'],
             operators: ['select_equals', 'select_any_in', 'select_not_any_in'],
             fieldSettings: {
                 listValues: [
-                    { value: 'annotation', title: i18n.t('Annotation') },
-                    { value: 'validation', title: i18n.t('Validation') },
-                    { value: 'completed', title: i18n.t('Completed') },
+                    { value: 'annotation', title: t('Annotation') },
+                    { value: 'validation', title: t('Validation') },
+                    { value: 'completed', title: t('Completed') },
                 ],
             },
         },
         mode: {
-            label: i18n.t('Data'),
+            label: t('Data'),
             type: 'select',
             valueSources: ['value'],
             fieldSettings: {
                 listValues: [
-                    { value: 'interpolation', title: i18n.t('Video') },
-                    { value: 'annotation', title: i18n.t('Images') },
+                    { value: 'interpolation', title: t('Video') },
+                    { value: 'annotation', title: t('Images') },
                 ],
             },
         },
         subset: {
-            label: i18n.t('Subset'),
+            label: t('Subset'),
             type: 'text',
             valueSources: ['value'],
             operators: ['equal'],
         },
         assignee: {
-            label: i18n.t('Assignee'),
+            label: t('Assignee'),
             type: 'select',
             valueSources: ['value'],
             operators: ['select_equals'],
@@ -63,7 +63,7 @@ export const config: Partial<Config> = {
             },
         },
         owner: {
-            label: i18n.t('Owner'),
+            label: t('Owner'),
             type: 'select',
             valueSources: ['value'],
             operators: ['select_equals'],
@@ -74,7 +74,7 @@ export const config: Partial<Config> = {
             },
         },
         updated_date: {
-            label: i18n.t('Last updated'),
+            label: t('Last updated'),
             type: 'datetime',
             operators: ['between', 'greater', 'greater_or_equal', 'less', 'less_or_equal'],
         },
@@ -86,26 +86,26 @@ export const config: Partial<Config> = {
             valueSources: ['value'],
         },
         project_id: {
-            label: i18n.t('Project ID'),
+            label: t('Project ID'),
             type: 'number',
             operators: ['equal', 'between', 'greater', 'greater_or_equal', 'less', 'less_or_equal'],
             fieldSettings: { min: 0 },
             valueSources: ['value'],
         },
         name: {
-            label: i18n.t('Name'),
+            label: t('Name'),
             type: 'text',
             valueSources: ['value'],
             operators: ['like'],
         },
         project_name: {
-            label: i18n.t('Project name'),
+            label: t('Project name'),
             type: 'text',
             valueSources: ['value'],
             operators: ['like'],
         },
     },
-};
+});
 
 export const localStorageRecentCapacity = 10;
 export const localStorageRecentKeyword = 'recentlyAppliedTasksFilters';

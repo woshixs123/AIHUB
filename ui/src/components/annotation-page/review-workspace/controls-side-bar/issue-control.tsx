@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import { useTranslation } from 'react-i18next';
-import React from 'react';
+import React, { useMemo } from 'react';
 import Icon from '@ant-design/icons';
 
 import { ActiveControl, CombinedState } from 'reducers';
@@ -16,7 +16,7 @@ import { ShortcutScope } from 'utils/enums';
 import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { subKeyMap } from 'utils/component-subkeymap';
 import { useSelector } from 'react-redux';
-import i18n from 'i18n';
+import { TFunction } from 'i18next';
 
 interface Props {
     canvasInstance: Canvas;
@@ -25,22 +25,23 @@ interface Props {
     updateActiveControl(activeControl: ActiveControl): void;
 }
 
-const componentShortcuts = {
+const getComponentShortcuts = (t: TFunction) => ({
     OPEN_REVIEW_ISSUE: {
-        name: i18n.t('Open an issue'),
-        description: i18n.t('Create a new issues in the review workspace'),
+        name: t('Open an issue'),
+        description: t('Create a new issues in the review workspace'),
         sequences: ['n'],
         scope: ShortcutScope.REVIEW_WORKSPACE_CONTROLS,
     },
-};
+});
 
-registerComponentShortcuts(componentShortcuts);
+registerComponentShortcuts(getComponentShortcuts);
 
 function CreateIssueControl(props: Props): JSX.Element {
     const {
         activeControl, canvasInstance, updateActiveControl, disabled,
     } = props;
     const { t } = useTranslation();
+    const componentShortcuts = useMemo(() => getComponentShortcuts(t), [t]);
 
     const { keyMap } = useSelector((state: CombinedState) => state.shortcuts);
 

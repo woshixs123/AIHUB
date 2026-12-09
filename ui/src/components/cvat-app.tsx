@@ -133,7 +133,7 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
         const { history, onChangeLocation } = this.props;
         const {
             HEALTH_CHECK_RETRIES, HEALTH_CHECK_PERIOD, HEALTH_CHECK_REQUEST_TIMEOUT,
-            SERVER_UNAVAILABLE_COMPONENT, RESET_NOTIFICATIONS_PATHS,
+            ServerUnavailableComponent, RESET_NOTIFICATIONS_PATHS,
         } = appConfig;
 
         // Logger configuration
@@ -218,7 +218,7 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
                     closable: false,
                     content:
     <Text>
-        {SERVER_UNAVAILABLE_COMPONENT}
+        <ServerUnavailableComponent />
     </Text>,
                 });
             });
