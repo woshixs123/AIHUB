@@ -27,6 +27,7 @@ import { readLatestFrame } from 'utils/remember-latest-frame';
 import { EventScope } from 'aihub-core/src/enums';
 import SearchFramesModal from './top-bar/search-modal';
 import { useTranslation } from 'react-i18next';
+import { markKey } from 'i18n/mark-key';
 
 interface Props {
     job: Job | null | undefined;
@@ -115,7 +116,7 @@ export default function AnnotationPageComponent(props: Props): JSX.Element {
                     description: (
                         <span>
                             {t('{{type}} {{id}} does not contain any compatible labels. ', {
-                                type: t(job.projectId ? 'Project' : 'Task'),
+                                type: t(job.projectId ? markKey('Project') : markKey('Task')),
                                 id: job.projectId || job.taskId,
                             })}
                             <a href={`/${job.projectId ? 'projects' : 'tasks'}/${job.projectId || job.taskId}/`}>

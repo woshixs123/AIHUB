@@ -54,12 +54,25 @@ const DYNAMIC_KEYS = [
     'SHAPE',
     'TRACK',
     'TAG',
+    // aihub-canvas 的合并提示：canvasView.ts 里是 t(n > 1 ? 'polygons' : 'polygon')，
+    // 第一个参数是三元表达式而非字面量，静态扫不到（该包不依赖 ui，用不了 markKey）
+    'polygon',
+    'polygons',
 ];
 const CJK = /[\u4e00-\u9fff]/;
 /** 调用点：t('...') / i18n.t('...')；前面不能是标识符字符或点（排除 foo.t(...) 与 format(...)） */
 const T_CALL = /(?:(?<![\w.])i18n\.t|(?<![\w.])t)\(\s*(['"])((?:\\.|(?!\1)[^\\])*?)\1/g;
 /** <Trans i18nKey='...'> 也是 key 的来源，不采集会让这些 key 悄悄腐烂 */
 const TRANS_KEY = /i18nKey=(['"])((?:\\.|(?!\1)[^\\])*?)\1/g;
+/**
+ * `markKey('...')`：显式声明"这个字面量会在别处被 t(变量) 当 key 用"。
+ *
+ * 这是对"动态 key 盲区"的补丁：`t(COUNT_LABELS[key])` 的参数是变量，
+ * 上面的 T_CALL 只认字面量，于是这些 key 既不会校验译文、也不会报死词条。
+ * 把 map 的值写成 markKey('Users') 后，门禁就能把它们当作真实引用校验，
+ * 而翻译仍然发生在渲染时的 t()（模块级求值会导致切语言不刷新）。
+ */
+const MARK_KEY = /markKey\(\s*(['"])((?:\\.|(?!\1)[^\\])*?)\1\s*\)/g;
 const INTERP = /\{\{\s*([\w.]+)\s*\}\}/g;
 
 const errors = [];
@@ -202,6 +215,17 @@ for (const file of files) {
             pos += more[0].length;
         }
         if (!key || key.includes('${')) continue; // 模板串跳过（动态 key 无法静态校验）
+        const vars = new Set([...key.matchAll(INTERP)].map((m) => m[1]));
+        const prev = usedKeys.get(key);
+        if (prev) {
+            vars.forEach((v) => prev.vars.add(v));
+        } else {
+            usedKeys.set(key, { file: rel(file), vars });
+        }
+    }
+    for (const match of content.matchAll(MARK_KEY)) {
+        const key = unescapeLiteral(match[2]);
+        if (!key || key.includes('${')) continue;
         const vars = new Set([...key.matchAll(INTERP)].map((m) => m[1]));
         const prev = usedKeys.get(key);
         if (prev) {

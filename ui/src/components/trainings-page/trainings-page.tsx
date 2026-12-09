@@ -17,6 +17,7 @@ import message from 'antd/lib/message';
 import dayjs from 'dayjs';
 import { useTranslation } from 'react-i18next';
 import i18n from 'i18n';
+import { markKey } from 'i18n/mark-key';
 import { getCore } from 'cvat-core-wrapper';
 
 const core = getCore();
@@ -57,11 +58,12 @@ interface Preset {
     label: string;
 }
 
+// 渲染处是 t(meta.text)，参数非字面量 → 用 markKey 标记，门禁才校验得到。
 const STATUS_META: Record<Run['status'], { text: string; color: string }> = {
-    queued: { text: 'Queued', color: 'default' },
-    running: { text: 'Training', color: 'processing' },
-    finished: { text: 'Completed', color: 'success' },
-    failed: { text: 'Failed', color: 'error' },
+    queued: { text: markKey('Queued'), color: 'default' },
+    running: { text: markKey('Training'), color: 'processing' },
+    finished: { text: markKey('Completed'), color: 'success' },
+    failed: { text: markKey('Failed'), color: 'error' },
 };
 
 const ACTIVE = new Set(['queued', 'running']);

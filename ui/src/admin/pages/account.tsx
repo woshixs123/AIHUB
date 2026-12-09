@@ -52,6 +52,7 @@ import {
     TableRow,
 } from '@admin/components/ui/table';
 import { type AdminOverview, type AdminUser, type CurrentUser, adminApi } from '../api';
+import { markKey } from 'i18n/mark-key';
 
 const PAGE_SIZE = 10;
 
@@ -216,7 +217,7 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
             const suffix = result.skipped.length
                 ? t(', skipped: {{names}}', { names: result.skipped.join(', ') })
                 : '';
-            toast.success(t(isActive ? 'Enabled {{count}} accounts' : 'Disabled {{count}} accounts', {
+            toast.success(t(isActive ? markKey('Enabled {{count}} accounts') : markKey('Disabled {{count}} accounts'), {
                 count: result.updated,
             }) + suffix);
             await load();

@@ -5,6 +5,7 @@
 import { Config } from '@react-awesome-query-builder/antd';
 import asyncFetchUsers from 'components/resource-sorting-filtering/request-users';
 import { TFunction } from 'i18next';
+import { markKey } from 'i18n/mark-key';
 
 export const getConfig = (t: TFunction): Partial<Config> => ({
     fields: {
@@ -96,7 +97,7 @@ export const getConfig = (t: TFunction): Partial<Config> => ({
 export const localStorageRecentCapacity = 10;
 export const localStorageRecentKeyword = 'recentlyAppliedJobsFilters';
 export const predefinedFilterValues = {
-    'Assigned to me': '{"and":[{"==":[{"var":"assignee"},"<username>"]}]}',
-    'Not completed': '{"!":{"or":[{"==":[{"var":"state"},"completed"]},{"==":[{"var":"stage"},"acceptance"]}]}}',
-    'Not a replica': '{"and":[{"!":{"var":"parent_job_id"}}]}',
+    [markKey('Assigned to me')]: '{"and":[{"==":[{"var":"assignee"},"<username>"]}]}',
+    [markKey('Not completed')]: '{"!":{"or":[{"==":[{"var":"state"},"completed"]},{"==":[{"var":"stage"},"acceptance"]}]}}',
+    [markKey('Not a replica')]: '{"and":[{"!":{"var":"parent_job_id"}}]}',
 };

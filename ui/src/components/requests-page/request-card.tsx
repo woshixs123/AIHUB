@@ -6,6 +6,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import dayjs from 'dayjs';
 import i18n from 'i18n';
+import { markKey } from 'i18n/mark-key';
 import { useTranslation } from 'react-i18next';
 import { TFunction } from 'i18next';
 
@@ -80,20 +81,20 @@ function constructTypeText(type: string): string {
 // value 存 i18n key（英文原文），翻译推迟到 describeAction 调用时（组件渲染阶段），
 // 避免模块加载时把语言固定死。
 const ACTION_LABELS: Record<string, string> = {
-    autoannotate: 'Auto annotation',
-    create: 'Creation',
-    import: 'Import',
-    export: 'Export',
-    train: 'Training',
+    autoannotate: markKey('Auto annotation'),
+    create: markKey('Creation'),
+    import: markKey('Import'),
+    export: markKey('Export'),
+    train: markKey('Training'),
 };
 
 // operation.format：CVAT 里是导出格式（如 `COCO 1.0`）原样显示；
 // 本项目存的是 subresource（dataset/annotations/backup/weights），同样原样兜底。
 const SUBRESOURCE_LABELS: Record<string, string> = {
-    dataset: 'Dataset',
-    annotations: 'Annotations',
-    backup: 'Backup',
-    weights: 'Weights',
+    dataset: markKey('Dataset'),
+    annotations: markKey('Annotations'),
+    backup: markKey('Backup'),
+    weights: markKey('Weights'),
 };
 
 function describeAction(type: string, t: TFunction): string {

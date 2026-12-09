@@ -18,6 +18,9 @@ import en from './locales/en.json';
 import zh from './locales/zh.json';
 
 export { dayjsLocaleOf } from 'utils/dayjs-wrapper';
+// 门禁锚点（见 mark-key.ts）。reducers / enums 请直接从 'i18n/mark-key' 引入，
+// 避免把 i18n 运行时初始化拖进纯逻辑模块。
+export { markKey } from './mark-key';
 
 export const SUPPORTED_LANGUAGES = ['zh', 'en'] as const;
 export type Language = (typeof SUPPORTED_LANGUAGES)[number];

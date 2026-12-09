@@ -26,23 +26,28 @@ import {
     TableRow,
 } from '@admin/components/ui/table';
 import { type AdminOverview, type AdminTaskState, type CurrentUser } from '../api';
+import { markKey } from 'i18n/mark-key';
 
-/** i18n key（英文原文），渲染时 t() 现翻 —— 模块级常量不能存译文 */
+/**
+ * i18n key（英文原文），渲染时 t() 现翻 —— 模块级常量不能存译文。
+ * 值必须用 markKey 包住：渲染处是 `t(COUNT_LABELS[key])`，参数不是字面量，
+ * 门禁静态扫不到，不标记就查不出漏译（Users / Datasets 曾长期是英文）。
+ */
 const COUNT_LABELS: Record<string, string> = {
-    users: 'Users',
-    projects: 'Projects',
-    tasks: 'Tasks',
-    jobs: 'Jobs',
-    models: 'Models',
-    datasets: 'Datasets',
-    trainings: 'Trainings',
-    requests: 'Requests',
+    users: markKey('Users'),
+    projects: markKey('Projects'),
+    tasks: markKey('Tasks'),
+    jobs: markKey('Jobs'),
+    models: markKey('Models'),
+    datasets: markKey('Datasets'),
+    trainings: markKey('Trainings'),
+    requests: markKey('Requests'),
 };
 
 const TASK_LABELS: Record<string, string> = {
-    training_watch: 'Training watchdog',
-    request_cleanup: 'Expired request cleanup',
-    export_cache_cleanup: 'Export cache cleanup',
+    training_watch: markKey('Training watchdog'),
+    request_cleanup: markKey('Expired request cleanup'),
+    export_cache_cleanup: markKey('Export cache cleanup'),
 };
 
 function bytes(value: number): string {

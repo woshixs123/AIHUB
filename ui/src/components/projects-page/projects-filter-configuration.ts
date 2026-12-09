@@ -6,6 +6,7 @@
 import { Config } from '@react-awesome-query-builder/antd';
 import asyncFetchUsers from 'components/resource-sorting-filtering/request-users';
 import { TFunction } from 'i18next';
+import { markKey } from 'i18n/mark-key';
 import i18n from 'i18n';
 
 // i18n: 过滤字段标签是模块级常量（ResourceFilterHOC 在模块加载时创建），
@@ -74,7 +75,7 @@ export const localStorageRecentKeyword = 'recentlyAppliedProjectsFilters';
 // key 保持英文原文：它同时是「预设筛选」的身份标识（localStorage 与过滤串都对得上），
 // 显示时由 filtering.tsx 用 t(key) 翻译。
 export const predefinedFilterValues = {
-    'Assigned to me': '{"and":[{"==":[{"var":"assignee"},"<username>"]}]}',
-    'Owned by me': '{"and":[{"==":[{"var":"owner"},"<username>"]}]}',
-    'Not completed': '{"!":{"and":[{"==":[{"var":"status"},"completed"]}]}}',
+    [markKey('Assigned to me')]: '{"and":[{"==":[{"var":"assignee"},"<username>"]}]}',
+    [markKey('Owned by me')]: '{"and":[{"==":[{"var":"owner"},"<username>"]}]}',
+    [markKey('Not completed')]: '{"!":{"and":[{"==":[{"var":"status"},"completed"]}]}}',
 };

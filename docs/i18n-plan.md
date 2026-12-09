@@ -537,6 +537,17 @@ scripts/i18n-backfill.mjs
    中英语序不同的整句用 `<Trans>`；显示名与 URL 要拆成两个变量（`{{type}}` / `{{typePath}}`）。
 7. **枚举值、URL、状态码不翻译**：它们是逻辑（比较、持久化、路由），只在显示处 `t(值)`。
    例：`StatesOrdering.ID_ASCENT = 'ID - ascent'`，渲染时 `t(StatesOrdering.ID_ASCENT)`。
+   **注意门禁看不见 `t(变量)`**：`scripts/i18n-check.mjs` 只采集 `t('字面量')`。
+   凡是"值稍后当 key 用"的常量 / 映射表，值必须用 `markKey('...')` 包一层
+   （`ui/src/i18n/mark-key.ts`，运行时恒等函数，不改求值时机），否则缺译文不报错、
+   界面静默显示英文（`Users / Datasets / Standard / Review` 就是这样漏的）。四种写法：
+   - 映射表：`const COUNT_LABELS = { users: markKey('Users') }`；
+   - 枚举：成员值必须是编译期常量，套不了函数调用，用**平行表**
+     `export const WORKSPACE_I18N_KEYS: Record<Workspace, string> = { [Workspace.STANDARD]: markKey('Standard') }`
+     —— `Record` 的键类型强制覆盖全部成员，漏一个就编译失败；
+   - 当 key 用的对象键：`predefinedFilterValues = { [markKey('Assigned to me')]: '...' }`；
+   - 分支字面量：`t(x ? markKey('Logo') : markKey('Favicon'))`。
+   翻译**仍然必须发生在渲染时**（见第 5 条）；markKey 只解决"门禁看不见"。
 8. **数据不是文案**：写进数据库再按字符串比较的值（如项目子集名 `训练/测试/验证`）不翻译，
    在该行或上一行标 `i18n-ignore`。
 9. **新增 key 必须同批进 `zh.json`**，否则 `npm run build` 的 prebuild 直接失败；

@@ -45,13 +45,17 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@admin/components/ui/t
 import {
     type AdminOverview, type AdminSettings, type MailTemplate, AdminApiError, adminApi,
 } from '../api';
+import { markKey } from 'i18n/mark-key';
 
-/** i18n key（英文原文），渲染时 t() 现翻 —— 模块级常量不能存译文 */
+/**
+ * i18n key（英文原文），渲染时 t() 现翻 —— 模块级常量不能存译文。
+ * 渲染处是 t(SECURITY_LABEL[...])，markKey 让门禁能看到这些 key。
+ */
 const SECURITY_LABEL: Record<string, string> = {
-    ssl: 'SSL',
-    starttls: 'STARTTLS',
-    none: 'No encryption',
-    '': 'Automatic',
+    ssl: markKey('SSL'),
+    starttls: markKey('STARTTLS'),
+    none: markKey('No encryption'),
+    '': markKey('Automatic'),
 };
 
 /** 模板语言档，与后端 mail_template.LOCALES 一致 */

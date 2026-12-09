@@ -21,6 +21,7 @@ import {
 import { Input } from '@admin/components/ui/input';
 import { Label } from '@admin/components/ui/label';
 import { type AdminBranding, type AdminOverview, type AdminSettings, adminApi } from '../api';
+import { markKey } from 'i18n/mark-key';
 
 interface Props {
     overview: AdminOverview;
@@ -104,7 +105,7 @@ export default function BrandingPage({ overview }: Props) {
         setBusy(true);
         try {
             await adminApi.uploadBranding(kind, file);
-            toast.success(t('{{asset}} updated', { asset: t(kind === 'logo' ? 'Logo' : 'Favicon') }));
+            toast.success(t('{{asset}} updated', { asset: t(kind === 'logo' ? markKey('Logo') : markKey('Favicon')) }));
             await load();
         } catch (err) {
             toast.error((err as Error).message);

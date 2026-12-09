@@ -17,6 +17,8 @@ import {
 import type { IntelligentScissors, OpenCVTracker } from 'utils/opencv-wrapper/opencv-wrapper';
 import { KeyMap, KeyMapItem } from 'utils/mousetrap-react';
 import { ImageFilter } from 'utils/image-processing';
+// 门禁锚点：标记"这个字面量会被 t(变量) 当 key 用"。单独文件、不拉 i18n 运行时进来。
+import { markKey } from 'i18n/mark-key';
 
 export interface AuthState {
     initialized: boolean;
@@ -783,6 +785,7 @@ export enum ActiveControl {
 
 // i18n：枚举值本身是逻辑（用于比较、持久化），一律取上游英文原文；
 // 需要显示的地方（states-ordering-selector.tsx）用 t(值) 现翻。
+// i18n：枚举值即英文原文（同时是持久化/比较用的逻辑值），渲染处 t() 现翻。
 export enum StatesOrdering {
     ID_DESCENT = 'ID - descent',
     ID_ASCENT = 'ID - ascent',
@@ -790,6 +793,15 @@ export enum StatesOrdering {
     Z_ORDER = 'Layer',
     LABEL_NAME = 'Label name',
 }
+
+// 门禁锚点，理由同 WORKSPACE_I18N_KEYS（states-ordering-selector.tsx 里是 t(枚举值)）。
+export const STATES_ORDERING_I18N_KEYS: Record<StatesOrdering, string> = {
+    [StatesOrdering.ID_DESCENT]: markKey('ID - descent'),
+    [StatesOrdering.ID_ASCENT]: markKey('ID - ascent'),
+    [StatesOrdering.UPDATED]: markKey('Updated time'),
+    [StatesOrdering.Z_ORDER]: markKey('Layer'),
+    [StatesOrdering.LABEL_NAME]: markKey('Label name'),
+};
 
 export enum ContextMenuType {
     CANVAS_SHAPE = 'canvas_shape',
@@ -955,6 +967,24 @@ export enum Workspace {
     REVIEW = 'Review',
 }
 
+/**
+ * 门禁锚点（见 i18n/mark-key.ts）。
+ *
+ * 枚举成员必须是编译期常量，值上套不了 markKey()；而这几个值在渲染处是
+ * `t(workspace)` 传入的，`t(非字面量)` 静态扫不到 —— 于是 zh.json 缺了
+ * 「Standard / Review」也没人发现（这正是中文界面下这两项一直是英文的原因）。
+ * 这里用 `Record<Workspace, string>` 复制一份带标记的 key：键类型强制覆盖全部
+ * 成员（漏一个就编译失败），值上的 markKey 让门禁能校验译文。运行时无消费方。
+ */
+export const WORKSPACE_I18N_KEYS: Record<Workspace, string> = {
+    [Workspace.STANDARD3D]: markKey('Standard 3D'),
+    [Workspace.STANDARD]: markKey('Standard'),
+    [Workspace.ATTRIBUTES]: markKey('Attribute annotation'),
+    [Workspace.SINGLE_SHAPE]: markKey('Single shape'),
+    [Workspace.TAGS]: markKey('Tag annotation'),
+    [Workspace.REVIEW]: markKey('Review'),
+};
+
 export enum GridColor {
     White = 'White',
     Black = 'Black',
@@ -972,11 +1002,19 @@ export enum FrameSpeed {
     Slowest = 1,
 }
 
+// i18n：同上，颜色分组名本身就是显示文案（appearance-block.tsx 里 t(val) 现翻）。
 export enum ColorBy {
     INSTANCE = 'Instance',
     GROUP = 'Group',
     LABEL = 'Label',
 }
+
+// 门禁锚点，理由同 WORKSPACE_I18N_KEYS。
+export const COLOR_BY_I18N_KEYS: Record<ColorBy, string> = {
+    [ColorBy.INSTANCE]: markKey('Instance'),
+    [ColorBy.GROUP]: markKey('Group'),
+    [ColorBy.LABEL]: markKey('Label'),
+};
 
 export interface PlayerSettingsState {
     canvasBackgroundColor: string;

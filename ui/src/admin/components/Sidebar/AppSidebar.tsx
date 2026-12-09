@@ -15,16 +15,19 @@ import {
     SidebarFooter,
     SidebarHeader,
 } from '@admin/components/ui/sidebar';
+import { markKey } from 'i18n/mark-key';
 import { SidebarLanguage } from './Language';
 import { type Item, Main } from './Main';
 import { User } from './User';
 
+// title 会被 Main.tsx / app.tsx 用 t(item.title) 现翻，因此用 markKey 标记，
+// 让 i18n 门禁能校验这 5 个 key 是否有中文译文。
 export const adminItems: Item[] = [
-    { icon: LayoutDashboard, title: 'Overview', key: 'overview' },
-    { icon: Users, title: 'Accounts & permissions', key: 'account' },
-    { icon: Mail, title: 'Mail service', key: 'mail' },
-    { icon: Palette, title: 'Site & branding', key: 'branding' },
-    { icon: ScrollText, title: 'Audit log', key: 'audit' },
+    { icon: LayoutDashboard, title: markKey('Overview'), key: 'overview' },
+    { icon: Users, title: markKey('Accounts & permissions'), key: 'account' },
+    { icon: Mail, title: markKey('Mail service'), key: 'mail' },
+    { icon: Palette, title: markKey('Site & branding'), key: 'branding' },
+    { icon: ScrollText, title: markKey('Audit log'), key: 'audit' },
 ];
 
 interface AppSidebarProps {
