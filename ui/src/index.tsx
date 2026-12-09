@@ -18,7 +18,7 @@ import weekYear from 'dayjs/plugin/weekYear';
 import duration from 'dayjs/plugin/duration';
 
 import { getAboutAsync } from 'actions/about-actions';
-import { authenticatedAsync } from 'actions/auth-actions';
+import { authenticatedAsync, authActions } from 'actions/auth-actions';
 import { getFormatsAsync } from 'actions/formats-actions';
 import { getModelsAsync } from 'actions/models-actions';
 import { getPluginsAsync } from 'actions/plugins-actions';
@@ -45,6 +45,22 @@ import 'i18n';
 createCVATStore(createRootReducer);
 
 const cvatStore = getCVATStore();
+
+// 跨标签页登录态同步。
+//
+// 后台（/admin）与主站是两个入口，但共用 localStorage['aihub_token'] 与同一个
+// httpOnly cookie。A 标签页登出时 removeToken() 会删掉这个键，storage 事件只在
+// **其它**标签页触发 —— 这里收到事件就同步清掉 redux 登录态并回登录页，
+// 否则 B 标签页会停在"界面还在、请求全 401"的鬼状态。
+// 注意：只处理"键被删除"（newValue === null），值被改写（重新登录）不需要踢人。
+const TOKEN_STORAGE_KEY = 'aihub_token';
+window.addEventListener('storage', (event: StorageEvent) => {
+    if (event.key !== TOKEN_STORAGE_KEY || event.newValue !== null) return;
+    cvatStore.dispatch(authActions.logout());
+    if (!window.location.pathname.startsWith('/auth/login')) {
+        window.location.replace('/auth/login');
+    }
+});
 
 dayjs.extend(customParseFormat);
 dayjs.extend(advancedFormat);

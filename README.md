@@ -474,7 +474,7 @@ SHARE_ROOT=\\192.168.1.10\datasets      # 或 /mnt/nas/datasets
 | trainings | `GET /trainings` `POST /trainings` `GET /trainings/{id}` `POST /trainings/{id}/cancel` `GET /trainings/{id}/log` `GET /trainings/{id}/weights` `DELETE /trainings/{id}` `GET /trainings/presets` | YOLO 训练闭环：发起/进度/指标/日志/权重下载 |
 | models | `GET /models` `POST /models`（multipart，可带 cover）`GET /models/{id}/preview` `PUT /models/{id}/cover` `DELETE /models/{id}/cover` `DELETE /models/{id}` | 模型列表 / 导入权重（可带封面）/ 卡片封面（200 有图、204 无图）/ 换封面 / 清封面 / 删除 |
 | lambda | `GET /lambda/functions` `POST /lambda/requests` `GET /lambda/requests` `GET /lambda/requests/{id}` `DELETE /lambda/requests/{id}` `POST/GET /lambda/functions/{id}` | CVAT serverless 契约的本地实现：自动标注（Ultralytics）+ 交互式分割（SAM），不用 Nuclio |
-| admin | `GET /admin/overview` `GET/PUT /admin/settings` `POST /admin/settings/test-mail` `GET /admin/branding` `GET/POST /admin/users` `PATCH/DELETE /admin/users/{id}` `POST /admin/users/{id}/password` `POST /admin/users/batch-status` `GET /admin/audit` | 管理后台（仅 superuser）：系统信息、运行时配置、邮箱测试、账号管理、审计日志 |
+| admin | `GET /admin/overview` `GET /admin/tasks` `GET/PUT /admin/settings` `POST /admin/settings/test-mail` `GET /admin/branding` `GET/POST /admin/users` `PATCH/DELETE /admin/users/{id}` `POST /admin/users/{id}/password` `POST /admin/users/batch-status` `GET /admin/audit` | 管理后台（仅 superuser）：系统信息、后台任务心跳（概览页 5 秒轮询）、运行时配置、邮箱测试、账号管理、审计日志 |
 | auth 补充 | `GET /auth/email/confirm` `POST /auth/email/resend` | 邮箱验证落地页（后端直出 HTML）与重发 |
 
 ACL：superuser 全可见；普通用户仅见 owner/assignee 相关资源（已实测）。

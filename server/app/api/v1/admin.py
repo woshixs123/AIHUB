@@ -6,6 +6,7 @@ CRUD。AIHUB 没有 Django，且业务模型（任务/作业/项目/模型/训�
 所以后台只保留「Django admin 里真正需要人手动改」的那部分：
 
     /admin/overview   系统信息 + 后台任务心跳（原 Django admin 首页的「站点信息」）
+    /admin/tasks      后台任务心跳快照（概览页 5 秒轮询用，比 /overview 轻）
     /admin/settings   运行时配置（对应 Django settings 里的 EMAIL_*/ACCOUNT_* 等）
     /admin/branding   品牌资源状态（对应 LOGO_FILENAME，EXTRA：可替换）
     /admin/users      账号管理（对应 iam/admin.py 的 CustomUserAdmin）
@@ -157,6 +158,29 @@ async def _db_version(db) -> str:
 # 概览
 # ---------------------------------------------------------------------------
 
+_TASK_NAMES = ("training_watch", "request_cleanup", "export_cache_cleanup")
+
+
+def _background_tasks() -> dict[str, dict]:
+    """三个常驻/定时任务的心跳快照。
+
+    抽出来给 ``/overview`` 和 ``/tasks`` 共用：前端概览页每 5 秒轮询的只有这一块，
+    没必要连带重查 8 个表的 count 和磁盘用量（``/overview`` 每次都查，比较贵）。
+    """
+    tasks = task_state.snapshot()
+    # 三个循环即使一次都没跑过也要列出来，否则重启后页面上会"少一项"
+    for name in _TASK_NAMES:
+        tasks.setdefault(name, {})
+    # 导出缓存清理是 cron 语义（0 点 / 12 点），把时刻告诉前端，避免误解成"没在跑"
+    tasks["export_cache_cleanup"]["schedule"] = translate("admin.cache_cleanup_schedule")
+    return tasks
+
+
+@router.get("/tasks")
+async def background_tasks(_: SuperUser) -> dict[str, Any]:
+    """后台任务心跳（概览页轮询用，只返回轻量快照）。"""
+    return {"tasks": _background_tasks()}
+
 
 @router.get("/overview")
 async def overview(request: Request, db: DbSession, _: SuperUser) -> dict[str, Any]:
@@ -165,12 +189,7 @@ async def overview(request: Request, db: DbSession, _: SuperUser) -> dict[str, A
     data_root = Path(settings.data_root).resolve()
     usage = shutil.disk_usage(str(data_root if data_root.exists() else Path.cwd()))
 
-    tasks = task_state.snapshot()
-    # 三个常驻循环即使一次都没跑过也要列出来，否则重启后页面上会"少一项"
-    for name in ("training_watch", "request_cleanup", "export_cache_cleanup"):
-        tasks.setdefault(name, {})
-    # 导出缓存清理是 cron 语义（0 点 / 12 点），把时刻告诉前端，避免误解成"没在跑"
-    tasks["export_cache_cleanup"]["schedule"] = translate("admin.cache_cleanup_schedule")
+    tasks = _background_tasks()
 
     return {
         "version": VERSION,

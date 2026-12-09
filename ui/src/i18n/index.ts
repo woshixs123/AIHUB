@@ -130,4 +130,19 @@ export function setLanguage(language: Language): void {
     }
 }
 
+// 跨标签页语言同步。
+//
+// storage 事件只在**其它**标签页写 localStorage 时触发（写入者自己收不到），
+// 所以这里只改 i18n 实例、不回写 localStorage —— 回写会引发两个标签页互相触发。
+// /admin 与主站共用同一个键、同一份 i18n 实例初始化，因此两边都会执行这段。
+if (typeof window !== 'undefined') {
+    window.addEventListener('storage', (event: StorageEvent) => {
+        if (event.key !== LANGUAGE_STORAGE_KEY) return;
+        const next = normalizeLanguage(event.newValue);
+        if (normalizeLanguage(i18n.language) !== next) {
+            void i18n.changeLanguage(next);
+        }
+    });
+}
+
 export default i18n;

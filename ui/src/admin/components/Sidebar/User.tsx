@@ -64,6 +64,9 @@ export function User({ user, onOpenAccount }: UserProps) {
         }
     };
     const handleLogout = () => {
+        // 不在这里另写一套登出：跳到主站路由，由 LogoutComponent → logoutAsync 统一处理
+        // （清 redux、POST /auth/logout 删 httpOnly cookie、清 localStorage token）。
+        // 后台与主站两个入口因此行为一致，只有一份实现。
         window.location.href = '/auth/logout';
     };
 

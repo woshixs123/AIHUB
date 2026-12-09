@@ -177,6 +177,13 @@ export const adminApi = {
 
     overview: () => request<AdminOverview>('/overview'),
 
+    /**
+     * 后台任务心跳快照（概览页轮询用）。
+     * 刻意不复用 /overview：那个每次都要查 8 张表的 count 和磁盘用量，
+     * 5 秒一次会把数据库和 nvidia-smi 拖成持续负载。
+     */
+    tasks: () => request<{ tasks: Record<string, AdminTaskState> }>('/tasks'),
+
     settings: () => request<AdminSettings>('/settings'),
     saveSettings: (values: Record<string, unknown>) => request<AdminSettings>(
         '/settings',

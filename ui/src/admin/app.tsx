@@ -95,6 +95,18 @@ export default function AdminApp() {
         return () => window.removeEventListener('hashchange', onHashChange);
     }, []);
 
+    // 跨标签页登录态同步：主站（或另一个后台标签页）登出会删掉 localStorage 的 token，
+    // storage 事件只在其它标签页触发。收到就回登录页，避免停在"页面还在、请求全 401"。
+    useEffect(() => {
+        const onStorage = (event: StorageEvent) => {
+            if (event.key === 'aihub_token' && event.newValue === null) {
+                window.location.replace('/auth/login?next=/admin');
+            }
+        };
+        window.addEventListener('storage', onStorage);
+        return () => window.removeEventListener('storage', onStorage);
+    }, []);
+
     const select = useCallback((key: string) => {
         setActive(key);
         if (window.location.hash !== `#${key}`) {

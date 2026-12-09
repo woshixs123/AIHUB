@@ -25,7 +25,7 @@ import {
     TableHeader,
     TableRow,
 } from '@admin/components/ui/table';
-import { type AdminOverview, type AdminTaskState, type CurrentUser } from '../api';
+import { type AdminOverview, type AdminTaskState, type CurrentUser, adminApi } from '../api';
 import { markKey } from 'i18n/mark-key';
 
 /**
@@ -86,20 +86,73 @@ interface Props {
     onRefresh: () => void;
 }
 
+/** 任务心跳的轮询间隔。后端三个循环里最快的是训练守护（3 秒），5 秒足够看出变化。 */
+const TASKS_POLL_INTERVAL_MS = 5000;
+
 export default function OverviewPage({ overview, user, onRefresh }: Props) {
     const { t } = useTranslation();
     const [refreshing, setRefreshing] = useState(false);
+    // 轮询拿到的最新心跳；null 表示"还没轮询过，用 overview 里的首屏快照"
+    const [liveTasks, setLiveTasks] = useState<Record<string, AdminTaskState> | null>(null);
 
     useEffect(() => {
         setRefreshing(false);
+        // 全量刷新（按钮 / 切页签回来）拿到的是新快照，丢掉旧的轮询结果，避免显示更早的时间
+        setLiveTasks(null);
     }, [overview]);
+
+    // 「上次运行」自动刷新：
+    //   - 组件只在 active === 'overview' 时渲染，切走页签即卸载 → cleanup 清掉定时器；
+    //   - 浏览器标签页不可见时停表（visibilitychange），回来立即补拉一次；
+    //   - 只拉 /admin/tasks 这个轻量端点，不动 counts / 磁盘 / GPU。
+    useEffect(() => {
+        let timer: number | undefined;
+        let disposed = false;
+
+        const stop = () => {
+            if (timer !== undefined) {
+                window.clearInterval(timer);
+                timer = undefined;
+            }
+        };
+
+        const pull = async () => {
+            try {
+                const data = await adminApi.tasks();
+                if (!disposed) setLiveTasks(data.tasks);
+            } catch {
+                // 轮询失败不弹错、不清空已有数据：下一次（或手动刷新）会补上
+            }
+        };
+
+        const start = () => {
+            if (timer !== undefined || disposed) return;
+            void pull();
+            timer = window.setInterval(pull, TASKS_POLL_INTERVAL_MS);
+        };
+
+        const onVisibilityChange = () => {
+            if (document.visibilityState === 'visible') start();
+            else stop();
+        };
+
+        if (document.visibilityState === 'visible') start();
+        document.addEventListener('visibilitychange', onVisibilityChange);
+        return () => {
+            disposed = true;
+            stop();
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+        };
+    }, []);
 
     const handleRefresh = () => {
         setRefreshing(true);
         onRefresh();
     };
 
-    const rows = Object.entries(overview.tasks).map(([key, state]) => ({ key, state }));
+    // 轮询结果优先；用户点「刷新」后 overview 变了会重置回 null，改用新快照
+    const tasks = liveTasks ?? overview.tasks;
+    const rows = Object.entries(tasks).map(([key, state]) => ({ key, state }));
 
     return (
         <div className='flex flex-col gap-6'>
