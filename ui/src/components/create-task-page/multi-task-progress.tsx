@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import Alert from 'antd/lib/alert';
 import Progress from 'antd/lib/progress';
 import Row from 'antd/lib/row';
@@ -21,6 +22,7 @@ interface Props {
 }
 
 export default function MultiTasksProgress(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const {
         tasks: items,
         onOk,
@@ -66,26 +68,26 @@ export default function MultiTasksProgress(props: Props): JSX.Element {
                     {percent === 100 ? (
                         <Row className='cvat-create-multi-tasks-state'>
                             <Col>
-                                已完成
+                                {t('Finished')}
                             </Col>
                         </Row>
                     ) : null}
                     <Row className='cvat-create-multi-tasks-progress'>
                         <Col>
-                            {`等待中：${countPending} `}
+                            {`${t('Pending')}: ${countPending} `}
                         </Col>
                         <Col offset={1}>
-                            {`进行中：${countProgress} `}
+                            {`${t('Progress')}: ${countProgress} `}
                         </Col>
                         <Col offset={1}>
-                            {`已完成：${countCompleted} `}
+                            {`${t('Completed')}: ${countCompleted} `}
                         </Col>
                         <Col offset={1}>
-                            {`失败：${countFailed} `}
+                            {`${t('Failed')}: ${countFailed} `}
                         </Col>
-                        {countCancelled ? (<Col offset={1}>{`已取消：${countCancelled} `}</Col>) : null}
+                        {countCancelled ? (<Col offset={1}>{`${t('Cancelled')}: ${countCancelled} `}</Col>) : null}
                         <Col offset={1}>
-                            {`共 ${countAll} 个`}
+                            {`${t('Total')}: ${countAll}.`}
                         </Col>
                     </Row>
                     <Progress
@@ -105,7 +107,7 @@ export default function MultiTasksProgress(props: Props): JSX.Element {
                                 }}
                                 items={[{
                                     key: 'appearance',
-                                    label: <Text strong> 失败的文件 </Text>,
+                                    label: <Text strong> {t('Failed files')} </Text>,
                                     children: (
                                         <List
                                             size='small'
@@ -127,7 +129,7 @@ export default function MultiTasksProgress(props: Props): JSX.Element {
                                             disabled={!countFailed}
                                             onClick={onRetryFailedTasks}
                                         >
-                                            重试失败的任务
+                                            {t('Retry failed tasks')}
                                         </Button>
                                     </Col>
                                     {
@@ -138,7 +140,7 @@ export default function MultiTasksProgress(props: Props): JSX.Element {
                                                     disabled={!countCancelled}
                                                     onClick={onRetryCancelledTasks}
                                                 >
-                                                    Retry cancelled tasks
+                                                    {t('Retry cancelled tasks')}
                                                 </Button>
                                             </Col>
                                         ) : null

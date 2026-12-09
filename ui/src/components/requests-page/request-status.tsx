@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import Text from 'antd/lib/typography/Text';
 import { BaseType } from 'antd/es/typography/Base';
 import LoadingOutlined from '@ant-design/icons/lib/icons/LoadingOutlined';
@@ -33,6 +34,7 @@ export interface Props {
 }
 
 function StatusMessage(props: Props): JSX.Element {
+    const { t } = useTranslation();
     const { cancelled } = props;
     let { status, message } = props;
     message = message || '';
@@ -66,30 +68,30 @@ function StatusMessage(props: Props): JSX.Element {
         >
             {((): JSX.Element => {
                 if (cancelled || status === RQStatus.CANCELED) {
-                    return statusMessage(message, '已取消');
+                    return statusMessage(message, t('Cancelled'));
                 }
 
                 if (status === RQStatus.FINISHED) {
-                    return statusMessage(message, '已完成');
+                    return statusMessage(message, t('Finished'));
                 }
 
                 if ([RQStatus.QUEUED].includes(status)) {
-                    return statusMessage(message, '排队中', <LoadingOutlined />);
+                    return statusMessage(message, t('Queued'), <LoadingOutlined />);
                 }
 
                 if ([RQStatus.STARTED].includes(status)) {
-                    return statusMessage(message, '进行中', <LoadingOutlined />);
+                    return statusMessage(message, t('In progress'), <LoadingOutlined />);
                 }
 
                 if (status === RQStatus.FAILED) {
-                    return statusMessage(message, '失败');
+                    return statusMessage(message, t('Failed'));
                 }
 
                 if (status === RQStatus.UNKNOWN) {
-                    return statusMessage(message, '收到未知状态');
+                    return statusMessage(message, t('Unknown status received'));
                 }
 
-                return statusMessage(message, '收到未知状态');
+                return statusMessage(message, t('Unknown status received'));
             })()}
         </Text>
     );

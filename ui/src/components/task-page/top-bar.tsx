@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { useHistory } from 'react-router';
 import { Row, Col } from 'antd/lib/grid';
 import { LeftOutlined, MoreOutlined } from '@ant-design/icons';
@@ -20,6 +21,7 @@ interface DetailsComponentProps {
 
 export default function DetailsComponent(props: DetailsComponentProps): JSX.Element {
     const { taskInstance, onUpdateTask } = props;
+    const { t } = useTranslation();
     const history = useHistory();
 
     return (
@@ -33,7 +35,7 @@ export default function DetailsComponent(props: DetailsComponentProps): JSX.Elem
                         size='large'
                     >
                         <LeftOutlined />
-                        返回项目
+                        {t('Back to project')}
                     </Button>
                 ) : (
                     <Button
@@ -53,7 +55,7 @@ export default function DetailsComponent(props: DetailsComponentProps): JSX.Elem
                     onUpdateTask={onUpdateTask}
                     triggerElement={(
                         <Button size='middle' className='cvat-task-page-actions-button cvat-actions-menu-button'>
-                            <Text className='cvat-text-color'>操作</Text>
+                            <Text className='cvat-text-color'>{t('Actions')}</Text>
                             <MoreOutlined className='cvat-menu-icon' />
                         </Button>
                     )}

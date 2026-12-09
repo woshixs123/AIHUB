@@ -5,6 +5,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import dayjs from 'dayjs';
+import i18n from 'i18n';
 
 import { Row, Col } from 'antd/lib/grid';
 import Card from 'antd/lib/card';
@@ -56,13 +57,13 @@ function constructName(operation: Request['operation']): string | null {
     } = operation;
 
     if (target === 'project' && projectID) {
-        return `项目 #${projectID}`;
+        return i18n.t('Project #{{id}}', { id: projectID });
     }
     if (target === 'task' && taskID) {
-        return `任务 #${taskID}`;
+        return i18n.t('Task #{{id}}', { id: taskID });
     }
     if (target === 'job' && jobID) {
-        return `作业 #${jobID}`;
+        return i18n.t('Job #{{id}}', { id: jobID });
     }
     return null;
 }
@@ -75,20 +76,20 @@ function constructTypeText(type: string): string {
 // 本项目后端 operation.type 就是 requests.action（autoannotate/create/import/export/train），
 // 已知动作换成中文名词，未知动作仍回落到 constructTypeText，保持与 CVAT 相同的兜底行为。
 const ACTION_LABELS: Record<string, string> = {
-    autoannotate: '自动标注',
-    create: '创建',
-    import: '导入',
-    export: '导出',
-    train: '训练',
+    autoannotate: i18n.t('Auto annotation'),
+    create: i18n.t('Creation'),
+    import: i18n.t('Import'),
+    export: i18n.t('Export'),
+    train: i18n.t('Training'),
 };
 
 // operation.format：CVAT 里是导出格式（如 `COCO 1.0`）原样显示；
 // 本项目存的是 subresource（dataset/annotations/backup/weights），同样原样兜底。
 const SUBRESOURCE_LABELS: Record<string, string> = {
-    dataset: '数据集',
-    annotations: '标注',
-    backup: '备份',
-    weights: '权重',
+    dataset: i18n.t('Dataset'),
+    annotations: i18n.t('Annotations'),
+    backup: i18n.t('Backup'),
+    weights: i18n.t('Weights'),
 };
 
 function describeAction(type: string): string {
@@ -108,10 +109,10 @@ function renderEllipsisText(text: string, type?: BaseType): JSX.Element {
 }
 
 function constructTimestamps(request: Request): JSX.Element {
-    const started = dayjs(request.startedDate).format('YY年M月D日 H:mm');
-    const finished = dayjs(request.finishedDate).format('YY年M月D日 H:mm');
-    const created = dayjs(request.createdDate).format('YY年M月D日 H:mm');
-    const expired = dayjs(request.expiryDate).format('YY年M月D日 H:mm');
+    const started = dayjs(request.startedDate).format('MMM Do YY, H:mm');
+    const finished = dayjs(request.finishedDate).format('MMM Do YY, H:mm');
+    const created = dayjs(request.createdDate).format('MMM Do YY, H:mm');
+    const expired = dayjs(request.expiryDate).format('MMM Do YY, H:mm');
     const { operation: { type }, url } = request;
 
     switch (request.status) {
@@ -121,10 +122,10 @@ function constructTimestamps(request: Request): JSX.Element {
                 return (
                     <>
                         <Row>
-                            {renderEllipsisText(`由 ${request.owner.username} 于 ${started} 发起`, 'secondary')}
+                            {renderEllipsisText(i18n.t('Started by {{owner}} on {{date}}', { owner: request.owner.username, date: started }), 'secondary')}
                         </Row>
                         <Row>
-                            <Text type='secondary'>{`有效期至 ${expired}`}</Text>
+                            <Text type='secondary'>{i18n.t('Expires on {{date}}', { date: expired })}</Text>
                         </Row>
                     </>
                 );
@@ -132,10 +133,10 @@ function constructTimestamps(request: Request): JSX.Element {
             return (
                 <>
                     <Row>
-                        {renderEllipsisText(`由 ${request.owner.username} 于 ${started} 发起`, 'secondary')}
+                        {renderEllipsisText(i18n.t('Started by {{owner}} on {{date}}', { owner: request.owner.username, date: started }), 'secondary')}
                     </Row>
                     <Row>
-                        <Text type='secondary'>{`于 ${finished} 完成`}</Text>
+                        <Text type='secondary'>{i18n.t('Finished on {{date}}', { date: finished })}</Text>
                     </Row>
                 </>
             );
@@ -143,11 +144,11 @@ function constructTimestamps(request: Request): JSX.Element {
         case RQStatus.FAILED: {
             return (request.startedDate ? (
                 <Row>
-                    {renderEllipsisText(`由 ${request.owner.username} 于 ${started} 发起`, 'secondary')}
+                    {renderEllipsisText(i18n.t('Started by {{owner}} on {{date}}', { owner: request.owner.username, date: started }), 'secondary')}
                 </Row>
             ) : (
                 <Row>
-                    {renderEllipsisText(`由 ${request.owner.username} 于 ${created} 提交`, 'secondary')}
+                    {renderEllipsisText(i18n.t('Enqueued by {{owner}} on {{date}}', { owner: request.owner.username, date: created }), 'secondary')}
                 </Row>
             ));
         }
@@ -155,10 +156,10 @@ function constructTimestamps(request: Request): JSX.Element {
             return (
                 <>
                     <Row>
-                        {renderEllipsisText(`由 ${request.owner.username} 于 ${created} 提交`, 'secondary')}
+                        {renderEllipsisText(i18n.t('Enqueued by {{owner}} on {{date}}', { owner: request.owner.username, date: created }), 'secondary')}
                     </Row>
                     <Row>
-                        <Text type='secondary'>{`于 ${started} 开始`}</Text>
+                        <Text type='secondary'>{i18n.t('Started on {{date}}', { date: started })}</Text>
                     </Row>
                 </>
             );
@@ -166,7 +167,7 @@ function constructTimestamps(request: Request): JSX.Element {
         default: {
             return (
                 <Row>
-                    {renderEllipsisText(`由 ${request.owner.username} 于 ${created} 提交`, 'secondary')}
+                    {renderEllipsisText(i18n.t('Enqueued by {{owner}} on {{date}}', { owner: request.owner.username, date: created }), 'secondary')}
                 </Row>
             );
         }
@@ -267,7 +268,7 @@ function RequestCard(props: Readonly<Props>): JSX.Element {
                             {operation?.lightweight && (
                                 <Row>
                                     <Col className='cvat-lightweight-label'>
-                                        <Text type='secondary'>轻量备份</Text>
+                                        <Text type='secondary'>{i18n.t('Lightweight backup')}</Text>
                                     </Col>
                                 </Row>
                             )}

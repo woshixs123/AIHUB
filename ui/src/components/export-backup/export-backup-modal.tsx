@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 import './styles.scss';
+import i18n from 'i18n';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { shallowEqual } from 'utils/redux';
@@ -126,7 +127,9 @@ function ExportBackupModal(): JSX.Element {
     useEffect(() => {
         const loc = defaultStorageLocation ? defaultStorageLocation.split('_')[0] : 'local';
         const cloudId = defaultStorageCloudId !== undefined && defaultStorageCloudId !== null ? `№${defaultStorageCloudId}` : '';
-        setHelpMessage(`导出备份到${loc === 'local' ? '本地' : loc}存储 ${cloudId}`);
+        setHelpMessage(i18n.t('Export backup to {{location}} storage {{cloudId}}', {
+            location: loc === 'local' ? i18n.t('local') : loc, cloudId,
+        }));
     }, [defaultStorageLocation, defaultStorageCloudId]);
 
     const closeModal = (): void => {
@@ -164,14 +167,17 @@ function ExportBackupModal(): JSX.Element {
                         );
                     },
                     (inst: Exclude<ProjectOrTaskOrJob, Job>, idx: number, total: number) => (
-                        `正在导出${instanceType === 'project' ? '项目' : '任务'}#${inst.id}的备份 [${idx + 1}/${total}]`
+                        i18n.t('Exporting backup for {{type}}#{{id}} [{{current}}/{{total}}]', {
+                            type: instanceType === 'project' ? i18n.t('project') : i18n.t('task'),
+                            id: inst.id, current: idx + 1, total,
+                        })
                     ),
                 ));
                 closeModal();
                 const description =
-                    '批量备份导出已开始。您可以[在此](/requests)查看进度。';
+                    i18n.t('Bulk backup export was started. You can check progress [here](/requests).');
                 Notification.info({
-                    message: '批量备份导出已开始',
+                    message: i18n.t('Bulk backup export started'),
                     description: (
                         <CVATMarkdown history={history}>{description}</CVATMarkdown>
                     ),
@@ -200,10 +206,10 @@ function ExportBackupModal(): JSX.Element {
                 closeModal();
 
                 const description = isBulkMode ?
-                    '批量备份导出已开始。您可以[在此](/requests)查看进度。' :
-                    '备份导出已开始。您可以[在此](/requests)查看进度。';
+                    i18n.t('Bulk backup export was started. You can check progress [here](/requests).') :
+                    i18n.t('Backup export was started. You can check progress [here](/requests).');
                 Notification.info({
-                    message: isBulkMode ? '批量备份导出已开始' : '备份导出已开始',
+                    message: isBulkMode ? i18n.t('Bulk backup export started') : i18n.t('Backup export started'),
                     description: (
                         <CVATMarkdown history={history}>{description}</CVATMarkdown>
                     ),
@@ -235,10 +241,16 @@ function ExportBackupModal(): JSX.Element {
             title={
                 isBulkMode ? (
                     <Text strong>
-                        {`导出 ${selectedInstances.length} 个${instanceType === 'project' ? '项目' : '任务'}`}
+                        {i18n.t('Export {{count}} {{type}}s', {
+                            count: selectedInstances.length,
+                            type: instanceType === 'project' ? i18n.t('project') : i18n.t('task'),
+                        })}
                     </Text>
                 ) : (
-                    <Text strong>{`导出${instanceType === 'project' ? '项目' : '任务'} #${instance?.id}`}</Text>
+                    <Text strong>{i18n.t('Export {{type}} #{{id}}', {
+                        type: instanceType === 'project' ? i18n.t('project') : i18n.t('task'),
+                        id: instance?.id,
+                    })}</Text>
                 )
             }
             open={!!instance}
@@ -254,7 +266,7 @@ function ExportBackupModal(): JSX.Element {
                 onFinish={handleExport}
             >
                 {isBulkMode ? (
-                    <Form.Item label={<Text strong>名称模板</Text>} required>
+                    <Form.Item label={<Text strong>{i18n.t('Name template')}</Text>} required>
                         <Input
                             value={nameTemplate}
                             onChange={(e) => setNameTemplate(e.target.value)}
@@ -277,9 +289,9 @@ function ExportBackupModal(): JSX.Element {
                         </Text>
                     </Form.Item>
                 ) : (
-                    <Form.Item label={<Text strong>自定义名称</Text>} name='customName'>
+                    <Form.Item label={<Text strong>{i18n.t('Custom name')}</Text>} name='customName'>
                         <Input
-                            placeholder='备份文件的自定义名称'
+                            placeholder={i18n.t('Custom name for a backup file')}
                             suffix='.zip'
                             className='cvat-modal-export-filename-input'
                         />
@@ -287,10 +299,12 @@ function ExportBackupModal(): JSX.Element {
                 )}
                 <TargetStorageField
                     instanceId={instance ? instance.id : null}
-                    switchDescription='使用默认设置'
+                    switchDescription={i18n.t('Use default settings')}
                     switchHelpMessage={helpMessage}
                     useDefaultStorage={isBulkMode ? false : useDefaultStorage}
-                    storageDescription={`指定导出${instanceType === 'project' ? '项目' : '任务'}备份的目标存储`}
+                    storageDescription={i18n.t('Specify target storage for export {{type}}', {
+                            type: instanceType === 'project' ? i18n.t('project') : i18n.t('task'),
+                        })}
                     locationValue={storageLocation}
                     onChangeUseDefaultStorage={isBulkMode ? undefined : (value: boolean) => setUseDefaultStorage(value)}
                     onChangeLocationValue={(value: StorageLocation) => setStorageLocation(value)}
@@ -304,8 +318,8 @@ function ExportBackupModal(): JSX.Element {
                             checked={lightweight}
                             onChange={setLightweight}
                         />
-                        <Text strong>尽可能使用轻量级备份</Text>
-                        <Tooltip title='如果任务使用来自云存储的媒体，可以在备份中不包含媒体。从轻量级备份恢复的任务需要手动连接到云存储。'>
+                        <Text strong>{i18n.t('Use lightweight backup whenever possible')}</Text>
+                        <Tooltip title={i18n.t('If a task uses media from a cloud storage, its possible to make a backup without including media. The task restored from a lightweight backup has to be manually connected to the cloud storage.')}>
                             <QuestionCircleOutlined />
                         </Tooltip>
                     </Space>

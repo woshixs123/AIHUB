@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import './styles.scss';
+import i18n from 'i18n';
 import React, {
     useState, useEffect, useCallback, useRef,
 } from 'react';
@@ -72,17 +73,17 @@ function MoveTaskModal({
 
     const submitMove = async (): Promise<void> => {
         if (!taskInstance) {
-            throw new Error('未指定要移动的任务');
+            throw new Error(i18n.t('No task specified to move'));
         }
 
         if (!projectId) {
-            notification.error({ message: '请选择项目' });
+            notification.error({ message: i18n.t('Please, select a project') });
             return;
         }
 
         if (Object.values(labelMap).some((map) => map.newLabelName === null)) {
             notification.error({
-                message: '请为所有标签指定映射',
+                message: i18n.t('Please, specify mapping for all the labels'),
             });
             return;
         }
@@ -110,7 +111,7 @@ function MoveTaskModal({
                     setIsUpdating(false);
                 }
             }).catch((error: Error) => notification.error({
-                message: '无法更新任务',
+                message: i18n.t('Could not update the task'),
                 className: 'cvat-notification-notice-update-task-failed',
                 description: error.toString(),
             }));
@@ -130,7 +131,7 @@ function MoveTaskModal({
                     }
                 })
                 .catch((error: Error) => notification.error({
-                    message: '无法从服务器获取任务',
+                    message: i18n.t('Could not receive the task from the server'),
                     description: error.toString(),
                 })).finally(() => {
                     if (mounted.current) {
@@ -183,9 +184,9 @@ function MoveTaskModal({
             okButtonProps={{ disabled: isUpdating }}
             title={(
                 <span>
-                    {`移动任务 ${taskInstance?.id} 到项目`}
+                    {i18n.t('Move task {{id}} to project', { id: taskInstance?.id })}
                     {/* TODO: replace placeholder */}
-                    <CVATTooltip title='将任务移动到另一个项目'>
+                    <CVATTooltip title={i18n.t('Move the task to another project')}>
                         <QuestionCircleOutlined className='ant-typography-secondary' />
                     </CVATTooltip>
                 </span>
@@ -194,7 +195,7 @@ function MoveTaskModal({
         >
             { taskFetching && <CVATLoadingSpinner size='large' /> }
             <Row align='middle'>
-                <Col>Project:</Col>
+                <Col>{i18n.t('Project:')}</Col>
                 <Col>
                     <ProjectSearch
                         value={projectId}
@@ -203,7 +204,7 @@ function MoveTaskModal({
                     />
                 </Col>
             </Row>
-            <Divider orientation='left'>标签映射</Divider>
+            <Divider orientation='left'>{i18n.t('Label mapping')}</Divider>
             {!!Object.keys(labelMap).length &&
                 !isUpdating &&
                 taskInstance?.labels.map((label: any) => (

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import Select from 'antd/lib/select';
 import { JobStage, JobState } from 'cvat-core-wrapper';
 import { handleDropdownKeyDown } from 'utils/dropdown-utils';
@@ -13,11 +14,12 @@ interface JobStateSelectorProps {
 }
 
 export function JobStateSelector({ value, onSelect }: Readonly<JobStateSelectorProps>): JSX.Element {
+    const { t } = useTranslation();
     const stateLabels: Record<string, string> = {
-        [JobState.NEW]: '新建',
-        [JobState.IN_PROGRESS]: '进行中',
-        [JobState.REJECTED]: '已拒绝',
-        [JobState.COMPLETED]: '已完成',
+        [JobState.NEW]: t('new'),
+        [JobState.IN_PROGRESS]: t('in progress'),
+        [JobState.REJECTED]: t('rejected'),
+        [JobState.COMPLETED]: t('completed'),
     };
     return (
         <Select
@@ -26,7 +28,7 @@ export function JobStateSelector({ value, onSelect }: Readonly<JobStateSelectorP
             value={value}
             onChange={onSelect}
             onKeyDown={handleDropdownKeyDown}
-            placeholder='选择状态'
+            placeholder={t('Select a state')}
         >
             <Select.Option value={JobState.NEW}>{stateLabels[JobState.NEW]}</Select.Option>
             <Select.Option value={JobState.IN_PROGRESS}>{stateLabels[JobState.IN_PROGRESS]}</Select.Option>
@@ -42,10 +44,11 @@ interface JobStageSelectorProps {
 }
 
 export function JobStageSelector({ value, onSelect }: Readonly<JobStageSelectorProps>): JSX.Element {
+    const { t } = useTranslation();
     const stageLabels: Record<string, string> = {
-        [JobStage.ANNOTATION]: '标注',
-        [JobStage.VALIDATION]: '审核',
-        [JobStage.ACCEPTANCE]: '验收',
+        [JobStage.ANNOTATION]: t('annotation'),
+        [JobStage.VALIDATION]: t('validation'),
+        [JobStage.ACCEPTANCE]: t('acceptance'),
     };
     return (
         <Select
@@ -54,7 +57,7 @@ export function JobStageSelector({ value, onSelect }: Readonly<JobStageSelectorP
             value={value}
             onChange={onSelect}
             onKeyDown={handleDropdownKeyDown}
-            placeholder='选择阶段'
+            placeholder={t('Select a stage')}
         >
             <Select.Option value={JobStage.ANNOTATION}>
                 {stageLabels[JobStage.ANNOTATION]}

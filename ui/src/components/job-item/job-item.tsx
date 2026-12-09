@@ -8,6 +8,7 @@ import React, {
     useEffect, useState,
 } from 'react';
 import { useSelector } from 'react-redux';
+import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import dayjs, { Dayjs } from 'dayjs';
 import { Col, Row } from 'antd/lib/grid';
@@ -44,6 +45,7 @@ interface Props {
 }
 
 function ReviewSummaryComponent({ jobInstance }: Readonly<{ jobInstance: Job }>): JSX.Element {
+    const { t } = useTranslation();
     const [summary, setSummary] = useState<Record<string, any> | null>(null);
     const [error, setError] = useState<any>(null);
     const isMounted = useIsMounted();
@@ -72,10 +74,10 @@ function ReviewSummaryComponent({ jobInstance }: Readonly<{ jobInstance: Job }>)
     if (!summary) {
         if (error) {
             if (error.toString().includes('403')) {
-                return <p>您没有权限</p>;
+                return <p>{t('You do not have permissions')}</p>;
             }
 
-            return <p>获取失败，请检查控制台输出</p>;
+            return <p>{t('Could not fetch, check console output')}</p>;
         }
 
         return (
@@ -91,13 +93,13 @@ function ReviewSummaryComponent({ jobInstance }: Readonly<{ jobInstance: Job }>)
             <tbody>
                 <tr>
                     <td>
-                        <Text strong>未解决的问题</Text>
+                        <Text strong>{t('Unsolved issues')}</Text>
                     </td>
                     <td>{summary.issues_unsolved}</td>
                 </tr>
                 <tr>
                     <td>
-                        <Text strong>已解决的问题</Text>
+                        <Text strong>{t('Resolved issues')}</Text>
                     </td>
                     <td>{summary.issues_resolved}</td>
                 </tr>
@@ -110,6 +112,7 @@ function JobItem(props: Readonly<Props>): JSX.Element {
     const {
         job, task, onJobUpdate, selected, onClick, onApplyFilter,
     } = props;
+    const { t } = useTranslation();
 
     const deletes = useSelector((state: CombinedState) => state.jobs.activities.deletes);
     const deleted = job.id in deletes ? deletes[job.id] === true : false;
@@ -127,7 +130,7 @@ function JobItem(props: Readonly<Props>): JSX.Element {
     }
     const frameCountPercent = ((job.frameCount / (task.size || 1)) * 100).toFixed(0);
     const frameCountPercentRepresentation = frameCountPercent === '0' ? '<1' : frameCountPercent;
-    const jobName = `作业 #${job.id}`;
+    const jobName = t('Job #{{id}}', { id: job.id });
 
     let tag = null;
     if (job.type === JobType.GROUND_TRUTH) {
@@ -177,13 +180,13 @@ function JobItem(props: Readonly<Props>): JSX.Element {
                     </Row>
                     <Row className='cvat-job-item-dates-info'>
                         <Col>
-                            <Text>创建时间： </Text>
+                            <Text>{t('Created:')} </Text>
                             <Text type='secondary'>{`${formatDate(created)}`}</Text>
                         </Col>
                     </Row>
                     <Row>
                         <Col>
-                            <Text>更新时间： </Text>
+                            <Text>{t('Updated:')} </Text>
                             <Text type='secondary'>{`${formatDate(updated)}`}</Text>
                         </Col>
                     </Row>
@@ -194,7 +197,7 @@ function JobItem(props: Readonly<Props>): JSX.Element {
                             <Row>
                                 <Col className='cvat-job-item-select'>
                                     <Row>
-                                        <Text>负责人：</Text>
+                                        <Text>{t('Assignee:')}</Text>
                                     </Row>
                                     <UserSelector
                                         className='cvat-job-assignee-selector'
@@ -208,7 +211,7 @@ function JobItem(props: Readonly<Props>): JSX.Element {
                                 <Col className='cvat-job-item-select'>
                                     <Row justify='space-between' align='middle'>
                                         <Col>
-                                            <Text>阶段：</Text>
+                                            <Text>{t('Stage:')}</Text>
                                         </Col>
                                     </Row>
                                     <JobStageSelector
@@ -221,7 +224,7 @@ function JobItem(props: Readonly<Props>): JSX.Element {
                                 <Col className='cvat-job-item-select'>
                                     <Row justify='space-between' align='middle'>
                                         <Col>
-                                            <Text>状态：</Text>
+                                            <Text>{t('State:')}</Text>
                                         </Col>
                                     </Row>
                                     <JobStateSelector
@@ -241,7 +244,7 @@ function JobItem(props: Readonly<Props>): JSX.Element {
                             <Row>
                                 <Col>
                                     <Icon component={DurationIcon} />
-                                    <Text>持续时间： </Text>
+                                    <Text>{t('Duration:')} </Text>
                                     <Text type='secondary'>
                                         {`${dayjs
                                             .duration(now.diff(created))
@@ -252,7 +255,7 @@ function JobItem(props: Readonly<Props>): JSX.Element {
                             <Row>
                                 <Col>
                                     <BorderOutlined />
-                                    <Text>帧数： </Text>
+                                    <Text>{t('Frame count:')} </Text>
                                     <Text type='secondary' className='cvat-job-item-frames'>
                                         {`${job.frameCount} (${frameCountPercentRepresentation}%)`}
                                     </Text>
@@ -262,7 +265,7 @@ function JobItem(props: Readonly<Props>): JSX.Element {
                                 <Row>
                                     <Col>
                                         <Icon component={FramesIcon} />
-                                        <Text>帧范围： </Text>
+                                        <Text>{t('Frame range:')} </Text>
                                         <Text type='secondary' className='cvat-job-item-frame-range'>
                                             {`${job.startFrame}-${job.stopFrame}`}
                                         </Text>

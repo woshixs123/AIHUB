@@ -17,6 +17,7 @@ import Button from 'antd/lib/button';
 import Checkbox, { CheckboxChangeEvent } from 'antd/lib/checkbox/Checkbox';
 import Menu from 'antd/lib/menu';
 import { useSelector } from 'react-redux';
+import { useTranslation } from 'react-i18next';
 import { CombinedState } from 'reducers';
 import { User } from 'cvat-core-wrapper';
 
@@ -52,7 +53,7 @@ export default function ResourceFilterHOC(
         try {
             savedItems = JSON.parse(localStorage.getItem(localStorageRecentKeyword) || '[]');
             if (!Array.isArray(savedItems) || savedItems.some((item: any) => typeof item !== 'string')) {
-                throw new Error('存储的筛选值有误');
+                throw new Error('Wrong filters value stored');
             }
         } catch (_: any) {
             // nothing to do
@@ -67,7 +68,7 @@ export default function ResourceFilterHOC(
         try {
             recentFilters = JSON.parse(localStorage.getItem(localStorageRecentKeyword) || '[]');
             if (!Array.isArray(recentFilters) || recentFilters.some((item: any) => typeof item !== 'string')) {
-                throw new Error('本地存储中的筛选条件有误');
+                throw new Error('Wrong filters value stored');
             }
         } catch (_: any) {
             // nothing to do
@@ -137,6 +138,7 @@ export default function ResourceFilterHOC(
             disabled,
         } = props;
 
+        const { t } = useTranslation();
         const user = useSelector((state: CombinedState) => state.auth.user);
         const [isMounted, setIsMounted] = useState<boolean>(false);
         const [recentFilters, setRecentFilters] = useState<Record<string, string>>({});
@@ -260,7 +262,7 @@ export default function ResourceFilterHOC(
                                             }}
                                             key={key}
                                         >
-                                            {key}
+                                            {t(key)}
                                         </Checkbox>
                                     )) }
                                 </div>
@@ -271,7 +273,7 @@ export default function ResourceFilterHOC(
                                 type='default'
                                 onClick={() => onPredefinedVisibleChange(!predefinedVisible)}
                             >
-                                快速筛选
+                                {t('Quick filters')}
                                 { appliedFilter.predefined ?
                                     <FilterFilled /> :
                                     <FilterOutlined />}
@@ -332,7 +334,7 @@ export default function ResourceFilterHOC(
                                             () => onRecentVisibleChange(!recentVisible)
                                         }
                                     >
-                                        最近使用
+                                        {t('Recent')}
                                         <DownOutlined />
                                     </Button>
                                 </Popover>
@@ -360,7 +362,7 @@ export default function ResourceFilterHOC(
                                         });
                                     }}
                                 >
-                                    重置
+                                    {t('Reset')}
                                 </Button>
                                 <Button
                                     className='cvat-apply-filters-button'
@@ -379,7 +381,7 @@ export default function ResourceFilterHOC(
                                         });
                                     }}
                                 >
-                                    应用
+                                    {t('Apply')}
                                 </Button>
                             </Space>
                         </div>
@@ -391,7 +393,7 @@ export default function ResourceFilterHOC(
                         type='default'
                         onClick={() => onBuilderVisibleChange(!builderVisible)}
                     >
-                        筛选
+                        {t('Filter')}
                         { appliedFilter.built || appliedFilter.recent ?
                             <FilterFilled /> :
                             <FilterOutlined />}
@@ -404,7 +406,7 @@ export default function ResourceFilterHOC(
                     type='link'
                     onClick={() => { setAppliedFilter({ ...defaultAppliedFilter }); }}
                 >
-                    清除筛选
+                    {t('Clear filters')}
                 </Button>
             </div>
         );

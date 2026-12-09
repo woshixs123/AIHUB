@@ -5,6 +5,7 @@
 
 import React, { useCallback, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import { useTranslation } from 'react-i18next';
 import jsonLogic from 'json-logic-js';
 import _ from 'lodash';
 import { CombinedState, JobsQuery, SelectedResourceType } from 'reducers';
@@ -73,6 +74,7 @@ function setUpJobsList(jobs: Job[], newPage: number, pageSize: number): Job[] {
 }
 
 function JobListComponent(props: Readonly<Props>): JSX.Element {
+    const { t } = useTranslation();
     const { task: taskInstance, onJobUpdate } = props;
     const [visibility, setVisibility] = useState(defaultVisibility);
 
@@ -130,7 +132,7 @@ function JobListComponent(props: Readonly<Props>): JSX.Element {
             <div className='cvat-jobs-list-wrapper'>
                 <Row>
                     <Col>
-                        <Text className='cvat-text-color cvat-jobs-header'> 作业 </Text>
+                        <Text className='cvat-text-color cvat-jobs-header'>{t(' Jobs ')}</Text>
                         <ResourceSelectionInfo selectedCount={selectedCount} onSelectAll={onSelectAll} />
                     </Col>
                 </Row>
@@ -142,7 +144,12 @@ function JobListComponent(props: Readonly<Props>): JSX.Element {
                                 setVisibility({ ...defaultVisibility, sorting: visible })
                             )}
                             defaultFields={query.sort?.split(',') || ['-ID']}
-                            sortingFields={['ID', '被指派人', '状态', '阶段']}
+                            sortingFields={['ID', 'Assignee', 'State', 'Stage']}
+                            fieldLabels={{
+                                Assignee: t('Assignee'),
+                                State: t('State'),
+                                Stage: t('Stage'),
+                            }}
                             onApplySorting={(sort: string | null) => {
                                 setQuery({
                                     ...query,
@@ -201,7 +208,7 @@ function JobListComponent(props: Readonly<Props>): JSX.Element {
                     </Col>
                 </div>
             ) : (
-                <Empty description='未找到作业' />
+                <Empty description={t('No jobs found')} />
             )}
             <Row justify='center' align='middle'>
                 <Col>

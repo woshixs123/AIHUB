@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Col, Row } from 'antd/lib/grid';
 import Input from 'antd/lib/input';
 
@@ -36,6 +37,7 @@ function TopBarComponent(props: Readonly<Props>): JSX.Element {
     const {
         query, onApplyFilter, onApplySorting, onApplySearch, selectedCount, onSelectAll,
     } = props;
+    const { t } = useTranslation();
     const [visibility, setVisibility] = useState(defaultVisibility);
 
     return (
@@ -50,7 +52,7 @@ function TopBarComponent(props: Readonly<Props>): JSX.Element {
                             }}
                             defaultValue={query.search ?? ''}
                             className='cvat-jobs-page-search-bar'
-                            placeholder='搜索...'
+                            placeholder={t('Search ...')}
                         />
                         <ResourceSelectionInfo selectedCount={selectedCount} onSelectAll={onSelectAll} />
                     </div>
@@ -61,7 +63,17 @@ function TopBarComponent(props: Readonly<Props>): JSX.Element {
                                 setVisibility({ ...defaultVisibility, sorting: visible })
                             )}
                             defaultFields={query.sort?.split(',') || ['-ID']}
-                            sortingFields={['ID', '被指派人', '更新日期', '阶段', '状态', '任务 ID', '项目 ID', '任务名称', '项目名称']}
+                            sortingFields={['ID', 'Assignee', 'Updated date', 'Stage', 'State', 'Task ID', 'Project ID', 'Task name', 'Project name']}
+                            fieldLabels={{
+                                Assignee: t('Assignee'),
+                                'Updated date': t('Updated date'),
+                                Stage: t('Stage'),
+                                State: t('State'),
+                                'Task ID': t('Task ID'),
+                                'Project ID': t('Project ID'),
+                                'Task name': t('Task name'),
+                                'Project name': t('Project name'),
+                            }}
                             onApplySorting={onApplySorting}
                         />
                         <FilteringComponent

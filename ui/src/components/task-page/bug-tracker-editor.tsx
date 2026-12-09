@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import Button from 'antd/lib/button';
 import Modal from 'antd/lib/modal';
 import Text from 'antd/lib/typography/Text';
@@ -18,6 +19,7 @@ interface Props {
 
 export default function BugTrackerEditorComponent(props: Props): JSX.Element {
     const { instance, onChange } = props;
+    const { t } = useTranslation();
 
     const [bugTracker, setBugTracker] = useState(instance.bugTracker);
     const [bugTrackerEditing, setBugTrackerEditing] = useState(false);
@@ -30,8 +32,11 @@ export default function BugTrackerEditorComponent(props: Props): JSX.Element {
         if (value && !patterns.validateURL.pattern.test(value)) {
             if (!shown) {
                 Modal.error({
-                    title: `无法更新${instanceType === 'project' ? '项目' : '任务'} ${instance.id}`,
-                    content: '问题追踪器应为 URL',
+                    title: t('Could not update the {{type}} {{id}}', {
+                        type: instanceType === 'project' ? t('Project') : t('Task'),
+                        id: instance.id,
+                    }),
+                    content: t('Issue tracker is expected to be URL'),
                     onOk: () => {
                         shown = false;
                     },
@@ -51,7 +56,7 @@ export default function BugTrackerEditorComponent(props: Props): JSX.Element {
             <Row className='cvat-issue-tracker'>
                 <Col>
                     <Text strong className='cvat-text-color'>
-                        问题追踪器
+                        {t('Issue Tracker')}
                     </Text>
                     <Text editable={{ onChange: onChangeValue }} className='cvat-issue-tracker-value'>
                         {bugTracker}
@@ -63,7 +68,7 @@ export default function BugTrackerEditorComponent(props: Props): JSX.Element {
                         }}
                         className='cvat-open-bug-tracker-button'
                     >
-                        打开问题
+                        {t('Open the issue')}
                     </Button>
                 </Col>
             </Row>
@@ -74,7 +79,7 @@ export default function BugTrackerEditorComponent(props: Props): JSX.Element {
         <Row className='cvat-issue-tracker'>
             <Col>
                 <Text strong className='cvat-text-color'>
-                    问题追踪器
+                    {t('Issue Tracker')}
                 </Text>
                 <Text
                     className='cvat-issue-tracker-value'

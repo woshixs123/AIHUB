@@ -5,6 +5,7 @@
 
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import Text from 'antd/lib/typography/Text';
 import { Row, Col } from 'antd/lib/grid';
 import Empty from 'antd/lib/empty';
@@ -15,26 +16,27 @@ interface Props {
 
 export default function EmptyListComponent(props: Props): JSX.Element {
     const { notFound } = props;
+    const { t } = useTranslation();
 
     return (
         <div className='cvat-empty-projects-list'>
             <Empty description={notFound ? (
-                <Text strong>没有找到匹配的结果...</Text>
+                <Text strong>{t('No results matched your search...')}</Text>
             ) : (
                 <>
                     <Row justify='center' align='middle'>
                         <Col>
-                            <Text strong>还没有创建项目...</Text>
+                            <Text strong>{t('No projects created yet...')}</Text>
                         </Col>
                     </Row>
                     <Row justify='center' align='middle'>
                         <Col>
-                            <Text type='secondary'>开始您的标注项目</Text>
+                            <Text type='secondary'>{t('To get started with your annotation project')}</Text>
                         </Col>
                     </Row>
                     <Row justify='center' align='middle'>
                         <Col>
-                            <Link to='/projects/create'>创建新项目</Link>
+                            <Link to='/projects/create'>{t('create a new one')}</Link>
                         </Col>
                     </Row>
                 </>

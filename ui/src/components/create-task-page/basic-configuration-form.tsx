@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import React, { RefObject } from 'react';
+import i18n from 'i18n';
 import Input from 'antd/lib/input';
 import Text from 'antd/lib/typography/Text';
 import Tooltip from 'antd/lib/tooltip';
@@ -55,7 +56,7 @@ export default class BasicConfigurationForm extends React.PureComponent<Props> {
             return this.formRef.current.validateFields();
         }
 
-        return Promise.reject(new Error('表单引用为空'));
+        return Promise.reject(new Error(i18n.t('Form ref is empty')));
     }
 
     public resetFields(): void {
@@ -79,11 +80,11 @@ export default class BasicConfigurationForm extends React.PureComponent<Props> {
                     className={many ? 'cvat-task-name-field-has-tooltip' : ''}
                     hasFeedback
                     name='name'
-                    label={<span>名称</span>}
+                    label={<span>{i18n.t('Name')}</span>}
                     rules={[
                         {
                             required: true,
-                            message: '任务名称不能为空',
+                            message: i18n.t('Task name cannot be empty'),
                         },
                     ]}
                     initialValue={this.initialName}
@@ -97,32 +98,32 @@ export default class BasicConfigurationForm extends React.PureComponent<Props> {
                     <Text type='secondary'>
                         <Tooltip title={() => (
                             <>
-                                您可以在模板中使用：
+                                {i18n.t('You can use in the template:')}
                                 <ul>
                                     <li>
-                                        some_text - 任意文本
+                                        some_text - {i18n.t('any text')}
                                     </li>
                                     <li>
                                         {'{{'}
                                         index
                                         {'}}'}
-                                        &nbsp;- 集合中的文件索引
+                                        &nbsp;- {i18n.t('index file in set')}
                                     </li>
                                     <li>
                                         {'{{'}
                                         file_name
                                         {'}}'}
-                                        &nbsp;- 文件名
+                                        &nbsp;- {i18n.t('name of file')}
                                     </li>
                                 </ul>
-                                示例：&nbsp;
+                                {i18n.t('Example:')}&nbsp;
                                 <i>
-                                    {exampleMultiTaskName || '任务名 1 - video_1.mp4'}
+                                    {exampleMultiTaskName || i18n.t('Task name 1 - video_1.mp4')}
                                 </i>
                             </>
                         )}
                         >
-                            形成名称时使用了模板。
+                            {i18n.t('When forming the name, a template is used.')}
                             {' '}
                             <QuestionCircleOutlined />
                         </Tooltip>

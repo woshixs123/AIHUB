@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import React, { useCallback, useState } from 'react';
+import i18n from 'i18n';
 import { useDispatch, useSelector } from 'react-redux';
 import Modal from 'antd/lib/modal';
 import Form, { RuleObject } from 'antd/lib/form';
@@ -65,14 +66,14 @@ function ImportBackupModal(): JSX.Element {
                 return e?.fileList[0];
             }}
             name='dragger'
-            rules={[{ required: true, message: '必须选择文件' }]}
+            rules={[{ required: true, message: i18n.t('The file is required') }]}
         >
             <Upload.Dragger
                 listType='text'
                 fileList={file ? [file] : ([] as any[])}
                 beforeUpload={(_file: RcFile): boolean => {
                     if (!['application/zip', 'application/x-zip-compressed'].includes(_file.type)) {
-                        message.error('只支持 ZIP 压缩包');
+                        message.error(i18n.t('Only ZIP archive is supported'));
                     } else {
                         setFile(_file);
                     }
@@ -85,7 +86,7 @@ function ImportBackupModal(): JSX.Element {
                 <p className='ant-upload-drag-icon'>
                     <InboxOutlined />
                 </p>
-                <p className='ant-upload-text'>点击或拖拽文件到此区域</p>
+                <p className='ant-upload-text'>{i18n.t('Click or drag file to this area')}</p>
             </Upload.Dragger>
         </Form.Item>
     );
@@ -94,7 +95,7 @@ function ImportBackupModal(): JSX.Element {
         if (value) {
             const extension = value.toLowerCase().split('.')[1];
             if (extension !== 'zip') {
-                return Promise.reject(new Error('仅支持ZIP压缩文件'));
+                return Promise.reject(new Error(i18n.t('Only ZIP archive is supported')));
             }
         }
 
@@ -103,12 +104,12 @@ function ImportBackupModal(): JSX.Element {
 
     const renderCustomName = (): JSX.Element => (
         <Form.Item
-            label={<Text strong>文件名</Text>}
+            label={<Text strong>{i18n.t('File name')}</Text>}
             name='fileName'
-            rules={[{ validator: validateFileName }, { required: true, message: '请指定名称' }]}
+            rules={[{ validator: validateFileName }, { required: true, message: i18n.t('Please, specify a name') }]}
         >
             <Input
-                placeholder='备份文件名'
+                placeholder={i18n.t('Backup file name')}
                 className='cvat-modal-import-filename-input'
             />
         </Form.Item>
@@ -127,7 +128,7 @@ function ImportBackupModal(): JSX.Element {
         (values: FormValues): void => {
             if (file === null && !values.fileName) {
                 Notification.error({
-                    message: '未指定备份文件',
+                    message: i18n.t('No backup file specified'),
                 });
                 return;
             }
@@ -145,7 +146,9 @@ function ImportBackupModal(): JSX.Element {
             );
 
             Notification.info({
-                message: `从备份创建${instanceType === 'project' ? '项目' : '任务'}已开始`,
+                message: i18n.t('The {{type}} creating from the backup has been started', {
+                    type: instanceType === 'project' ? i18n.t('Project') : i18n.t('Task'),
+                }),
                 className: 'cvat-notification-notice-import-backup-start',
             });
             closeModal();
@@ -157,7 +160,9 @@ function ImportBackupModal(): JSX.Element {
         <Modal
             title={(
                 <Text strong>
-                    {`从备份创建${instanceType === 'project' ? '项目' : '任务'}`}
+                    {i18n.t('Create {{type}} from backup', {
+                        type: instanceType === 'project' ? i18n.t('Project') : i18n.t('Task'),
+                    })}
                 </Text>
             )}
             open={modalVisible}
@@ -166,7 +171,9 @@ function ImportBackupModal(): JSX.Element {
             className='cvat-modal-import-backup'
         >
             <Form
-                name={`从备份文件创建${instanceType === 'project' ? '项目' : '任务'}`}
+                name={i18n.t('Create {{type}} from backup file', {
+                        type: instanceType === 'project' ? i18n.t('Project') : i18n.t('Task'),
+                    })}
                 form={form}
                 onFinish={handleImport}
                 layout='vertical'
@@ -174,7 +181,7 @@ function ImportBackupModal(): JSX.Element {
             >
                 <SourceStorageField
                     instanceId={null}
-                    storageDescription='指定备份所在的源存储'
+                    storageDescription={i18n.t('Specify source storage with backup')}
                     locationValue={selectedSourceStorage.location}
                     onChangeStorage={(value: StorageData) => setSelectedSourceStorage(new Storage(value))}
                     onChangeLocationValue={(value: StorageLocation) => {

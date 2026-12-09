@@ -4,6 +4,7 @@
 
 import React, { useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import { useTranslation } from 'react-i18next';
 import { shallowEqual } from 'utils/redux';
 import Dropdown from 'antd/lib/dropdown';
 import Modal from 'antd/lib/modal';
@@ -42,6 +43,7 @@ function JobActionsComponent(
         onApplyFilter,
     } = props;
     const dispatch = useDispatch();
+    const { t } = useTranslation();
 
     const pluginActions = usePlugins((state: CombinedState) => state.plugins.components.jobActions.items, props);
     const {
@@ -86,8 +88,8 @@ function JobActionsComponent(
     const onMergeConsensusJob = useCallback(() => {
         if (jobInstance.replicasCount > 0) {
             Modal.confirm({
-                title: '共识作业将被合并',
-                content: '父作业中的现有标注将被更新。继续吗？',
+                title: t('The replica jobs will be merged'),
+                content: t('Existing annotations in parent jobs will be updated. Continue?'),
                 className: 'cvat-modal-confirm-consensus-merge-job',
                 onOk: () => {
                     dispatch(mergeConsensusJobsAsync(jobInstance));
@@ -96,7 +98,7 @@ function JobActionsComponent(
                     type: 'primary',
                     danger: true,
                 },
-                okText: '合并',
+                okText: t('Merge'),
             });
         }
     }, [jobInstance]);
@@ -104,11 +106,11 @@ function JobActionsComponent(
     const onDeleteJob = useCallback(() => {
         Modal.confirm({
             title: isBulkMode ?
-                `删除 ${jobsToAct.length} 个选中的作业` :
-                `作业 ${jobInstance.id} 将被删除`,
+                t('Delete {{count}} selected jobs', { count: jobsToAct.length }) :
+                t('The job {{id}} will be deleted', { id: jobInstance.id }),
             content: isBulkMode ?
-                '所有选中作业的相关数据（标注）将丢失。继续吗？' :
-                '所有相关数据（标注）将丢失。继续吗？',
+                t('All related data (annotations) for all selected jobs will be lost. Continue?') :
+                t('All related data (annotations) will be lost. Continue?'),
             className: 'cvat-modal-confirm-delete-job',
             onOk: () => {
                 setTimeout(() => {
@@ -119,7 +121,9 @@ function JobActionsComponent(
                                 await dispatch(deleteJobAsync(job));
                             }
                         },
-                        (job, idx, total) => `正在删除作业 #${job.id} (${idx + 1}/${total})`,
+                                                (job, idx, total) => t('Deleting job #{{id}} ({{current}}/{{total}})', {
+                            id: job.id, current: idx + 1, total,
+                        }),
                     ));
                 }, 0);
             },
@@ -127,7 +131,7 @@ function JobActionsComponent(
                 type: 'primary',
                 danger: true,
             },
-            okText: isBulkMode ? '删除所选' : '删除',
+            okText: isBulkMode ? t('Delete selected') : t('Delete'),
         });
     }, [jobInstance, isBulkMode, jobsToAct, dispatch]);
 
@@ -181,7 +185,9 @@ function JobActionsComponent(
             async (job) => {
                 await dispatch(updateJobAsync(job, fields));
             },
-            (job, idx, total) => `正在更新作业 #${job.id} (${idx + 1}/${total})`,
+                        (job, idx, total) => t('Updating job #{{id}} ({{current}}/{{total}})', {
+                id: job.id, current: idx + 1, total,
+            }),
         ));
     }, [jobsToAct, dispatch, stopEditField]);
 

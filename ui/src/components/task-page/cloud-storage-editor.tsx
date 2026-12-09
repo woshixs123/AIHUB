@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: MIT
 
 import React, { useState } from 'react';
+import i18n from 'i18n';
+import { useTranslation } from 'react-i18next';
 import notification from 'antd/lib/notification';
 import Text from 'antd/lib/typography/Text';
 import SelectCloudStorage from 'components/select-cloud-storage/select-cloud-storage';
@@ -22,7 +24,7 @@ export async function getCloudStorageById(id: number): Promise<CloudStorage | nu
         return data;
     } catch (error: any) {
         notification.error({
-            message: '无法获取云存储',
+            message: i18n.t('Could not fetch a cloud storage'),
             description: error.toString(),
         });
     }
@@ -31,10 +33,11 @@ export async function getCloudStorageById(id: number): Promise<CloudStorage | nu
 
 export default function CloudStorageEditorComponent(props: Props): JSX.Element | null {
     const { taskMeta, cloudStorageInstance, onUpdateTaskMeta } = props;
+    const { t } = useTranslation();
 
     const [searchPhrase, setSearchPhrase] = useState(cloudStorageInstance ? cloudStorageInstance.displayName : '');
 
-    const label = <Text type='secondary'>云存储</Text>;
+    const label = <Text type='secondary'>{t('Cloud storage')}</Text>;
 
     if (taskMeta.storage !== StorageLocation.CLOUD_STORAGE) {
         return null;

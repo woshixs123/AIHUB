@@ -5,7 +5,10 @@
 
 import { Config } from '@react-awesome-query-builder/antd';
 import asyncFetchUsers from 'components/resource-sorting-filtering/request-users';
+import i18n from 'i18n';
 
+// i18n: 过滤字段标签是模块级常量（ResourceFilterHOC 在模块加载时创建），
+// 用 i18n.t 直接求值 —— 切语言后需刷新页面才更新，与上游「常量配置」结构保持一致。
 export const config: Partial<Config> = {
     fields: {
         id: {
@@ -16,13 +19,13 @@ export const config: Partial<Config> = {
             valueSources: ['value'],
         },
         name: {
-            label: '名称',
+            label: i18n.t('Name'),
             type: 'text',
             valueSources: ['value'],
             operators: ['like'],
         },
         assignee: {
-            label: '被指派人',
+            label: i18n.t('Assignee'),
             type: 'select',
             valueSources: ['value'],
             operators: ['select_equals'],
@@ -33,7 +36,7 @@ export const config: Partial<Config> = {
             },
         },
         owner: {
-            label: '拥有者',
+            label: i18n.t('Owner'),
             type: 'select',
             valueSources: ['value'],
             operators: ['select_equals'],
@@ -44,20 +47,20 @@ export const config: Partial<Config> = {
             },
         },
         updated_date: {
-            label: '最后更新',
+            label: i18n.t('Last updated'),
             type: 'datetime',
             operators: ['between', 'greater', 'greater_or_equal', 'less', 'less_or_equal'],
         },
         status: {
-            label: '状态',
+            label: i18n.t('Status'),
             type: 'select',
             valueSources: ['value'],
             operators: ['select_equals', 'select_any_in', 'select_not_any_in'],
             fieldSettings: {
                 listValues: [
-                    { value: 'annotation', title: '标注' },
-                    { value: 'validation', title: '验证' },
-                    { value: 'completed', title: '已完成' },
+                    { value: 'annotation', title: i18n.t('Annotation') },
+                    { value: 'validation', title: i18n.t('Validation') },
+                    { value: 'completed', title: i18n.t('Completed') },
                 ],
             },
         },
@@ -66,8 +69,11 @@ export const config: Partial<Config> = {
 
 export const localStorageRecentCapacity = 10;
 export const localStorageRecentKeyword = 'recentlyAppliedProjectsFilters';
+
+// key 保持英文原文：它同时是「预设筛选」的身份标识（localStorage 与过滤串都对得上），
+// 显示时由 filtering.tsx 用 t(key) 翻译。
 export const predefinedFilterValues = {
-    '指派给我': '{"and":[{"==":[{"var":"assignee"},"<username>"]}]}',
-    '我所有': '{"and":[{"==":[{"var":"owner"},"<username>"]}]}',
-    '未完成': '{"!":{"and":[{"==":[{"var":"status"},"completed"]}]}}',
+    'Assigned to me': '{"and":[{"==":[{"var":"assignee"},"<username>"]}]}',
+    'Owned by me': '{"and":[{"==":[{"var":"owner"},"<username>"]}]}',
+    'Not completed': '{"!":{"and":[{"==":[{"var":"status"},"completed"]}]}}',
 };

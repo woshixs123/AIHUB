@@ -6,6 +6,7 @@ import React, { useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { shallowEqual } from 'utils/redux';
 import { useHistory } from 'react-router';
+import { useTranslation } from 'react-i18next';
 import Dropdown from 'antd/lib/dropdown';
 import Modal from 'antd/lib/modal';
 
@@ -37,6 +38,7 @@ function ProjectActionsComponent(props: Readonly<Props>): JSX.Element {
     } = props;
 
     const history = useHistory();
+    const { t } = useTranslation();
     const dispatch = useDispatch();
     const pluginActions = usePlugins((state: CombinedState) => state.plugins.components.projectActions.items, props);
 
@@ -104,7 +106,9 @@ function ProjectActionsComponent(props: Readonly<Props>): JSX.Element {
                     project.assignee = assignee;
                     await dispatch(updateProjectAsync(project));
                 },
-                (project, idx, total) => `正在更新项目 #${project.id} 的负责人 (${idx + 1}/${total})`,
+                        (project, idx, total) => t('Updating assignee for project #{{id}} ({{current}}/{{total}})', {
+                    id: project.id, current: idx + 1, total,
+                }),
             ));
         }
     }, [projectInstance, stopEditField, dispatch, collectObjectsForBulkUpdate, onUpdateProject]);
@@ -127,7 +131,9 @@ function ProjectActionsComponent(props: Readonly<Props>): JSX.Element {
                     project.organizationId = newOrganization?.id ?? null;
                     await dispatch(updateProjectAsync(project, ResourceUpdateTypes.UPDATE_ORGANIZATION));
                 },
-                (project, idx, total) => `正在更新项目 #${project.id} 的组织 (${idx + 1}/${total})`,
+                        (project, idx, total) => t('Updating organization for project #{{id}} ({{current}}/{{total}})', {
+                    id: project.id, current: idx + 1, total,
+                }),
             )).then((processedCount: number) => {
                 if (processedCount) {
                     // as for some projects org has changed
@@ -163,11 +169,11 @@ function ProjectActionsComponent(props: Readonly<Props>): JSX.Element {
         const projectsToDelete = currentProjects.filter((project) => selectedIds.includes(project.id));
         Modal.confirm({
             title: isBulkMode ?
-                `删除 ${projectsToDelete.length} 个选中的项目` :
-                `项目 ${projectInstance.id} 将被删除`,
+                t('Delete {{count}} selected projects', { count: projectsToDelete.length }) :
+                t('The project {{id}} will be deleted', { id: projectInstance.id }),
             content: isBulkMode ?
-                '所有选中的项目的相关数据（图像、标注）将丢失。继续吗？' :
-                '所有相关数据（图像、标注）将丢失。继续吗？',
+                t('All related data (images, annotations) for all selected projects will be lost. Continue?') :
+                t('All related data (images, annotations) will be lost. Continue?'),
             className: 'cvat-modal-confirm-remove-project',
             onOk: () => {
                 dispatch(makeBulkOperationAsync<Project>(
@@ -175,14 +181,16 @@ function ProjectActionsComponent(props: Readonly<Props>): JSX.Element {
                     async (project) => {
                         await dispatch(deleteProjectAsync(project));
                     },
-                    (project, idx, total) => `正在删除项目 #${project.id} (${idx + 1}/${total})`,
+                            (project, idx, total) => t('Deleting project #{{id}} ({{current}}/{{total}})', {
+                        id: project.id, current: idx + 1, total,
+                    }),
                 ));
             },
             okButtonProps: {
                 type: 'primary',
                 danger: true,
             },
-            okText: isBulkMode ? '删除所选' : '删除',
+            okText: isBulkMode ? t('Delete selected') : t('Delete'),
         });
     }, [projectInstance, currentProjects, selectedIds, isBulkMode]);
     let menuItems;

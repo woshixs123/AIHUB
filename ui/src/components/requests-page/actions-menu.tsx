@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 import React, { useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useDispatch, useSelector } from 'react-redux';
 import { shallowEqual } from 'utils/redux';
 import Dropdown from 'antd/lib/dropdown';
@@ -25,6 +26,7 @@ function RequestActionsComponent(props: Readonly<Props>): JSX.Element | null {
         dropdownTrigger,
     } = props;
     const dispatch = useDispatch();
+    const { t } = useTranslation();
     const {
         selectedIds,
         requestsMap,
@@ -88,7 +90,9 @@ function RequestActionsComponent(props: Readonly<Props>): JSX.Element | null {
             async (request) => {
                 await dispatch(cancelRequestAsync(request));
             },
-            (request, idx, total) => `正在取消请求 #${request.id}（${idx + 1}/${total}）`,
+            (request, idx, total) => t('Canceling request #{{id}} ({{current}}/{{total}})', {
+                id: request.id, current: idx + 1, total,
+            }),
         ));
     }, [requestsToAct]);
 
@@ -106,14 +110,14 @@ function RequestActionsComponent(props: Readonly<Props>): JSX.Element | null {
     if (downloadableCount > 0) {
         menuItems.push({
             key: 'download',
-            label: withCount('下载', downloadableCount),
+            label: withCount(t('Download'), downloadableCount),
             onClick: onDownload,
         });
     }
     if (queuedCount > 0) {
         menuItems.push({
             key: 'cancel',
-            label: withCount('取消', queuedCount),
+            label: withCount(t('Cancel'), queuedCount),
             onClick: onCancel,
         });
     }

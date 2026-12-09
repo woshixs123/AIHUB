@@ -5,6 +5,7 @@
 import './styles.scss';
 
 import React, { useEffect, useState } from 'react';
+import i18n from 'i18n';
 import { useParams } from 'react-router';
 import { Row, Col } from 'antd/lib/grid';
 import Text from 'antd/lib/typography/Text';
@@ -33,7 +34,7 @@ function CreateJobPage(): JSX.Element {
                 }).catch((error: Error) => {
                     if (isMounted()) {
                         notification.error({
-                            message: '无法从服务器获取请求的任务',
+                            message: i18n.t('Could not receive the requested task from the server'),
                             description: error.toString(),
                         });
                     }
@@ -44,8 +45,8 @@ function CreateJobPage(): JSX.Element {
                 });
         } else {
             notification.error({
-                message: '无法从服务器获取请求的任务',
-                description: `请求的任务 id "${id}" 无效`,
+                message: i18n.t('Could not receive the requested task from the server'),
+                description: i18n.t('Requested task id "{{id}}" is not valid', { id }),
             });
             setFetchingTask(false);
         }
@@ -63,7 +64,7 @@ function CreateJobPage(): JSX.Element {
         <div className='cvat-create-job-page'>
             <Row justify='center' align='middle'>
                 <Col>
-                    <Text className='cvat-title'>添加新作业</Text>
+                    <Text className='cvat-title'>{i18n.t('Add a new job')}</Text>
                 </Col>
             </Row>
             <Row justify='center' align='top'>

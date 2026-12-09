@@ -6,6 +6,7 @@ import React, { useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { shallowEqual } from 'utils/redux';
 import { useHistory } from 'react-router';
+import { useTranslation } from 'react-i18next';
 import Modal from 'antd/lib/modal';
 import Dropdown from 'antd/lib/dropdown';
 
@@ -44,6 +45,7 @@ function TaskActionsComponent(props: Readonly<Props>): JSX.Element {
         taskInstance, triggerElement, dropdownTrigger, onUpdateTask,
     } = props;
     const history = useHistory();
+    const { t } = useTranslation();
     const dispatch = useDispatch();
     const pluginActions = usePlugins((state: CombinedState) => state.plugins.components.taskActions.items, props);
     const {
@@ -81,8 +83,8 @@ function TaskActionsComponent(props: Readonly<Props>): JSX.Element {
     const onMergeConsensusJobs = useCallback(() => {
         if (taskInstance.consensusEnabled) {
             Modal.confirm({
-                title: '共识作业将被合并',
-                content: '父作业中的现有标注将被更新。继续吗？',
+                title: t('The replica jobs will be merged'),
+                content: t('Existing annotations in parent jobs will be updated. Continue?'),
                 className: 'cvat-modal-confirm-consensus-merge-task',
                 onOk: () => {
                     dispatch(mergeConsensusJobsAsync(taskInstance));
@@ -91,7 +93,7 @@ function TaskActionsComponent(props: Readonly<Props>): JSX.Element {
                     type: 'primary',
                     danger: true,
                 },
-                okText: '合并',
+                okText: t('Merge'),
             });
         }
     }, [taskInstance.consensusEnabled, taskInstance]);
@@ -144,7 +146,9 @@ function TaskActionsComponent(props: Readonly<Props>): JSX.Element {
                     await dispatch(updateTaskAsync(task, { assignee }));
                 }
             },
-            (task, idx, total) => `正在更新任务 #${task.id} 的负责人 (${idx + 1}/${total})`,
+                    (task, idx, total) => t('Updating assignee for task #{{id}} ({{current}}/{{total}})', {
+                id: task.id, current: idx + 1, total,
+            }),
         ));
     }, [taskInstance, stopEditField, dispatch, collectObjectsForBulkUpdate]);
 
@@ -152,11 +156,11 @@ function TaskActionsComponent(props: Readonly<Props>): JSX.Element {
         const tasksToDelete = currentTasks.filter((task) => selectedIds.includes(task.id));
         Modal.confirm({
             title: isBulkMode ?
-                `删除 ${tasksToDelete.length} 个选中的任务` :
-                `任务 ${taskInstance.id} 将被删除`,
+                t('Delete {{count}} selected tasks', { count: tasksToDelete.length }) :
+                t('The task {{id}} will be deleted', { id: taskInstance.id }),
             content: isBulkMode ?
-                '所有选中任务的相关数据（图像、标注）将丢失。继续吗？' :
-                '所有相关数据（图像、标注）将丢失。继续吗？',
+                t('All related data (images, annotations) for all selected tasks will be lost. Continue?') :
+                t('All related data (images, annotations) will be lost. Continue?'),
             className: 'cvat-modal-confirm-delete-task',
             onOk: () => {
                 dispatch(makeBulkOperationAsync(
@@ -164,14 +168,16 @@ function TaskActionsComponent(props: Readonly<Props>): JSX.Element {
                     async (task) => {
                         await dispatch(deleteTaskAsync(task));
                     },
-                    (task, idx, total) => `正在删除任务 #${task.id} (${idx + 1}/${total})`,
+                            (task, idx, total) => t('Deleting task #{{id}} ({{current}}/{{total}})', {
+                        id: task.id, current: idx + 1, total,
+                    }),
                 ));
             },
             okButtonProps: {
                 type: 'primary',
                 danger: true,
             },
-            okText: isBulkMode ? '删除所选' : '删除',
+            okText: isBulkMode ? t('Delete selected') : t('Delete'),
         });
     }, [taskInstance, currentTasks, selectedIds, isBulkMode]);
 
@@ -193,7 +199,9 @@ function TaskActionsComponent(props: Readonly<Props>): JSX.Element {
                     task.organizationId = newOrganization?.id ?? null;
                     await dispatch(updateTaskAsync(task, {}, ResourceUpdateTypes.UPDATE_ORGANIZATION));
                 },
-                (task, idx, total) => `正在更新任务 #${task.id} 的组织 (${idx + 1}/${total})`,
+                        (task, idx, total) => t('Updating organization for task #{{id}} ({{current}}/{{total}})', {
+                    id: task.id, current: idx + 1, total,
+                }),
             )).then((processedCount: number) => {
                 if (processedCount) {
                     // as for some tasks org has changed

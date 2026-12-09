@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import React, { useEffect, useState } from 'react';
+import i18n from 'i18n';
 import Autocomplete from 'antd/lib/auto-complete';
 import { SelectValue } from 'antd/lib/select';
 
@@ -88,7 +89,7 @@ export default function ProjectSearchField(props: Props): JSX.Element {
     return (
         <Autocomplete
             value={searchPhrase}
-            placeholder='选择项目'
+            placeholder={i18n.t('Select project')}
             onSearch={handleSearch}
             onSelect={handleSelect}
             className='cvat-project-search-field'

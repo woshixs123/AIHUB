@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import './styles.scss';
+import i18n from 'i18n';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
     connect, useDispatch, useSelector,
@@ -148,9 +149,9 @@ function ExportDatasetModal(props: Readonly<StateToProps>): JSX.Element {
 
     useEffect(() => {
         const loc = defaultStorageLocation ? defaultStorageLocation.split('_')[0] : 'local';
-        const locLabel = loc === 'local' ? '本地' : loc;
+        const locLabel = loc === 'local' ? i18n.t('local') : loc;
         const cloudId = defaultStorageCloudId !== undefined && defaultStorageCloudId !== null ? `№${defaultStorageCloudId}` : '';
-        setHelpMessage(`导出到${locLabel}存储 ${cloudId}`);
+        setHelpMessage(i18n.t('Export to {{location}} storage {{cloudId}}', { location: locLabel, cloudId }));
     }, [defaultStorageLocation, defaultStorageCloudId]);
 
     const closeModal = (): void => {
@@ -188,16 +189,19 @@ function ExportDatasetModal(props: Readonly<StateToProps>): JSX.Element {
                         );
                     },
                     (inst: ProjectOrTaskOrJob, idx: number, total: number) => (
-                        `正在导出${instanceType === 'project' ? '项目' : instanceType === 'task' ? '任务' : '作业'}#${inst.id} [${idx + 1}/${total}]`
+                        i18n.t('Exporting dataset for {{type}}#{{id}} [{{current}}/{{total}}]', {
+                            type: instanceType === 'project' ? i18n.t('project') : instanceType === 'task' ? i18n.t('task') : i18n.t('job'),
+                            id: inst.id, current: idx + 1, total,
+                        })
                     ),
                 ));
                 closeModal();
                 const resource = values.saveImages ? 'Dataset' : 'Annotations';
-                const description =
-                    `批量${resource === 'Dataset' ? '数据集' : '标注'}导出已开始，` +
-                    '可在[请求页](/requests)查看进度并下载。';
+                const description = i18n.t('Bulk {{resource}} export was started. You can check progress and download the output [here](/requests).', {
+                    resource: resource === 'Dataset' ? i18n.t('dataset') : i18n.t('annotations'),
+                });
                 Notification.info({
-                    message: `批量${resource.toLowerCase()}导出已开始`,
+                    message: i18n.t('Bulk {{resource}} export started', { resource: resource.toLowerCase() }),
                     description: (
                         <CVATMarkdown history={history}>{description}</CVATMarkdown>
                     ),
@@ -221,10 +225,12 @@ function ExportDatasetModal(props: Readonly<StateToProps>): JSX.Element {
             );
             closeModal();
             const resource = values.saveImages ? 'Dataset' : 'Annotations';
-            const description = `${instanceType === 'project' ? '项目' : instanceType === 'task' ? '任务' : '作业'}${resource === 'Dataset' ? '数据集' : '标注'}导出已开始，` +
-            '可在[请求页](/requests)查看进度并下载。';
+            const description = i18n.t('{{resource}} export was started for the {{type}}. You can check progress and download the output [here](/requests).', {
+                resource: resource === 'Dataset' ? i18n.t('Dataset') : i18n.t('Annotations'),
+                type: instanceType === 'project' ? i18n.t('project') : instanceType === 'task' ? i18n.t('task') : i18n.t('job'),
+            });
             Notification.info({
-                message: `${resource} 导出已开始`,
+                message: i18n.t('{{resource}} export started', { resource }),
                 description: (
                     <CVATMarkdown history={history}>{description}</CVATMarkdown>
                 ),
@@ -265,7 +271,9 @@ function ExportDatasetModal(props: Readonly<StateToProps>): JSX.Element {
                         {`Export ${selectedInstances.length} ${instanceType}s as datasets`}
                     </Text>
                 ) : (
-                    <Text strong>{`将${instanceType === 'task' ? '任务' : instanceType === 'project' ? '项目' : instanceType === 'job' ? '作业' : instanceType}导出为数据集`}</Text>
+                    <Text strong>{i18n.t('Export {{type}} as a dataset', {
+                        type: instanceType === 'task' ? i18n.t('task') : instanceType === 'project' ? i18n.t('project') : instanceType === 'job' ? i18n.t('job') : instanceType,
+                    })}</Text>
                 )
             }
             open={!!instance}
@@ -275,7 +283,7 @@ function ExportDatasetModal(props: Readonly<StateToProps>): JSX.Element {
             destroyOnClose
         >
             <Form
-                name='导出数据集'
+                name={i18n.t('Export dataset')}
                 form={form}
                 layout='vertical'
                 initialValues={initialValues}
@@ -283,10 +291,10 @@ function ExportDatasetModal(props: Readonly<StateToProps>): JSX.Element {
             >
                 <Form.Item
                     name='selectedFormat'
-                    label={<Text strong>导出格式</Text>}
-                    rules={[{ required: true, message: '必须选择格式' }]}
+                    label={<Text strong>{i18n.t('Export format')}</Text>}
+                    rules={[{ required: true, message: i18n.t('Please, select a format') }]}
                 >
-                    <Select virtual={false} placeholder='选择数据集格式' className='cvat-modal-export-select'>
+                    <Select virtual={false} placeholder={i18n.t('Select dataset format')} className='cvat-modal-export-select'>
                         {sortedDumpers
                             .filter(
                                 (dumper: Dumper): boolean => dumper.dimension === instance?.dimension ||
@@ -314,10 +322,10 @@ function ExportDatasetModal(props: Readonly<StateToProps>): JSX.Element {
                     >
                         <Switch className='cvat-modal-export-save-images' />
                     </Form.Item>
-                    <Text strong>保存图像</Text>
+                    <Text strong>{i18n.t('Save images')}</Text>
                 </Space>
                 {isBulkMode ? (
-                    <Form.Item label={<Text strong>名称模板</Text>} required>
+                    <Form.Item label={<Text strong>{i18n.t('Name template')}</Text>} required>
                         <Input
                             value={nameTemplate}
                             onChange={(e) => setNameTemplate(e.target.value)}
@@ -340,9 +348,9 @@ function ExportDatasetModal(props: Readonly<StateToProps>): JSX.Element {
                         </Text>
                     </Form.Item>
                 ) : (
-                    <Form.Item label={<Text strong>自定义名称</Text>} name='customName'>
+                    <Form.Item label={<Text strong>{i18n.t('Custom name')}</Text>} name='customName'>
                         <Input
-                            placeholder='数据集的自定义名称'
+                            placeholder={i18n.t('Custom name for a dataset')}
                             suffix='.zip'
                             className='cvat-modal-export-filename-input'
                         />
@@ -350,10 +358,10 @@ function ExportDatasetModal(props: Readonly<StateToProps>): JSX.Element {
                 )}
                 <TargetStorageField
                     instanceId={instance ? instance.id : null}
-                    switchDescription='使用默认设置'
+                    switchDescription={i18n.t('Use default settings')}
                     switchHelpMessage={helpMessage}
                     useDefaultStorage={isBulkMode ? false : useDefaultTargetStorage}
-                    storageDescription='指定导出数据集的目标存储'
+                    storageDescription={i18n.t('Specify target storage for export dataset')}
                     locationValue={targetStorage.location}
                     onChangeUseDefaultStorage={isBulkMode ? undefined : (value: boolean) => {
                         setUseDefaultTargetStorage(value);

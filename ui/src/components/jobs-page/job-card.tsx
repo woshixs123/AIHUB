@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import React, { useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useSelector } from 'react-redux';
 import { useHistory } from 'react-router';
 import Card from 'antd/lib/card';
@@ -36,6 +37,7 @@ function JobCardComponent(props: Readonly<Props>): JSX.Element {
         job, selected, onClick, onApplyFilter,
     } = props;
 
+    const { t } = useTranslation();
     const deletes = useSelector((state: CombinedState) => state.jobs.activities.deletes);
     const deleted = job.id in deletes ? deletes[job.id] === true : false;
 
@@ -62,11 +64,11 @@ function JobCardComponent(props: Readonly<Props>): JSX.Element {
 
     let tag = null;
     if (job.type === JobType.GROUND_TRUTH) {
-        tag = '真值';
+        tag = t('Ground truth');
     } else if (job.replicasCount > 0) {
-        tag = '父级';
+        tag = t('Parent');
     } else if (job.parentJobId !== null) {
-        tag = '副本';
+        tag = t('Replica');
     }
 
     const cardClassName = `cvat-job-page-list-item${selected ? ' cvat-item-selected' : ''}`;
@@ -100,14 +102,14 @@ function JobCardComponent(props: Readonly<Props>): JSX.Element {
             onContextMenuCapture={handleContextMenuCapture}
         >
             <Descriptions column={1} size='small'>
-                <Descriptions.Item label='阶段和状态'>
-                    {`${job.stage === 'annotation' ? '标注' : job.stage === 'validation' ? '审核' : job.stage === 'acceptance' ? '验收' : job.stage} ${job.state === 'new' ? '新建' : job.state === 'in progress' ? '进行中' : job.state === 'rejected' ? '已拒绝' : job.state === 'completed' ? '已完成' : job.state}`}
+                <Descriptions.Item label={t('Stage and state')}>
+                    {`${t(job.stage)} ${t(job.state)}`}
                 </Descriptions.Item>
-                <Descriptions.Item label='帧'>{job.stopFrame - job.startFrame + 1}</Descriptions.Item>
+                <Descriptions.Item label={t('Frames')}>{job.stopFrame - job.startFrame + 1}</Descriptions.Item>
                 {job.assignee ? (
-                    <Descriptions.Item label='被指派人'>{job.assignee.username}</Descriptions.Item>
+                    <Descriptions.Item label={t('Assignee')}>{job.assignee.username}</Descriptions.Item>
                 ) : (
-                    <Descriptions.Item label='被指派人'> </Descriptions.Item>
+                    <Descriptions.Item label={t('Assignee')}> </Descriptions.Item>
                 )}
             </Descriptions>
             <div

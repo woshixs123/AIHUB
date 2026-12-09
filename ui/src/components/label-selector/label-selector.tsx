@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import React, { useEffect, useState } from 'react';
+import i18n from 'i18n';
 import Select, { SelectProps } from 'antd/lib/select';
 
 interface Props extends SelectProps<string> {
@@ -54,7 +55,7 @@ export default function LabelSelector(props: Props): JSX.Element {
                 if (label) {
                     onChange(label);
                 } else {
-                    throw new Error(`列表中找不到 id 为 ${newValue} 的标签`);
+                    throw new Error(i18n.t('Label with id {{id}} was not found within the list', { id: newValue }));
                 }
             }}
             onInputKeyDown={(event) => {

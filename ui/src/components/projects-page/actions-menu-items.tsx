@@ -7,6 +7,7 @@ import { MenuProps } from 'antd/lib/menu';
 import { usePlugins } from 'utils/hooks';
 import { CVATMenuEditLabel } from 'components/common/cvat-menu-edit-label';
 import { LabelWithCountHOF } from 'components/common/label-with-count';
+import i18n from 'i18n';
 
 interface MenuItemsData {
     projectId: number;
@@ -44,28 +45,28 @@ export default function ProjectActionsItems(
     menuItems.push([{
         key: 'export-dataset',
         onClick: onExportDataset,
-        label: withCount('导出数据集', 'export-dataset'),
+        label: withCount(i18n.t('Export dataset'), 'export-dataset'),
         disabled: isDisabled('export-dataset'),
     }, 0]);
 
     menuItems.push([{
         key: 'import-dataset',
         onClick: onImportDataset,
-        label: '导入数据集',
+        label: i18n.t('Import dataset'),
         disabled: isDisabled('import-dataset'),
     }, 10]);
 
     menuItems.push([{
         key: 'backup-project',
         onClick: onBackupProject,
-        label: withCount('备份项目', 'backup-project'),
+        label: withCount(i18n.t('Backup Project'), 'backup-project'),
         disabled: isDisabled('backup-project'),
     }, 20]);
 
     menuItems.push([{
         key: 'edit_assignee',
         onClick: () => startEditField('assignee'),
-        label: <CVATMenuEditLabel>{withCount('被指派人', 'edit_assignee')}</CVATMenuEditLabel>,
+        label: <CVATMenuEditLabel>{withCount(i18n.t('Assignee'), 'edit_assignee')}</CVATMenuEditLabel>,
         disabled: isDisabled('edit_assignee'),
     }, 30]);
 
@@ -83,13 +84,13 @@ export default function ProjectActionsItems(
     menuItems.push([{
         key: 'edit_organization',
         onClick: () => startEditField('organization'),
-        label: <CVATMenuEditLabel>组织</CVATMenuEditLabel>,
+        label: <CVATMenuEditLabel>{i18n.t('Organization')}</CVATMenuEditLabel>,
     }, 70]);
 
     menuItems.push([{
         key: 'delete',
         onClick: onDeleteProject,
-        label: withCount('删除', 'delete'),
+        label: withCount(i18n.t('Delete'), 'delete'),
         disabled: isDisabled('delete'),
     }, 80]);
 

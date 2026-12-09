@@ -12,6 +12,8 @@ import Button from 'antd/lib/button';
 import Popover from 'antd/lib/popover';
 import Radio from 'antd/lib/radio';
 
+import { useTranslation } from 'react-i18next';
+
 import CVATTooltip from 'components/common/cvat-tooltip';
 
 interface Props {
@@ -19,6 +21,9 @@ interface Props {
     defaultFields: string[];
     visible: boolean;
     disabled?: boolean;
+    // i18n: 上游 sortingFields 既是显示文本又是排序值（会拼进 `-assignee` 这类排序参数）。
+    // 本项目要中英双语，值必须保持英文原文，故新增可选 fieldLabels 只覆盖显示。
+    fieldLabels?: Record<string, string>;
     onVisibleChange(visible: boolean): void;
     onApplySorting(sorting: string | null): void;
 }
@@ -31,12 +36,14 @@ interface SortableItemProps {
     anchorIndex: number;
     appliedSorting: Record<string, string>;
     setAppliedSorting: (arg: Record<string, string>) => void;
+    fieldLabels?: Record<string, string>;
 }
 
 const SortableItem = SortableElement<SortableItemProps>(
     ({
-        value, appliedSorting, setAppliedSorting, valueIndex, anchorIndex,
+        value, appliedSorting, setAppliedSorting, valueIndex, anchorIndex, fieldLabels,
     }: SortableItemProps): JSX.Element => {
+        const { t } = useTranslation();
         const isActiveField = value in appliedSorting;
         const isAscendingField = isActiveField && !appliedSorting[value]?.startsWith('-');
         const isDescendingField = isActiveField && !isAscendingField;
@@ -56,9 +63,9 @@ const SortableItem = SortableElement<SortableItemProps>(
 
         return (
             <div className='cvat-sorting-field'>
-                <Radio.Button disabled={valueIndex > anchorIndex}>{value}</Radio.Button>
+                <Radio.Button disabled={valueIndex > anchorIndex}>{fieldLabels?.[value] ?? value}</Radio.Button>
                 <div>
-                    <CVATTooltip overlay={appliedSorting[value]?.startsWith('-') ? '降序排列' : '升序排列'}>
+                    <CVATTooltip overlay={appliedSorting[value]?.startsWith('-') ? t('Descending sort') : t('Ascending sort')}>
                         <Button className='cvat-switch-sort-order-button' type='text' disabled={!isActiveField} onClick={onClick}>
                             {
                                 isDescendingField ? (
@@ -79,10 +86,13 @@ interface SortableListProps {
     items: string[];
     appliedSorting: Record<string, string>;
     setAppliedSorting: (arg: Record<string, string>) => void;
+    fieldLabels?: Record<string, string>;
 }
 
 const SortableList = SortableContainer<SortableListProps>(
-    ({ items, appliedSorting, setAppliedSorting } : SortableListProps) => (
+    ({
+        items, appliedSorting, setAppliedSorting, fieldLabels,
+    } : SortableListProps) => (
         <div className='cvat-resource-page-sorting-list'>
             { items.map((value: string, index: number) => (
                 <SortableItem
@@ -93,6 +103,7 @@ const SortableList = SortableContainer<SortableListProps>(
                     value={value}
                     valueIndex={index}
                     anchorIndex={items.indexOf(ANCHOR_KEYWORD)}
+                    fieldLabels={fieldLabels}
                 />
             )) }
         </div>
@@ -102,8 +113,9 @@ const SortableList = SortableContainer<SortableListProps>(
 function SortingModalComponent(props: Props): JSX.Element {
     const {
         sortingFields: sortingFieldsProp,
-        defaultFields, visible, onApplySorting, onVisibleChange, disabled,
+        defaultFields, visible, onApplySorting, onVisibleChange, disabled, fieldLabels,
     } = props;
+    const { t } = useTranslation();
     const [appliedSorting, setAppliedSorting] = useState<Record<string, string>>(
         defaultFields.reduce((acc: Record<string, string>, field: string) => {
             const [isAscending, absField] = field.startsWith('-') ?
@@ -196,6 +208,7 @@ function SortingModalComponent(props: Props): JSX.Element {
                     items={sortingFields}
                     appliedSorting={appliedSorting}
                     setAppliedSorting={setAppliedSorting}
+                    fieldLabels={fieldLabels}
                 />
             )}
         >
@@ -205,7 +218,7 @@ function SortingModalComponent(props: Props): JSX.Element {
                 type='default'
                 onClick={() => onVisibleChange(!visible)}
             >
-                排序方式
+                {t('Sort by')}
                 <OrderedListOutlined />
             </Button>
         </Popover>

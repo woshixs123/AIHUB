@@ -5,38 +5,39 @@
 
 import { Config } from '@react-awesome-query-builder/antd';
 import asyncFetchUsers from 'components/resource-sorting-filtering/request-users';
+import i18n from 'i18n';
 
 export const config: Partial<Config> = {
     fields: {
         state: {
-            label: '状态',
+            label: i18n.t('State'),
             type: 'select',
             operators: ['select_any_in', 'select_equals'],
             valueSources: ['value'],
             fieldSettings: {
                 listValues: [
-                    { value: 'new', title: '新建' },
-                    { value: 'in progress', title: '进行中' },
-                    { value: 'rejected', title: '已拒绝' },
-                    { value: 'completed', title: '已完成' },
+                    { value: 'new', title: i18n.t('new') },
+                    { value: 'in progress', title: i18n.t('in progress') },
+                    { value: 'rejected', title: i18n.t('rejected') },
+                    { value: 'completed', title: i18n.t('completed') },
                 ],
             },
         },
         stage: {
-            label: '阶段',
+            label: i18n.t('Stage'),
             type: 'select',
             operators: ['select_any_in', 'select_equals'],
             valueSources: ['value'],
             fieldSettings: {
                 listValues: [
-                    { value: 'annotation', title: '标注' },
-                    { value: 'validation', title: '审核' },
-                    { value: 'acceptance', title: '验收' },
+                    { value: 'annotation', title: i18n.t('annotation') },
+                    { value: 'validation', title: i18n.t('validation') },
+                    { value: 'acceptance', title: i18n.t('acceptance') },
                 ],
             },
         },
         dimension: {
-            label: '维度',
+            label: i18n.t('Dimension'),
             type: 'select',
             operators: ['select_equals'],
             valueSources: ['value'],
@@ -48,7 +49,7 @@ export const config: Partial<Config> = {
             },
         },
         assignee: {
-            label: '被指派人',
+            label: i18n.t('Assignee'),
             type: 'select',
             valueSources: ['value'],
             operators: ['select_equals'],
@@ -59,7 +60,7 @@ export const config: Partial<Config> = {
             },
         },
         updated_date: {
-            label: '最后更新',
+            label: i18n.t('Last updated'),
             type: 'datetime',
             operators: ['between', 'greater', 'greater_or_equal', 'less', 'less_or_equal'],
         },
@@ -71,46 +72,46 @@ export const config: Partial<Config> = {
             valueSources: ['value'],
         },
         task_id: {
-            label: '任务 ID',
+            label: i18n.t('Task ID'),
             type: 'number',
             operators: ['equal', 'between', 'greater', 'greater_or_equal', 'less', 'less_or_equal'],
             fieldSettings: { min: 0 },
             valueSources: ['value'],
         },
         project_id: {
-            label: '项目 ID',
+            label: i18n.t('Project ID'),
             type: 'number',
             operators: ['equal', 'between', 'greater', 'greater_or_equal', 'less', 'less_or_equal'],
             fieldSettings: { min: 0 },
             valueSources: ['value'],
         },
         task_name: {
-            label: '任务名称',
+            label: i18n.t('Task name'),
             type: 'text',
             valueSources: ['value'],
             operators: ['like'],
         },
         project_name: {
-            label: '项目名称',
+            label: i18n.t('Project name'),
             type: 'text',
             valueSources: ['value'],
             operators: ['like'],
         },
         type: {
-            label: '作业类型',
+            label: i18n.t('Job Type'),
             type: 'select',
             operators: ['select_equals'],
             valueSources: ['value'],
             fieldSettings: {
                 listValues: [
-                    { value: 'annotation', title: '标注' },
-                    { value: 'ground_truth', title: '真值' },
-                    { value: 'consensus_replica', title: '共识副本' },
+                    { value: 'annotation', title: i18n.t('annotation') },
+                    { value: 'ground_truth', title: i18n.t('Ground truth') },
+                    { value: 'consensus_replica', title: i18n.t('Replica') },
                 ],
             },
         },
         parent_job_id: {
-            label: '父级 ID',
+            label: i18n.t('Parent ID'),
             type: 'number',
             operators: ['is_empty', 'is_not_empty', 'equal', 'between', 'greater', 'greater_or_equal', 'less', 'less_or_equal'],
             fieldSettings: { min: 0 },
@@ -122,6 +123,6 @@ export const config: Partial<Config> = {
 export const localStorageRecentCapacity = 10;
 export const localStorageRecentKeyword = 'recentlyAppliedJobsFilters';
 export const predefinedFilterValues = {
-    '指派给我': '{"and":[{"==":[{"var":"assignee"},"<username>"]}]}',
-    '未完成': '{"!":{"or":[{"==":[{"var":"state"},"completed"]},{"==":[{"var":"stage"},"acceptance"]}]}}',
+    'Assigned to me': '{"and":[{"==":[{"var":"assignee"},"<username>"]}]}',
+    'Not completed': '{"!":{"or":[{"==":[{"var":"state"},"completed"]},{"==":[{"var":"stage"},"acceptance"]}]}}',
 };

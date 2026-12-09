@@ -6,6 +6,7 @@
 import React, {
     RefObject, useRef, useState, useEffect,
 } from 'react';
+import i18n from 'i18n';
 import { useDispatch } from 'react-redux';
 import { useHistory } from 'react-router';
 import { Col, Row } from 'antd/lib/grid';
@@ -59,11 +60,11 @@ function NameConfigurationForm(
             <Form.Item
                 name='name'
                 hasFeedback
-                label='名称'
+                label={i18n.t('Name')}
                 rules={[
                     {
                         required: true,
-                        message: '请指定名称',
+                        message: i18n.t('Please, specify a name'),
                     },
                 ]}
             >
@@ -85,14 +86,14 @@ function AdvancedConfigurationForm(props: AdvancedConfigurationProps): JSX.Eleme
         <Form layout='vertical' ref={formRef} initialValues={initialValues}>
             <Form.Item
                 name='bug_tracker'
-                label='问题追踪器'
-                extra='附加描述项目的问题追踪器链接'
+                label={i18n.t('Issue tracker')}
+                extra={i18n.t('Attach issue tracker where the project is described')}
                 hasFeedback
                 rules={[
                     {
                         validator: (_, value, callback): void => {
                             if (value && !patterns.validateURL.pattern.test(value)) {
-                                callback('问题跟踪器必须是 URL');
+                                callback(i18n.t('Issue tracker must be URL'));
                             } else {
                                 callback();
                             }
@@ -106,7 +107,7 @@ function AdvancedConfigurationForm(props: AdvancedConfigurationProps): JSX.Eleme
                 <Col span={11}>
                     <SourceStorageField
                         instanceId={null}
-                        storageDescription='指定用于导入标注、备份等资源的源存储'
+                        storageDescription={i18n.t('Specify source storage for import resources like annotation, backups')}
                         locationValue={sourceStorageLocation}
                         onChangeLocationValue={onChangeSourceStorageLocation}
                     />
@@ -114,7 +115,7 @@ function AdvancedConfigurationForm(props: AdvancedConfigurationProps): JSX.Eleme
                 <Col span={11} offset={1}>
                     <TargetStorageField
                         instanceId={null}
-                        storageDescription='指定用于导出标注、备份等资源的目标存储'
+                        storageDescription={i18n.t('Specify target storage for export resources like annotation, backups')}
                         locationValue={targetStorageLocation}
                         onChangeLocationValue={onChangeTargetStorageLocation}
                     />
@@ -187,7 +188,7 @@ export default function CreateProjectContent(): JSX.Element {
         if (res) {
             resetForm();
             notification.info({
-                message: '项目已创建',
+                message: i18n.t('The project has been created'),
                 className: 'cvat-notification-create-project-success',
             });
             focusForm();
@@ -217,7 +218,7 @@ export default function CreateProjectContent(): JSX.Element {
                     className='cvat-advanced-configuration-wrapper'
                     items={[{
                         key: '1',
-                        label: <Text className='cvat-title'>高级配置</Text>,
+                        label: <Text className='cvat-title'>{i18n.t('Advanced configuration')}</Text>,
                         children: (
                             <AdvancedConfigurationForm
                                 formRef={advancedFormRef}
@@ -238,12 +239,12 @@ export default function CreateProjectContent(): JSX.Element {
                 <Row justify='end' gutter={8}>
                     <Col>
                         <Button className='cvat-submit-open-project-button' type='primary' onClick={onSubmitAndOpen}>
-                            提交并打开
+                            {i18n.t('Submit & Open')}
                         </Button>
                     </Col>
                     <Col>
                         <Button className='cvat-submit-continue-project-button' type='primary' onClick={onSubmitAndContinue}>
-                            提交并继续
+                            {i18n.t('Submit & Continue')}
                         </Button>
                     </Col>
                 </Row>

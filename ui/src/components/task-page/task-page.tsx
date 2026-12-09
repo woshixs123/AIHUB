@@ -5,6 +5,7 @@
 
 import './styles.scss';
 import React, { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useHistory, useParams } from 'react-router';
 import { useDispatch, useSelector } from 'react-redux';
 import { shallowEqual } from 'utils/redux';
@@ -31,6 +32,7 @@ import { getCloudStorageById } from './cloud-storage-editor';
 const core = getCore();
 
 function TaskPageComponent(): JSX.Element {
+    const { t } = useTranslation();
     const history = useHistory();
     const id = +useParams<{ id: string }>().id;
     const dispatch = useDispatch();
@@ -74,7 +76,7 @@ function TaskPageComponent(): JSX.Element {
             }
         } catch (error: any) {
             notification.error({
-                message: '无法从服务器获取请求的任务',
+                message: t('Could not receive the requested task from the server'),
                 description: error.toString(),
             });
         }

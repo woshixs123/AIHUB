@@ -5,11 +5,12 @@
 
 import { Config } from '@react-awesome-query-builder/antd';
 import asyncFetchUsers from 'components/resource-sorting-filtering/request-users';
+import i18n from 'i18n';
 
 export const config: Partial<Config> = {
     fields: {
         dimension: {
-            label: '维度',
+            label: i18n.t('Dimension'),
             type: 'select',
             operators: ['select_equals'],
             valueSources: ['value'],
@@ -21,37 +22,37 @@ export const config: Partial<Config> = {
             },
         },
         status: {
-            label: '状态',
+            label: i18n.t('Status'),
             type: 'select',
             valueSources: ['value'],
             operators: ['select_equals', 'select_any_in', 'select_not_any_in'],
             fieldSettings: {
                 listValues: [
-                    { value: 'annotation', title: '标注' },
-                    { value: 'validation', title: '验证' },
-                    { value: 'completed', title: '已完成' },
+                    { value: 'annotation', title: i18n.t('Annotation') },
+                    { value: 'validation', title: i18n.t('Validation') },
+                    { value: 'completed', title: i18n.t('Completed') },
                 ],
             },
         },
         mode: {
-            label: '数据',
+            label: i18n.t('Data'),
             type: 'select',
             valueSources: ['value'],
             fieldSettings: {
                 listValues: [
-                    { value: 'interpolation', title: '视频' },
-                    { value: 'annotation', title: '图像' },
+                    { value: 'interpolation', title: i18n.t('Video') },
+                    { value: 'annotation', title: i18n.t('Images') },
                 ],
             },
         },
         subset: {
-            label: '子集',
+            label: i18n.t('Subset'),
             type: 'text',
             valueSources: ['value'],
             operators: ['equal'],
         },
         assignee: {
-            label: '被指派人',
+            label: i18n.t('Assignee'),
             type: 'select',
             valueSources: ['value'],
             operators: ['select_equals'],
@@ -62,7 +63,7 @@ export const config: Partial<Config> = {
             },
         },
         owner: {
-            label: '拥有者',
+            label: i18n.t('Owner'),
             type: 'select',
             valueSources: ['value'],
             operators: ['select_equals'],
@@ -73,7 +74,7 @@ export const config: Partial<Config> = {
             },
         },
         updated_date: {
-            label: '最后更新',
+            label: i18n.t('Last updated'),
             type: 'datetime',
             operators: ['between', 'greater', 'greater_or_equal', 'less', 'less_or_equal'],
         },
@@ -85,7 +86,7 @@ export const config: Partial<Config> = {
             valueSources: ['value'],
         },
         name: {
-            label: '名称',
+            label: i18n.t('Name'),
             type: 'text',
             valueSources: ['value'],
             operators: ['like'],
@@ -96,7 +97,7 @@ export const config: Partial<Config> = {
 export const localStorageRecentCapacity = 10;
 export const localStorageRecentKeyword = 'recentlyAppliedProjectTasksFilters';
 export const predefinedFilterValues = {
-    '指派给我': '{"and":[{"==":[{"var":"assignee"},"<username>"]}]}',
-    '我所有': '{"and":[{"==":[{"var":"owner"},"<username>"]}]}',
-    '未完成': '{"!":{"and":[{"==":[{"var":"status"},"completed"]}]}}',
+    'Assigned to me': '{"and":[{"==":[{"var":"assignee"},"<username>"]}]}',
+    'Owned by me': '{"and":[{"==":[{"var":"owner"},"<username>"]}]}',
+    'Not completed': '{"!":{"and":[{"==":[{"var":"status"},"completed"]}]}}',
 };

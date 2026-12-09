@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 import React, { useEffect, useState } from 'react';
+import i18n from 'i18n';
 import Autocomplete from 'antd/lib/auto-complete';
 
 import config from 'config';
@@ -62,7 +63,7 @@ export default function ProjectSubsetField(props: Props): JSX.Element {
     return (
         <Autocomplete
             value={internalValue}
-            placeholder='输入子集'
+            placeholder={i18n.t('Input subset')}
             className='cvat-project-search-field cvat-project-subset-field'
             onSearch={setInternalValue}
             onSelect={(_value) => {

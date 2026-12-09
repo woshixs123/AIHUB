@@ -8,6 +8,7 @@ import { MenuProps } from 'antd/lib/menu';
 import { usePlugins } from 'utils/hooks';
 import { LabelWithCountHOF } from 'components/common/label-with-count';
 import { CVATMenuEditLabel } from '../common/cvat-menu-edit-label';
+import i18n from 'i18n';
 
 interface MenuItemsData {
     taskId: number;
@@ -58,14 +59,14 @@ export default function TaskActionsItems(menuItemsData: MenuItemsData, taskMenuP
     menuItems.push([{
         key: 'load_task_anno',
         onClick: onUploadAnnotations,
-        label: withCount('上传标注', 'load_task_anno'),
+        label: withCount(i18n.t('Upload annotations'), 'load_task_anno'),
         disabled: isDisabled('load_task_anno'),
     }, 0]);
 
     menuItems.push([{
         key: 'export_task_dataset',
         onClick: onExportDataset,
-        label: withCount('导出任务数据集', 'export_task_dataset'),
+        label: withCount(i18n.t('Export task dataset'), 'export_task_dataset'),
         disabled: isDisabled('export_task_dataset'),
     }, 10]);
 
@@ -73,7 +74,7 @@ export default function TaskActionsItems(menuItemsData: MenuItemsData, taskMenuP
         menuItems.push([{
             key: 'open_bug_tracker',
             onClick: onOpenBugTracker,
-            label: withCount('打开缺陷追踪器', 'open_bug_tracker'),
+            label: withCount(i18n.t('Open bug tracker'), 'open_bug_tracker'),
             disabled: isDisabled('open_bug_tracker'),
         }, 20]);
     }
@@ -82,20 +83,20 @@ export default function TaskActionsItems(menuItemsData: MenuItemsData, taskMenuP
         disabled: isAutomaticAnnotationEnabled || isDisabled('run_auto_annotation'),
         key: 'run_auto_annotation',
         onClick: onRunAutoAnnotation ?? undefined,
-        label: withCount('自动标注', 'run_auto_annotation'),
+        label: withCount(i18n.t('Automatic annotation'), 'run_auto_annotation'),
     }, 30]);
 
     menuItems.push([{
         key: 'backup_task',
         onClick: onBackupTask,
-        label: withCount('备份任务', 'backup_task'),
+        label: withCount(i18n.t('Backup Task'), 'backup_task'),
         disabled: isDisabled('backup_task'),
     }, 40]);
 
     menuItems.push([{
         key: 'edit_assignee',
         onClick: () => startEditField('assignee'),
-        label: <CVATMenuEditLabel>{withCount('被指派人', 'edit_assignee')}</CVATMenuEditLabel>,
+        label: <CVATMenuEditLabel>{withCount(i18n.t('Assignee'), 'edit_assignee')}</CVATMenuEditLabel>,
         disabled: isDisabled('edit_assignee'),
     }, 50]);
 
@@ -108,7 +109,7 @@ export default function TaskActionsItems(menuItemsData: MenuItemsData, taskMenuP
     if (isConsensusEnabled) {
         menuItems.push([{
             key: 'consensus_management',
-            label: withCount('共识管理', 'consensus_management', `/tasks/${taskId}/consensus`),
+            label: withCount(i18n.t('Consensus management'), 'consensus_management', `/tasks/${taskId}/consensus`),
             disabled: isDisabled('consensus_management'),
         }, 75]);
     }
@@ -117,7 +118,7 @@ export default function TaskActionsItems(menuItemsData: MenuItemsData, taskMenuP
         menuItems.push([{
             key: 'merge_consensus_jobs',
             onClick: onMergeConsensusJobs,
-            label: withCount('合并共识作业', 'merge_consensus_jobs'),
+            label: withCount(i18n.t('Merge consensus jobs'), 'merge_consensus_jobs'),
             disabled: isMergingConsensusEnabled || isDisabled('merge_consensus_jobs'),
             itemIcon: isMergingConsensusEnabled ? <LoadingOutlined /> : undefined,
         }, 80]);
@@ -129,7 +130,7 @@ export default function TaskActionsItems(menuItemsData: MenuItemsData, taskMenuP
         menuItems.push([{
             key: 'move_task_to_project',
             onClick: onMoveTaskToProject,
-            label: withCount('移动到项目', 'move_task_to_project'),
+            label: withCount(i18n.t('Move to project'), 'move_task_to_project'),
             disabled: isDisabled('move_task_to_project'),
         }, 90]);
 
@@ -138,7 +139,7 @@ export default function TaskActionsItems(menuItemsData: MenuItemsData, taskMenuP
             onClick: () => startEditField('organization'),
             label: (
                 <CVATMenuEditLabel>
-                    {withCount('组织', 'edit_organization')}
+                    {withCount(i18n.t('Organization'), 'edit_organization')}
                 </CVATMenuEditLabel>
             ),
         }, 100]);
@@ -147,7 +148,7 @@ export default function TaskActionsItems(menuItemsData: MenuItemsData, taskMenuP
     menuItems.push([{
         key: 'delete_task',
         onClick: onDeleteTask,
-        label: withCount('删除', 'delete_task'),
+        label: withCount(i18n.t('Delete'), 'delete_task'),
         disabled: isDisabled('delete_task'),
     }, 110]);
 

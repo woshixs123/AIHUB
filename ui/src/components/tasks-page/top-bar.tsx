@@ -5,6 +5,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useDispatch } from 'react-redux';
+import { useTranslation } from 'react-i18next';
 import { useHistory } from 'react-router';
 
 import { Row, Col } from 'antd/lib/grid';
@@ -45,6 +46,7 @@ interface VisibleTopBarProps {
 
 export default function TopBarComponent(props: Readonly<VisibleTopBarProps>): JSX.Element {
     const dispatch = useDispatch();
+    const { t } = useTranslation();
     const {
         importing, query, onApplyFilter, onApplySorting, onApplySearch,
         selectedCount, onSelectAll,
@@ -71,7 +73,7 @@ export default function TopBarComponent(props: Readonly<VisibleTopBarProps>): JS
                             }}
                             defaultValue={query.search ?? ''}
                             className='cvat-tasks-page-search-bar'
-                            placeholder='搜索...'
+                            placeholder={t('Search ...')}
                         />
                         <ResourceSelectionInfo selectedCount={selectedCount} onSelectAll={onSelectAll} />
                     </div>
@@ -82,8 +84,20 @@ export default function TopBarComponent(props: Readonly<VisibleTopBarProps>): JS
                                 setVisibility({ ...defaultVisibility, sorting: visible })
                             )}
                             defaultFields={query.sort?.split(',') || ['-ID']}
-                            sortingFields={['ID', '拥有者', '状态', '被指派人', '更新日期', '子集',
-                                '模式', '维度', '项目 ID', '名称', '项目名称']}
+                            sortingFields={['ID', 'Owner', 'Status', 'Assignee', 'Updated date', 'Subset',
+                                'Mode', 'Dimension', 'Project ID', 'Name', 'Project name']}
+                            fieldLabels={{
+                                Owner: t('Owner'),
+                                Status: t('Status'),
+                                Assignee: t('Assignee'),
+                                'Updated date': t('Updated date'),
+                                Subset: t('Subset'),
+                                Mode: t('Mode'),
+                                Dimension: t('Dimension'),
+                                'Project ID': t('Project ID'),
+                                Name: t('Name'),
+                                'Project name': t('Project name'),
+                            }}
                             onApplySorting={onApplySorting}
                         />
                         <FilteringComponent
@@ -118,7 +132,7 @@ export default function TopBarComponent(props: Readonly<VisibleTopBarProps>): JS
                                     onClick={(): void => history.push('/tasks/create')}
                                     icon={<PlusOutlined />}
                                 >
-                                    创建新任务
+                                    {t('Create a new task')}
                                 </Button>
                                 <Button
                                     className='cvat-create-multi-tasks-button'
@@ -126,7 +140,7 @@ export default function TopBarComponent(props: Readonly<VisibleTopBarProps>): JS
                                     onClick={(): void => history.push('/tasks/create?many=true')}
                                     icon={<span className='anticon'><MultiPlusIcon /></span>}
                                 >
-                                    批量创建任务
+                                    {t('Create multi tasks')}
                                 </Button>
                                 <Button
                                     className='cvat-import-task-button'
@@ -135,7 +149,7 @@ export default function TopBarComponent(props: Readonly<VisibleTopBarProps>): JS
                                     icon={importing ? <LoadingOutlined /> : <UploadOutlined />}
                                     onClick={() => dispatch(importActions.openImportBackupModal('task'))}
                                 >
-                                    从备份创建
+                                    {t('Create from backup')}
                                 </Button>
                             </CvatDropdownMenuPaper>
                         )}

@@ -10,6 +10,7 @@ import React, {
 import { useSelector, useDispatch } from 'react-redux';
 import { shallowEqual } from 'utils/redux';
 import { useHistory, useParams } from 'react-router';
+import { useTranslation } from 'react-i18next';
 import Spin from 'antd/lib/spin';
 import { Row, Col } from 'antd/lib/grid';
 import Button from 'antd/lib/button';
@@ -59,6 +60,7 @@ interface ParamType {
 
 export default function ProjectPageComponent(): JSX.Element {
     const id = +useParams<ParamType>().id;
+    const { t } = useTranslation();
     const dispatch = useDispatch();
     const history = useHistory();
     const [projectInstance, setProjectInstance] = useState<Project | null>(null);
@@ -103,7 +105,7 @@ export default function ProjectPageComponent(): JSX.Element {
                 }).catch((error: Error) => {
                     if (mounted.current) {
                         notification.error({
-                            message: '无法从服务器获取请求的项目',
+                            message: t('Could not receive the requested project from the server'),
                             description: error.toString(),
                         });
                     }
@@ -114,8 +116,8 @@ export default function ProjectPageComponent(): JSX.Element {
                 });
         } else {
             notification.error({
-                message: '无法从服务器获取请求的项目',
-                description: `请求的项目 id "${id}" 无效`,
+                message: t('Could not receive the requested project from the server'),
+                description: t('Requested project id "{{id}}" is not valid', { id }),
             });
             setFetchingProject(false);
         }
@@ -239,7 +241,7 @@ export default function ProjectPageComponent(): JSX.Element {
             )}
         </BulkWrapper>
     ) : (
-        <Empty description='未找到任务' />
+        <Empty description={t('No tasks found')} />
     );
 
     return (
@@ -276,7 +278,7 @@ export default function ProjectPageComponent(): JSX.Element {
                                     }}
                                     defaultValue={tasksQuery.search ?? ''}
                                     className='cvat-project-page-tasks-search-bar'
-                                    placeholder='搜索...'
+                                    placeholder={t('Search ...')}
                                 />
                                 <ResourceSelectionInfo
                                     selectedCount={selectedCount}
@@ -290,7 +292,17 @@ export default function ProjectPageComponent(): JSX.Element {
                                         setVisibility({ ...defaultVisibility, sorting: visible })
                                     )}
                                     defaultFields={tasksQuery.sort?.split(',') || ['-ID']}
-                                    sortingFields={['ID', '拥有者', '状态', '被指派人', '更新日期', '子集', '模式', '维度', '名称']}
+                                    sortingFields={['ID', 'Owner', 'Status', 'Assignee', 'Updated date', 'Subset', 'Mode', 'Dimension', 'Name']}
+                                    fieldLabels={{
+                                        Owner: t('Owner'),
+                                        Status: t('Status'),
+                                        Assignee: t('Assignee'),
+                                        'Updated date': t('Updated date'),
+                                        Subset: t('Subset'),
+                                        Mode: t('Mode'),
+                                        Dimension: t('Dimension'),
+                                        Name: t('Name'),
+                                    }}
                                     onApplySorting={(sorting: string | null) => {
                                         dispatch(getProjectTasksAsync({
                                             ...tasksQuery,
@@ -342,7 +354,7 @@ export default function ProjectPageComponent(): JSX.Element {
                                         className='cvat-create-task-button'
                                         onClick={() => history.push(`/tasks/create?projectId=${id}`)}
                                     >
-                                        创建新任务
+                                        {t('Create a new task')}
                                     </Button>
                                     <Button
                                         type='primary'
@@ -350,7 +362,7 @@ export default function ProjectPageComponent(): JSX.Element {
                                         className='cvat-create-multi-tasks-button'
                                         onClick={() => history.push(`/tasks/create?projectId=${id}&many=true`)}
                                     >
-                                        批量创建任务
+                                        {t('Create multi tasks')}
                                     </Button>
                                 </CvatDropdownMenuPaper>
                             )}

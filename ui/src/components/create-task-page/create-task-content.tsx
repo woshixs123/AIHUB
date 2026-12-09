@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import React, { RefObject } from 'react';
+import i18n from 'i18n';
 import { RouteComponentProps } from 'react-router';
 import { withRouter } from 'react-router-dom';
 import { Row, Col } from 'antd/lib/grid';
@@ -109,8 +110,8 @@ const defaultState: State = {
 };
 
 const UploadFileErrorMessages = {
-    one: '文件列表不正确。您可以上传包含图像的压缩包、视频、PDF文件或多张图像。',
-    multi: '文件列表不正确。您可以上传一个或多个视频。',
+    one: i18n.t('Wrong list of files. You can upload an archive with images, a video, a pdf file or multiple images. '),
+    multi: i18n.t('Wrong list of files. You can upload one or more videos. '),
 };
 
 function receiveExtensions(files: RemoteFile[]): string[] {
@@ -126,7 +127,9 @@ function checkFiles(files: RemoteFile[], type: SupportedShareTypes, baseError: s
     if (erroredFiles.length !== 0) {
         const unsupportedTypes = receiveExtensions(erroredFiles);
         const extensionList = Array.from(new Set(unsupportedTypes));
-        return extensionList.length ? `${baseError} 存在不支持的文件类型：${extensionList.join('、')}。` : baseError;
+        return extensionList.length ?
+        i18n.t('{{baseError}} Found unsupported types: {{types}}. ', { baseError, types: extensionList.join(', ') }) :
+        baseError;
     }
     return '';
 }
@@ -384,7 +387,7 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
                 }
             }
         } catch (err) {
-            uploadFileErrorMessage = `无法处理：${err}`;
+            uploadFileErrorMessage = i18n.t('Could not process: {{error}}', { error: err as any });
         }
 
         this.setState({
@@ -440,8 +443,8 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
 
         if (!this.validateFiles()) {
             notification.error({
-                message: '无法创建任务',
-                description: '任务必须包含至少一个文件',
+                message: i18n.t('Could not create a task'),
+                description: i18n.t('A task must contain at least one file'),
                 className: 'cvat-notification-create-task-fail',
             });
             reject();
@@ -481,9 +484,9 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
                             }, () => {
                                 _resolve();
                                 notification.info({
-                                    message: '任务参数已自动更新',
-                                    description: '排序方法已更新为“蜜罐”，' +
-                                        '该质量检测方式只支持随机排序（RANDOM）',
+                                    message: i18n.t('Task parameters were automatically updated'),
+                                    description: i18n.t('Sorting method has been updated as Honeypots' +
+                                        ' quality method only supports RANDOM sorting'),
                                 });
                             });
                         } else {
@@ -508,7 +511,9 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
                             ) : advanced.targetStorage,
                         });
                     }).catch((error: Error): void => {
-                        throw new Error(`获取项目 ${projectId} 失败：${error.toString()}`);
+                        throw new Error(i18n.t('Could not fetch project {{id}}: {{error}}', {
+                            id: projectId, error: error.toString(),
+                        }));
                     });
                 }
 
@@ -516,7 +521,7 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
             }).then(resolve)
             .catch((error: Error | ValidateErrorEntity): void => {
                 notification.error({
-                    message: '无法创建任务',
+                    message: i18n.t('Could not create a task'),
                     description: formFieldsError(error).map((text: string): JSX.Element => <div>{text}</div>),
                     className: 'cvat-notification-create-task-fail',
                 });
@@ -541,7 +546,7 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
             .then(this.createOneTask)
             .then(() => {
                 notification.info({
-                    message: '任务已创建',
+                    message: i18n.t('The task has been created'),
                     className: 'cvat-notification-create-task-success',
                 });
             })
@@ -661,11 +666,13 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
                 const countAll = multiTasks.length;
 
                 notification.info({
-                    message: '任务已创建',
+                    message: i18n.t('The tasks have been created'),
                     description:
-                        `已完成 ${countCompleted} 个，失败 ${countFailed} 个，${countCancelled ?
-                            `已取消 ${countCancelled} 个，` :
-                            ''}共 ${countAll} 个`,
+                        `${i18n.t('Completed: {{completed}}, failed: {{failed}},', {
+                            completed: countCompleted, failed: countFailed,
+                        })}${countCancelled ?
+                            i18n.t(' cancelled: {{cancelled}},', { cancelled: countCancelled }) :
+                            ''}${i18n.t(' total: {{total}},', { total: countAll })}`,
                     className: 'cvat-notification-create-task-success',
                 });
             });
@@ -688,7 +695,7 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
             multiTasks: newMultiTasks,
         }, () => {
             notification.info({
-                message: `已取消创建 ${count} 个任务`,
+                message: i18n.t('Creation of {{count}} tasks have been canceled', { count }),
                 className: 'cvat-notification-create-task-success',
             });
         });
@@ -794,7 +801,7 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
         return (
             <>
                 <Col span={24}>
-                    <Text className='cvat-text-color'>项目</Text>
+                    <Text className='cvat-text-color'>{i18n.t('Project')}</Text>
                 </Col>
                 <Col span={24}>
                     <ProjectSearchField onSelect={this.handleProjectIdChange} value={projectId} />
@@ -810,7 +817,7 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
             return (
                 <>
                     <Col span={24}>
-                        <Text className='cvat-text-color'>子集</Text>
+                        <Text className='cvat-text-color'>{i18n.t('Subset')}</Text>
                     </Col>
                     <Col span={24}>
                         <ProjectSubsetField
@@ -834,10 +841,10 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
             return (
                 <>
                     <Col span={24}>
-                        <Text className='cvat-text-color'>标签</Text>
+                        <Text className='cvat-text-color'>{i18n.t('Labels')}</Text>
                     </Col>
                     <Col span={24}>
-                        <Text type='secondary'>将使用项目标签</Text>
+                        <Text type='secondary'>{i18n.t('Project labels will be used')}</Text>
                     </Col>
                 </>
             );
@@ -845,7 +852,7 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
 
         return (
             <Col span={24}>
-                <Text className='cvat-text-color'>标签</Text>
+                <Text className='cvat-text-color'>{i18n.t('Labels')}</Text>
                 <LabelsEditor
                     labels={labels}
                     onSubmit={(newLabels): void => {
@@ -866,7 +873,7 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
             <>
                 <Col span={24}>
                     <Text type='danger'>* </Text>
-                    <Text className='cvat-text-color'>选择文件</Text>
+                    <Text className='cvat-text-color'>{i18n.t('Select files')}</Text>
                     <FileManagerComponent
                         many={many}
                         onChangeActiveKey={this.changeFileManagerTab}
@@ -914,7 +921,7 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
                     className='cvat-advanced-configuration-wrapper'
                     items={[{
                         key: '1',
-                        label: <Text className='cvat-title'>高级配置</Text>,
+                        label: <Text className='cvat-title'>{i18n.t('Advanced configuration')}</Text>,
                         children: (
                             <AdvancedConfigurationForm
                                 activeFileManagerTab={activeFileManagerTab}
@@ -951,7 +958,7 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
                     className='cvat-quality-configuration-wrapper'
                     items={[{
                         key: '1',
-                        label: <Text className='cvat-title'>质量</Text>,
+                        label: <Text className='cvat-title'>{i18n.t('Quality')}</Text>,
                         children: (
                             <QualityConfigurationForm
                                 ref={this.qualityConfigurationComponent}
@@ -984,7 +991,7 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
                         onClick={this.handleSubmitAndOpen}
                         disabled={!!uploadFileErrorMessage}
                     >
-                        提交并打开
+                        {i18n.t('Submit & Open')}
                     </Button>
                 </Col>
                 <Col>
@@ -994,7 +1001,7 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
                         onClick={this.handleSubmitAndContinue}
                         disabled={!!uploadFileErrorMessage}
                     >
-                        提交并继续
+                        {i18n.t('Submit & Continue')}
                     </Button>
                 </Col>
             </Row>
@@ -1035,9 +1042,9 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
                         onClick={this.handleSubmitMultiTasks}
                         disabled={!!uploadFileErrorMessage}
                     >
-                        提交&nbsp;
+                        {i18n.t('Submit')}&nbsp;
                         {currentFiles.length}
-                        &nbsp;个任务
+                        &nbsp;{i18n.t('tasks')}
                     </Button>
                 </Col>
             </Row>
@@ -1050,7 +1057,7 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
         return (
             <Row justify='start' align='middle' className='cvat-create-task-content'>
                 <Col span={24}>
-                    <Text className='cvat-title'>基础配置</Text>
+                    <Text className='cvat-title'>{i18n.t('Basic configuration')}</Text>
                 </Col>
 
                 {this.renderBasicBlock()}

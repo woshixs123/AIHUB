@@ -5,6 +5,7 @@
 import './styles.scss';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import i18n from 'i18n';
 import { useHistory } from 'react-router';
 import { useDispatch } from 'react-redux';
 import { Row, Col } from 'antd/lib/grid';
@@ -123,7 +124,7 @@ function JobForm(props: Props): JSX.Element {
         onQuantityChange(currentQuantity);
     }, [form, frameSelectionMethod]);
 
-    const description = '建议随机抽取 5%–15% 的帧作为代表性样本';
+    const description = i18n.t('A representative set, 5-15% of randomly chosen frames is recommended');
 
     return (
         <Row className='cvat-create-job-form-wrapper'>
@@ -141,22 +142,22 @@ function JobForm(props: Props): JSX.Element {
                     <Col>
                         <Form.Item
                             name='type'
-                            label='作业类型'
-                            rules={[{ required: true, message: '请指定作业类型' }]}
+                            label={i18n.t('Job type')}
+                            rules={[{ required: true, message: i18n.t('Please, specify Job type') }]}
                         >
                             <Select
                                 virtual={false}
                                 className='cvat-select-job-type'
                             >
                                 <Select.Option value={JobType.GROUND_TRUTH}>
-                                    真值
+                                    {i18n.t('Ground truth')}
                                 </Select.Option>
                             </Select>
                         </Form.Item>
                         <Form.Item
                             name='frameSelectionMethod'
-                            label='帧选择方法'
-                            rules={[{ required: true, message: '请指定帧选择方法' }]}
+                            label={i18n.t('Frame selection method')}
+                            rules={[{ required: true, message: i18n.t('Please, specify frame selection method') }]}
                         >
                             <Select
                                 virtual={false}
@@ -164,10 +165,10 @@ function JobForm(props: Props): JSX.Element {
                                 onChange={setFrameSelectionMethod}
                             >
                                 <Select.Option value={FrameSelectionMethod.RANDOM}>
-                                    随机
+                                    {i18n.t('Random')}
                                 </Select.Option>
                                 <Select.Option value={FrameSelectionMethod.RANDOM_PER_JOB}>
-                                    每作业随机
+                                    {i18n.t('Random per job')}
                                 </Select.Option>
                             </Select>
                         </Form.Item>
@@ -180,7 +181,7 @@ function JobForm(props: Props): JSX.Element {
                                     label={(
                                         <Space>
                                             {frameSelectionMethod === FrameSelectionMethod.RANDOM ?
-                                                '数量' : '每作业数量'}
+                                                i18n.t('Quantity') : i18n.t('Quantity per job')}
                                             <CVATTooltip title={description}>
                                                 <QuestionCircleOutlined
                                                     style={{ opacity: 0.5 }}
@@ -188,7 +189,7 @@ function JobForm(props: Props): JSX.Element {
                                             </CVATTooltip>
                                         </Space>
                                     )}
-                                    rules={[{ required: true, message: '请指定数量' }]}
+                                    rules={[{ required: true, message: i18n.t('Please, specify quantity') }]}
                                 >
                                     <InputNumber
                                         className='cvat-input-frame-quantity'
@@ -215,7 +216,7 @@ function JobForm(props: Props): JSX.Element {
                                                     </CVATTooltip>
                                                 </Space>
                                             )}
-                                            rules={[{ required: true, message: '请指定帧数' }]}
+                                            rules={[{ required: true, message: i18n.t('Please, specify frame count') }]}
                                         >
                                             <InputNumber
                                                 className='cvat-input-frame-count'
@@ -231,7 +232,7 @@ function JobForm(props: Props): JSX.Element {
                             <Col>
                                 <Form.Item
                                     name='randomSeed'
-                                    label='种子'
+                                    label={i18n.t('Seed')}
                                 >
                                     <InputNumber
                                         className='cvat-input-seed'
@@ -253,7 +254,7 @@ function JobForm(props: Props): JSX.Element {
                             loading={fetching}
                             disabled={fetching}
                         >
-                            提交
+                            {i18n.t('Submit')}
                         </Button>
                     </Col>
                 </Row>

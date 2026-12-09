@@ -5,6 +5,7 @@
 
 import React, { useState } from 'react';
 import dayjs from 'dayjs';
+import { useTranslation } from 'react-i18next';
 import { Row, Col } from 'antd/lib/grid';
 import Title from 'antd/lib/typography/Title';
 import Text from 'antd/lib/typography/Text';
@@ -24,6 +25,7 @@ interface DetailsComponentProps {
 
 export default function DetailsComponent(props: DetailsComponentProps): JSX.Element {
     const { project, onUpdateProject } = props;
+    const { t } = useTranslation();
     const [projectName, setProjectName] = useState(project.name);
 
     return (
@@ -48,9 +50,9 @@ export default function DetailsComponent(props: DetailsComponentProps): JSX.Elem
             <Row justify='space-between' className='cvat-project-description'>
                 <Col>
                     <Text type='secondary'>
-                        {`项目 #${project.id} 创建`}
-                        {project.owner ? `者：${project.owner.username}` : null}
-                        {`，${dayjs(project.createdDate).format('YYYY年M月D日')}`}
+                        {t('Project #{{id}} created', { id: project.id })}
+                        {project.owner ? t(' by {{name}}', { name: project.owner.username }) : null}
+                        {t(' on {{date}}', { date: dayjs(project.createdDate).format('MMMM Do YYYY') })}
                     </Text>
                     <MdGuideControl instanceType='project' id={project.id} />
                     <BugTrackerEditor
@@ -62,7 +64,7 @@ export default function DetailsComponent(props: DetailsComponentProps): JSX.Elem
                     />
                 </Col>
                 <Col>
-                    <Text type='secondary'>指派给</Text>
+                    <Text type='secondary'>{t('Assignee')}</Text>
                     <UserSelector
                         value={project.assignee}
                         onSelect={(user) => {

@@ -5,20 +5,21 @@
 import { ProjectsQuery } from 'reducers';
 import { CSVColumn } from 'utils/csv-writer';
 import { getCore, Project } from 'cvat-core-wrapper';
+import i18n from 'i18n';
 import createCSVExportButton from '../export-csv-button-hoc';
 
 const cvat = getCore();
 
 const columns: CSVColumn<Project>[] = [
     { header: 'ID', accessor: (project) => project.id },
-    { header: '名称', accessor: (project) => project.name },
-    { header: '项目 URL', accessor: (project) => `${window.location.origin}/projects/${project.id}` },
-    { header: '拥有者', accessor: (project) => project.owner?.username ?? '' },
-    { header: '被指派人', accessor: (project) => project.assignee?.username ?? '' },
-    { header: '状态', accessor: (project) => project.status },
-    { header: '维度', accessor: (project) => project.dimension },
+    { header: i18n.t('Name'), accessor: (project) => project.name },
+    { header: i18n.t('Project URL'), accessor: (project) => `${window.location.origin}/projects/${project.id}` },
+    { header: i18n.t('Owner'), accessor: (project) => project.owner?.username ?? '' },
+    { header: i18n.t('Assignee'), accessor: (project) => project.assignee?.username ?? '' },
+    { header: i18n.t('Status'), accessor: (project) => project.status },
+    { header: i18n.t('Dimension'), accessor: (project) => project.dimension },
     {
-        header: '任务子集',
+        header: i18n.t('Task Subsets'),
         accessor: (project) => (
             project.subsets && project.subsets.length > 0 ?
                 project.subsets.join(', ') :
@@ -26,20 +27,20 @@ const columns: CSVColumn<Project>[] = [
         ),
     },
     {
-        header: '创建日期',
+        header: i18n.t('Created Date'),
         accessor: (project) => project.createdDate,
     },
     {
-        header: '更新日期',
+        header: i18n.t('Updated Date'),
         accessor: (project) => project.updatedDate,
     },
-    { header: '缺陷追踪器', accessor: (project) => project.bugTracker ?? '' },
+    { header: i18n.t('Bug Tracker'), accessor: (project) => project.bugTracker ?? '' },
 ];
 
 const ProjectsCSVExportButton = createCSVExportButton<Project, ProjectsQuery>({
     resourceName: 'projects',
     className: 'cvat-projects-export-csv-button',
-    tooltipTitle: '将项目导出为CSV',
+    tooltipTitle: i18n.t('Export projects to CSV'),
     columns,
     uniqueKey: 'id',
     fetchPage: async (query) => {

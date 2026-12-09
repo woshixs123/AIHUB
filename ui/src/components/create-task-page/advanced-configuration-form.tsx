@@ -15,6 +15,7 @@ import Checkbox from 'antd/lib/checkbox';
 import Form, { FormInstance, RuleObject, RuleRender } from 'antd/lib/form';
 import Text from 'antd/lib/typography/Text';
 import { Store } from 'antd/lib/form/interface';
+import i18n from 'i18n';
 import CVATTooltip from 'components/common/cvat-tooltip';
 import patterns from 'utils/validation-patterns';
 import { isInteger } from 'utils/validation';
@@ -91,7 +92,7 @@ interface Props {
 
 function validateURL(_: RuleObject, value: string): Promise<void> {
     if (value && !patterns.validateURL.pattern.test(value)) {
-        return Promise.reject(new Error('URL 格式无效'));
+        return Promise.reject(new Error(i18n.t('URL is not a valid URL')));
     }
 
     return Promise.resolve();
@@ -103,7 +104,7 @@ const validateOverlapSize: RuleRender = ({ getFieldValue }): RuleObject => ({
             const segmentSize = getFieldValue('segmentSize');
             if (typeof segmentSize !== 'undefined' && segmentSize !== '') {
                 if (+segmentSize <= +value) {
-                    return Promise.reject(new Error('分段大小必须大于重叠大小'));
+                    return Promise.reject(new Error(i18n.t('Segment size must be more than overlap size')));
                 }
             }
         }
@@ -118,7 +119,7 @@ const validateStopFrame: RuleRender = ({ getFieldValue }): RuleObject => ({
             const startFrame = getFieldValue('startFrame');
             if (typeof startFrame !== 'undefined' && startFrame !== '') {
                 if (+startFrame > +value) {
-                    return Promise.reject(new Error('起始帧不能大于结束帧'));
+                    return Promise.reject(new Error(i18n.t('Start frame must not be more than stop frame')));
                 }
             }
         }
@@ -181,7 +182,7 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
                 );
         }
 
-        return Promise.reject(new Error('表单引用为空'));
+        return Promise.reject(new Error(i18n.t('Form ref is empty')));
     }
 
     public resetFields(): void {
@@ -194,12 +195,12 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
     private renderCopyDataCheckbox(): JSX.Element {
         return (
             <Form.Item
-                help='如果网络传输速率较低，您可以将数据复制到CVAT中以加快工作速度'
+                help={i18n.t('If you have a low data transfer rate over the network you can copy data into CVAT to speed up work')}
                 name='copyData'
                 valuePropName='checked'
             >
                 <Checkbox>
-                    <Text className='cvat-text-color'>将数据复制到 CVAT</Text>
+                    <Text className='cvat-text-color'>{i18n.t('Copy data into CVAT')}</Text>
                 </Checkbox>
             </Form.Item>
         );
@@ -210,25 +211,25 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
 
         return (
             <Form.Item
-                label='排序方法'
+                label={i18n.t('Sorting method')}
                 name='sortingMethod'
                 rules={[
                     {
                         required: true,
-                        message: '此字段为必填项。',
+                        message: i18n.t('The field is required.'),
                     },
                 ]}
-                help='指定图像的排序方式。对视频不适用。'
+                help={i18n.t('Specify how to sort images. It is not relevant for videos.')}
             >
                 <Radio.Group buttonStyle='solid' onChange={(e) => onChangeSortingMethod(e.target.value)}>
                     <Radio.Button value={SortingMethod.LEXICOGRAPHICAL} key={SortingMethod.LEXICOGRAPHICAL}>
-                        字典序
+                        {i18n.t('Lexicographical')}
                     </Radio.Button>
-                    <Radio.Button value={SortingMethod.NATURAL} key={SortingMethod.NATURAL}>自然</Radio.Button>
+                    <Radio.Button value={SortingMethod.NATURAL} key={SortingMethod.NATURAL}>{i18n.t('Natural')}</Radio.Button>
                     <Radio.Button value={SortingMethod.PREDEFINED} key={SortingMethod.PREDEFINED}>
-                        预定义
+                        {i18n.t('Predefined')}
                     </Radio.Button>
-                    <Radio.Button value={SortingMethod.RANDOM} key={SortingMethod.RANDOM}>随机</Radio.Button>
+                    <Radio.Button value={SortingMethod.RANDOM} key={SortingMethod.RANDOM}>{i18n.t('Random')}</Radio.Button>
                 </Radio.Group>
             </Form.Item>
         );
@@ -236,14 +237,14 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
 
     private renderImageQuality(): JSX.Element {
         return (
-            <CVATTooltip title='定义图像压缩级别'>
+            <CVATTooltip title={i18n.t('Defines images compression level')}>
                 <Form.Item
-                    label='图像质量'
+                    label={i18n.t('Image quality')}
                     name='imageQuality'
                     rules={[
                         {
                             required: true,
-                            message: '此字段为必填项。',
+                            message: i18n.t('The field is required.'),
                         },
                         { validator: isInteger({ min: 5, max: 100 }) },
                     ]}
@@ -256,9 +257,9 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
 
     private renderOverlap(): JSX.Element {
         return (
-            <CVATTooltip title='定义不同分段之间交叉帧的数量'>
+            <CVATTooltip title={i18n.t('Defines a number of intersected frames between different segments')}>
                 <Form.Item
-                    label='重叠大小'
+                    label={i18n.t('Overlap size')}
                     name='overlapSize'
                     dependencies={['segmentSize']}
                     rules={[{ validator: isInteger({ min: 0 }) }, validateOverlapSize]}
@@ -271,8 +272,8 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
 
     private renderSegmentSize(): JSX.Element {
         return (
-            <CVATTooltip title='定义分段中的帧数'>
-                <Form.Item label='分段大小' name='segmentSize' rules={[{ validator: isInteger({ min: 1 }) }]}>
+            <CVATTooltip title={i18n.t('Defines a number of frames in a segment')}>
+                <Form.Item label={i18n.t('Segment size')} name='segmentSize' rules={[{ validator: isInteger({ min: 1 }) }]}>
                     <Input size='large' type='number' min={1} />
                 </Form.Item>
             </CVATTooltip>
@@ -281,7 +282,7 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
 
     private renderStartFrame(): JSX.Element {
         return (
-            <Form.Item label='起始帧' name='startFrame' rules={[{ validator: isInteger({ min: 0 }) }]}>
+            <Form.Item label={i18n.t('Start frame')} name='startFrame' rules={[{ validator: isInteger({ min: 0 }) }]}>
                 <Input size='large' type='number' min={0} step={1} />
             </Form.Item>
         );
@@ -290,7 +291,7 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
     private renderStopFrame(): JSX.Element {
         return (
             <Form.Item
-                label='结束帧'
+                label={i18n.t('Stop frame')}
                 name='stopFrame'
                 dependencies={['startFrame']}
                 rules={[{ validator: isInteger({ min: 0 }) }, validateStopFrame]}
@@ -302,7 +303,7 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
 
     private renderFrameStep(): JSX.Element {
         return (
-            <Form.Item label='帧步长' name='frameStep' rules={[{ validator: isInteger({ min: 1 }) }]}>
+            <Form.Item label={i18n.t('Frame step')} name='frameStep' rules={[{ validator: isInteger({ min: 1 }) }]}>
                 <Input size='large' type='number' min={1} step={1} />
             </Form.Item>
         );
@@ -313,8 +314,8 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
             <Form.Item
                 hasFeedback
                 name='bugTracker'
-                label='问题追踪器'
-                extra='附加描述任务的问题追踪器链接'
+                label={i18n.t('Issue tracker')}
+                extra={i18n.t('Attach issue tracker where the task is described')}
                 rules={[{ validator: validateURL }]}
             >
                 <Input size='large' />
@@ -332,8 +333,8 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
                 >
                     <Switch />
                 </Form.Item>
-                <Text className='cvat-text-color'>优先使用 ZIP 分块</Text>
-                <Tooltip title='ZIP 分块质量更好，但需要更多磁盘空间和下载时间。仅适用于视频'>
+                <Text className='cvat-text-color'>{i18n.t('Prefer zip chunks')}</Text>
+                <Tooltip title={i18n.t('ZIP chunks have better quality, but they require more disk space and time to download. Relevant for video only')}>
                     <QuestionCircleOutlined style={{ opacity: 0.5 }} />
                 </Tooltip>
             </Space>
@@ -350,8 +351,8 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
                 >
                     <Switch defaultChecked />
                 </Form.Item>
-                <Text className='cvat-text-color'>使用缓存</Text>
-                <Tooltip title='使用缓存存储数据。'>
+                <Text className='cvat-text-color'>{i18n.t('Use cache')}</Text>
+                <Tooltip title={i18n.t('Using cache to store data.')}>
                     <QuestionCircleOutlined style={{ opacity: 0.5 }} />
                 </Tooltip>
             </Space>
@@ -378,7 +379,7 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
                     </>
                 )}
             >
-                <Form.Item label='分块大小' name='dataChunkSize' rules={[{ validator: isInteger({ min: 1 }) }]}>
+                <Form.Item label={i18n.t('Chunk size')} name='dataChunkSize' rules={[{ validator: isInteger({ min: 1 }) }]}>
                     <Input size='large' type='number' />
                 </Form.Item>
             </CVATTooltip>
@@ -388,7 +389,7 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
     private renderConsensusReplicas(): JSX.Element {
         return (
             <Form.Item
-                label='共识副本数'
+                label={i18n.t('Initial replicas')}
                 name='consensusReplicas'
                 rules={[
                     {
@@ -423,8 +424,8 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
             <SourceStorageField
                 instanceId={projectId}
                 locationValue={sourceStorageLocation}
-                switchDescription='使用项目源存储'
-                storageDescription='指定用于导入标注、备份等资源的源存储'
+                switchDescription={i18n.t('Use project source storage')}
+                storageDescription={i18n.t('Specify source storage for import resources like annotation, backups')}
                 useDefaultStorage={useProjectSourceStorage}
                 onChangeUseDefaultStorage={onChangeUseProjectSourceStorage}
                 onChangeLocationValue={onChangeSourceStorageLocation}
@@ -444,8 +445,8 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
             <TargetStorageField
                 instanceId={projectId}
                 locationValue={targetStorageLocation}
-                switchDescription='使用项目目标存储'
-                storageDescription='指定用于导出标注、备份等资源的目标存储'
+                switchDescription={i18n.t('Use project target storage')}
+                storageDescription={i18n.t('Specify target storage for export resources like annotation, backups')}
                 useDefaultStorage={useProjectTargetStorage}
                 onChangeUseDefaultStorage={onChangeUseProjectTargetStorage}
                 onChangeLocationValue={onChangeTargetStorageLocation}

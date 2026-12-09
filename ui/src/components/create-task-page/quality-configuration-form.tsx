@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 import React, { RefObject } from 'react';
+import i18n from 'i18n';
 import Input from 'antd/lib/input';
 import Form, { FormInstance } from 'antd/lib/form';
 import { PercentageOutlined } from '@ant-design/icons';
@@ -59,7 +60,7 @@ export default class QualityConfigurationForm extends React.PureComponent<Props>
             );
         }
 
-        return Promise.reject(new Error('质量表单引用为空'));
+        return Promise.reject(new Error(i18n.t('Quality form ref is empty')));
     }
 
     public resetFields(): void {
@@ -74,15 +75,17 @@ export default class QualityConfigurationForm extends React.PureComponent<Props>
                 <Col>
                     <Form.Item
                         name='frameSelectionMethod'
-                        label='帧选择方法'
-                        rules={[{ required: true, message: '请指定帧选择方法' }]}
+                        label={i18n.t('Frame selection method')}
+                        rules={[{ required: true, message: i18n.t('Please, specify frame selection method') }]}
                     >
                         <Select
                             className='cvat-select-frame-selection-method'
                             onChange={onChangeFrameSelectionMethod}
                         >
-                            <Select.Option value={FrameSelectionMethod.RANDOM}>随机</Select.Option>
-                            <Select.Option value={FrameSelectionMethod.RANDOM_PER_JOB}>每作业随机</Select.Option>
+                            <Select.Option value={FrameSelectionMethod.RANDOM}>{i18n.t('Random')}</Select.Option>
+                            <Select.Option value={FrameSelectionMethod.RANDOM_PER_JOB}>
+                                    {i18n.t('Random per job')}
+                                </Select.Option>
                         </Select>
                     </Form.Item>
                 </Col>
@@ -91,13 +94,13 @@ export default class QualityConfigurationForm extends React.PureComponent<Props>
                     frameSelectionMethod === FrameSelectionMethod.RANDOM && (
                         <Col span={7}>
                             <Form.Item
-                                label='数量'
+                                label={i18n.t('Quantity')}
                                 name='validationFramesPercent'
                                 normalize={(value) => +value}
                                 rules={[
-                                    { required: true, message: '此字段为必填项' },
+                                    { required: true, message: i18n.t('The field is required') },
                                     {
-                                        type: 'number', min: 0, max: 100, message: '值无效',
+                                        type: 'number', min: 0, max: 100, message: i18n.t('Value is not valid'),
                                     },
                                 ]}
                             >
@@ -116,13 +119,13 @@ export default class QualityConfigurationForm extends React.PureComponent<Props>
                     frameSelectionMethod === FrameSelectionMethod.RANDOM_PER_JOB && (
                         <Col span={7}>
                             <Form.Item
-                                label='每作业数量'
+                                label={i18n.t('Quantity per job')}
                                 name='validationFramesPerJobPercent'
                                 normalize={(value) => +value}
                                 rules={[
-                                    { required: true, message: '此字段为必填项' },
+                                    { required: true, message: i18n.t('The field is required') },
                                     {
-                                        type: 'number', min: 0, max: 100, message: '值无效',
+                                        type: 'number', min: 0, max: 100, message: i18n.t('Value is not valid'),
                                     },
                                 ]}
                             >
@@ -146,13 +149,13 @@ export default class QualityConfigurationForm extends React.PureComponent<Props>
             <Row>
                 <Col span={7}>
                     <Form.Item
-                        label='蜜罐总数'
+                        label={i18n.t('Total honeypots')}
                         name='validationFramesPercent'
                         normalize={(value) => +value}
                         rules={[
-                            { required: true, message: '此字段为必填项' },
+                            { required: true, message: i18n.t('The field is required') },
                             {
-                                type: 'number', min: 0, max: 100, message: '值无效',
+                                type: 'number', min: 0, max: 100, message: i18n.t('Value is not valid'),
                             },
                         ]}
                     >
@@ -161,13 +164,13 @@ export default class QualityConfigurationForm extends React.PureComponent<Props>
                 </Col>
                 <Col span={7} offset={1}>
                     <Form.Item
-                        label='每作业开销'
+                        label={i18n.t('Overhead per job')}
                         name='validationFramesPerJobPercent'
                         normalize={(value) => +value}
                         rules={[
-                            { required: true, message: '此字段为必填项' },
+                            { required: true, message: i18n.t('The field is required') },
                             {
-                                type: 'number', min: 0, max: 100, message: '值无效',
+                                type: 'number', min: 0, max: 100, message: i18n.t('Value is not valid'),
                             },
                         ]}
                     >
@@ -195,7 +198,7 @@ export default class QualityConfigurationForm extends React.PureComponent<Props>
                 ref={this.formRef}
             >
                 <Form.Item
-                    label='验证模式'
+                    label={i18n.t('Validation mode')}
                     name='validationMode'
                     rules={[{ required: true }]}
                 >
@@ -206,13 +209,13 @@ export default class QualityConfigurationForm extends React.PureComponent<Props>
                         }}
                     >
                         <Radio.Button value={ValidationMode.NONE} key={ValidationMode.NONE}>
-                            无
+                            {i18n.t('None')}
                         </Radio.Button>
                         <Radio.Button value={ValidationMode.GT} key={ValidationMode.GT}>
-                            基准真值
+                            {i18n.t('Ground Truth')}
                         </Radio.Button>
                         <Radio.Button value={ValidationMode.HONEYPOTS} key={ValidationMode.HONEYPOTS}>
-                            蜜罐
+                            {i18n.t('Honeypots')}
                         </Radio.Button>
                     </Radio.Group>
                 </Form.Item>

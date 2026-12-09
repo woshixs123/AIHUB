@@ -13,6 +13,7 @@ import Input from 'antd/lib/input';
 import { LoadingOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons';
 import { importActions } from 'actions/import-actions';
 import { usePrevious } from 'utils/hooks';
+import { useTranslation } from 'react-i18next';
 import { ProjectsQuery } from 'reducers';
 import {
     SortingComponent,
@@ -43,6 +44,7 @@ interface Props {
 
 function TopBarComponent(props: Readonly<Props>): JSX.Element {
     const dispatch = useDispatch();
+    const { t } = useTranslation();
     const {
         importing, query, onApplyFilter, onApplySorting, onApplySearch,
         selectedCount, onSelectAll,
@@ -69,7 +71,7 @@ function TopBarComponent(props: Readonly<Props>): JSX.Element {
                             }}
                             defaultValue={query.search ?? ''}
                             className='cvat-projects-page-search-bar'
-                            placeholder='搜索...'
+                            placeholder={t('Search ...')}
                         />
                         <ResourceSelectionInfo selectedCount={selectedCount} onSelectAll={onSelectAll} />
                     </div>
@@ -80,7 +82,14 @@ function TopBarComponent(props: Readonly<Props>): JSX.Element {
                                 setVisibility({ ...defaultVisibility, sorting: visible })
                             )}
                             defaultFields={query.sort?.split(',') || ['-ID']}
-                            sortingFields={['ID', '被指派人', '拥有者', '状态', '名称', '更新日期']}
+                            sortingFields={['ID', 'Assignee', 'Owner', 'Status', 'Name', 'Updated date']}
+                            fieldLabels={{
+                                Assignee: t('Assignee'),
+                                Owner: t('Owner'),
+                                Status: t('Status'),
+                                Name: t('Name'),
+                                'Updated date': t('Updated date'),
+                            }}
                             onApplySorting={onApplySorting}
                         />
                         <FilteringComponent
@@ -116,7 +125,7 @@ function TopBarComponent(props: Readonly<Props>): JSX.Element {
                                     onClick={(): void => history.push('/projects/create')}
                                     icon={<PlusOutlined />}
                                 >
-                                    创建新项目
+                                    {t('Create a new project')}
                                 </Button>
                                 <Button
                                     className='cvat-import-project-button'
@@ -125,7 +134,7 @@ function TopBarComponent(props: Readonly<Props>): JSX.Element {
                                     icon={importing ? <LoadingOutlined /> : <UploadOutlined />}
                                     onClick={() => dispatch(importActions.openImportBackupModal('project'))}
                                 >
-                                    从备份创建
+                                    {t('Create from backup')}
                                 </Button>
                             </div>
                         )}
