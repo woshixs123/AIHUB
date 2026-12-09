@@ -109,7 +109,7 @@ function ContextImage(props: Props): JSX.Element {
                 </div>
             </div>
             { (hasError ||
-                (!fetching && contextImageOffset >= Object.keys(contextImageData).length)) && <Text> {t('= Object.keys(contextImageData).length)) && ')} </Text>}
+                (!fetching && contextImageOffset >= Object.keys(contextImageData).length)) && <Text> {t('No data')} </Text>}
             { fetching && <Spin size='small' /> }
             {
                 contextImageOffset < Object.keys(contextImageData).length &&

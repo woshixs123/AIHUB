@@ -291,6 +291,37 @@ for (const key of Object.keys(en)) {
     if (!usedKeys.has(key)) warnings.push(`en.json 里的 key 未被使用: "${key}"`);
 }
 
+// ---------------------------------------------------------------------------
+// reused：同一条译文被多个 key 共用 → warn
+//
+// 2026-12-09 全量校对时发现过成片的"错位填充"：某一块 key（如属性编辑器的
+// `Values:` / `Number:` / `Text:`，标注操作弹窗的 5 个碎片句）被整段填成第一句译文，
+// 界面表现是同一段中文重复多次或语义完全不符。这类错填**不会**触发
+// keys / untranslated / interp 任何一项，只能靠"长译文重复"这个信号兜住。
+// 阈值取 10 个字符：短词天然会重复（项目 / 任务 / 标签 / 已完成），长句不会。
+// ---------------------------------------------------------------------------
+const REUSED_MIN_LEN = 10;
+/** 上游本身就是单复数 / 同义变体，译文相同是正确行为 */
+const REUSED_ALLOW = new Set([
+    '最近更新：{{date}}',
+    '点击或拖拽文件到此区域',
+    '更改活动对象的锁定状态',
+    '更改活动对象的遮挡属性',
+    '更改活动对象的固定属性',
+]);
+const byValue = new Map();
+for (const [key, value] of Object.entries(zh)) {
+    if (typeof value !== 'string') continue;
+    const norm = value.trim();
+    if (norm.length < REUSED_MIN_LEN) continue;
+    if (!byValue.has(norm)) byValue.set(norm, []);
+    byValue.get(norm).push(key);
+}
+for (const [value, keys] of byValue) {
+    if (keys.length < 2 || REUSED_ALLOW.has(value)) continue;
+    warnings.push(`同一译文被 ${keys.length} 个 key 共用，请核对是否错填: ${keys.map((k) => `"${k}"`).join(' / ')} → "${value}"`);
+}
+
 // interp：key 与译文变量集合一致
 for (const [key, meta] of usedKeys) {
     const value = zh[key];
