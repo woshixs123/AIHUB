@@ -58,7 +58,25 @@ const DYNAMIC_KEYS = [
     // 第一个参数是三元表达式而非字面量，静态扫不到（该包不依赖 ui，用不了 markKey）
     'polygon',
     'polygons',
+    // 后台「上次运行」的结构化 detail：后端下发 detail_key，overview.tsx 里 t(state.detail_key)。
+    // key 名不是字面量，只能在这里登记（阶段 7）。
+    'admin.request_cleanup_detail',
+    // 模型卡片的类型标签：deployed-model-item.tsx 里 t(model.displayKind)，
+    // 值来自 aihub-core 的 MLModel.displayKind（运行时才知道）
+    'detector',
+    'interactor',
+    'classifier',
+    'segmenter',
+    'tracker',
+    'reid',
 ];
+/**
+ * 动态 key 里带插值的：静态扫描拿不到调用点，也就提取不到 {{var}}，
+ * 这里显式声明，避免 interp 检查把译文里的变量误判成「多出变量」。
+ */
+const DYNAMIC_KEYS_VARS = {
+    'admin.request_cleanup_detail': ['count'],
+};
 const CJK = /[\u4e00-\u9fff]/;
 /** 调用点：t('...') / i18n.t('...')；前面不能是标识符字符或点（排除 foo.t(...) 与 format(...)） */
 const T_CALL = /(?:(?<![\w.])i18n\.t|(?<![\w.])t)\(\s*(['"])((?:\\.|(?!\1)[^\\])*?)\1/g;
@@ -244,6 +262,10 @@ for (const file of files) {
 
 for (const key of DYNAMIC_KEYS) {
     if (!usedKeys.has(key)) usedKeys.set(key, { file: '(dynamic)', vars: new Set() });
+}
+for (const [key, vars] of Object.entries(DYNAMIC_KEYS_VARS)) {
+    if (!usedKeys.has(key)) usedKeys.set(key, { file: '(dynamic)', vars: new Set() });
+    for (const v of vars) usedKeys.get(key).vars.add(v);
 }
 
 // ---------------------------------------------------------------------------

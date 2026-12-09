@@ -71,7 +71,7 @@ function DeployedModelItem(props: Readonly<Props>): JSX.Element {
             )}
             tags={[
                 { key: 'provider', content: providerName },
-                { key: 'kind', content: model.displayKind },
+                { key: 'kind', content: t(model.displayKind) },
             ]}
             title={(
                 <Text ellipsis={{ tooltip: model.name }} className='cvat-models-item-title'>
@@ -116,7 +116,7 @@ function DeployedModelItem(props: Readonly<Props>): JSX.Element {
                     <div className='cvat-model-info-hero-content'>
                         <div className='cvat-model-info-hero-tags'>
                             <Tag>{providerName}</Tag>
-                            <Tag>{model.displayKind}</Tag>
+                            <Tag>{t(model.displayKind)}</Tag>
                         </div>
                         <Title level={2}>
                             {model.name}

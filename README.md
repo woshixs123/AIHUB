@@ -472,7 +472,7 @@ SHARE_ROOT=\\192.168.1.10\datasets      # 或 /mnt/nas/datasets
 | datasets | `POST /{tasks|projects|jobs}/{id}/dataset/export` `POST /projects/{id}/dataset` `POST /{tasks|jobs}/{id}/annotations` | YOLO 1.1 数据集导出 / 导入 / 标注覆盖导入 |
 | requests | `GET /requests` `/requests/{id}` `POST /requests/{id}/cancel` `GET /requests/{id}/download` | 长任务查询与产物下载（导入/导出/训练轮询） |
 | trainings | `GET /trainings` `POST /trainings` `GET /trainings/{id}` `POST /trainings/{id}/cancel` `GET /trainings/{id}/log` `GET /trainings/{id}/weights` `DELETE /trainings/{id}` `GET /trainings/presets` | YOLO 训练闭环：发起/进度/指标/日志/权重下载 |
-| models | `GET /models` `POST /models`（multipart，可带 cover）`GET /models/{id}/preview` `PUT /models/{id}/cover` `DELETE /models/{id}/cover` `DELETE /models/{id}` | 模型列表 / 导入权重（可带封面）/ 卡片封面（200 有图、204 无图）/ 换封面 / 清封面 / 删除 |
+| models | `GET /models` `POST /models`（multipart，可带 cover）`GET /models/{id}/preview` `DELETE /models/{id}` | 模型列表 / 导入权重（可带封面）/ 卡片封面（200 有图、204 无图）/ 删除（系统自带模型 403、被运行中任务引用 409） |
 | lambda | `GET /lambda/functions` `POST /lambda/requests` `GET /lambda/requests` `GET /lambda/requests/{id}` `DELETE /lambda/requests/{id}` `POST/GET /lambda/functions/{id}` | CVAT serverless 契约的本地实现：自动标注（Ultralytics）+ 交互式分割（SAM），不用 Nuclio |
 | admin | `GET /admin/overview` `GET /admin/tasks` `GET/PUT /admin/settings` `POST /admin/settings/test-mail` `GET /admin/branding` `GET/POST /admin/users` `PATCH/DELETE /admin/users/{id}` `POST /admin/users/{id}/password` `POST /admin/users/batch-status` `GET /admin/audit` | 管理后台（仅 superuser）：系统信息、后台任务心跳（概览页 5 秒轮询）、运行时配置、邮箱测试、账号管理、审计日志 |
 | auth 补充 | `GET /auth/email/confirm` `POST /auth/email/resend` | 邮箱验证落地页（后端直出 HTML）与重发 |
@@ -523,6 +523,26 @@ CVAT 里这两件事是分开的，本项目照搬：
 `expiry_date = ended_at + ttl`，前端卡片据此显示「有效期至」。想放宽导出产物的寿命，
 改 `EXPORT_CACHE_TTL`（秒，默认 86400）——它同时决定导出 job 的 TTL 与产物清理阈值。
 
+## 测试与静态检查
+
+后端（在 `server/` 下，使用项目 venv，不重装依赖）：
+
+```bash
+uv run --no-sync ruff check app tests          # 静态检查（alembic 目录已排除）
+uv run --no-sync python -m pytest              # 契约测试：需可连接的 PostgreSQL，连不上会 skip
+```
+
+前端（在 `ui/` 下）：
+
+```bash
+npx tsc --noEmit                               # 类型检查
+npm run i18n:check                             # 词条一致性门禁（build 的 prebuild 也会跑）
+npm run build                                  # 产物写入 ui/dist
+npm run api:check                              # 前端调用与后端 OpenAPI 对账（见 scripts/api-check.mjs）
+```
+
+浏览器实测前先打 `/api/health`；502 说明后端或 nginx 掉了，按「端口与地址」一节重启。
+
 ## 尚未实现
 
 | 项 | 现状 |
@@ -530,10 +550,10 @@ CVAT 里这两件事是分开的，本项目照搬：
 | 视频任务 | 只支持图片帧（`data.py` 用 PIL 校验，`CHUNK_TYPE` 固定 `imageset`）。视频需要「数据模型 + 抽帧切片 + `type=frame` 端点 + 前端 Broadway 解码器」四层改动 |
 | TUS 断点续传 / 远程 URL / 云存储 | 上传只走 `client_files` 与 `server_files`；前端对应页签已隐藏，后端对 `remote_files` 返回 400 |
 | 质量校验与复核 | 按产品决策不做：`/quality/*` 未实现，前端质量页路由与「质量控制」菜单已移除，`validation_layout` 仍返回 `{}` |
-| Webhook / 事件 / API Token | 保持空桩：`models/webhook.py` 有表无端点，`POST /events` 收下即丢，`/auth/access_tokens` 返回空分页 |
+| Webhook / 事件 | 保持空桩：`models/webhook.py` 有表无端点，`POST /events` 收下即丢（个人访问令牌 PAT 已实现，见 `/auth/access_tokens`） |
 | 组织 / 邀请 / 分析 | 按设计不做（单租户），相关入口已从 header 移除 |
 | 管理后台 P1/P2 | 存储用量面板、请求 TTL 可视化、训练预设编辑、用户自助改密、登录失败锁定、Access Token / Webhook 管理 |
-| 自动化测试 | 尚无自动化测试用例，只有 `server/scripts/smoke_test.py` 冒烟脚本 |
+
 | 登出立即失效（JWT 撤销） | 登出只清**浏览器侧**的两样东西：`aihub_token` cookie 与 `localStorage` 里的 token。JWT 是无状态的，**已经签发出去（或被复制走）的 token 在 `jwt_expires_minutes`（默认 7 天）内仍然可用**。要做到"服务端立即失效"得给用户加 `token_version`／黑名单并在每次鉴权时比对，内网部署暂不做该取舍 |
 | 部署镜像 | `docker-compose.yml` 三个服务：`db`（官方 postgres）、`server`（仓库根 `Dockerfile.server`，带健康检查）、`ui`（仓库根 `Dockerfile.ui`，node 构建 → 内置 nginx）；两者构建上下文都是仓库根。原生 Windows 走 `deploy/nginx` + `scripts/nginx-windows.ps1`（`NGINX_HOME` 指定目录） |
 | chunk 预取 | 翻页按 chunk 现拉 zip，未做预取或前端缓存 |

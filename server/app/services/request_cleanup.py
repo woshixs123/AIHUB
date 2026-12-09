@@ -67,7 +67,13 @@ async def watch_loop() -> None:
             removed = await cleaner.cron_cleanup()
             if removed:
                 logger.info("已清理 %d 条过期请求", removed)
-            task_state.mark("request_cleanup", detail=f"清理 {removed} 条")
+            # detail 不再拼中文：交给前端用 t('admin.request_cleanup_detail') 渲染，
+            # 否则英文界面里会混进一句中文（见 stage 7）。异常路径仍传原文 detail。
+            task_state.mark(
+                "request_cleanup",
+                detail_key="admin.request_cleanup_detail",
+                detail_params={"count": removed},
+            )
         except asyncio.CancelledError:
             raise
         except Exception as exc:

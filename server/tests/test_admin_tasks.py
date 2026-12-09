@@ -54,3 +54,30 @@ def test_background_tasks_reflects_heartbeat():
     assert tasks["training_watch"]["runs"] == 1
     assert tasks["training_watch"]["last_run_at"]
     task_state.TASKS.clear()
+
+
+def test_structured_detail_replaces_free_text():
+    """阶段 7：请求清理的 detail 改由前端 t() 渲染，后端只给 key + 参数。
+
+    旧的成文 detail（异常信息等）仍要能原样保留 —— 前端会直接显示它。
+    """
+    task_state.TASKS.clear()
+    task_state.mark("request_cleanup", detail="清理 3 条")
+    assert task_state.TASKS["request_cleanup"]["detail"] == "清理 3 条"
+
+    task_state.mark(
+        "request_cleanup",
+        detail_key="admin.request_cleanup_detail",
+        detail_params={"count": 3},
+    )
+    item = task_state.TASKS["request_cleanup"]
+    assert item["detail_key"] == "admin.request_cleanup_detail"
+    assert item["detail_params"] == {"count": 3}
+    # 切换成结构化后不能同时留着上一轮的成文 detail（否则前端不知道该显示哪个）
+    assert "detail" not in item
+
+    task_state.mark("request_cleanup", ok=False, detail="boom")
+    item = task_state.TASKS["request_cleanup"]
+    assert item["detail"] == "boom"
+    assert "detail_key" not in item and "detail_params" not in item
+    task_state.TASKS.clear()

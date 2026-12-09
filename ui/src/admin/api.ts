@@ -76,7 +76,11 @@ export interface AdminTaskState {
     runs?: number;
     last_run_at?: string | null;
     ok?: boolean;
+    /** 已成文的字符串（多为异常信息），原样显示，兼容旧版本后端 */
     detail?: string;
+    /** 结构化文案：前端用 t(detail_key, detail_params) 渲染（如「清理 12 条」） */
+    detail_key?: string;
+    detail_params?: Record<string, unknown>;
     schedule?: string;
 }
 

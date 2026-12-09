@@ -293,7 +293,13 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
                                     <TableCell><TaskStatus state={state} /></TableCell>
                                     <TableCell className='tabular-nums'>{formatTime(state.last_run_at)}</TableCell>
                                     <TableCell className='text-muted-foreground'>
-                                        {state.schedule || state.detail || '—'}
+                                        {state.schedule || (
+                                            // 结构化文案（如「清理 12 条」）用 t() 渲染；
+                                            // 旧版本后端留下的成文 detail 原样显示
+                                            state.detail_key
+                                                ? t(state.detail_key, state.detail_params)
+                                                : state.detail
+                                        ) || '—'}
                                     </TableCell>
                                 </TableRow>
                             ))}

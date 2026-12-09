@@ -71,4 +71,10 @@ app.mount("/branding", StaticFiles(directory=_branding_root), name="branding")
 
 @app.get(f"{settings.api_prefix}/health", tags=["health"])
 async def health() -> dict[str, str]:
+    """运维探活 / 负载均衡健康检查（**刻意保留**）。
+
+    只证明「进程活着、能接 HTTP」，不查数据库、不查磁盘（那些在 /admin/overview）。
+    部署脚本与 nginx 反代前的自检、以及浏览器排查「502 还是 500」都靠它，
+    因此不要因为前端不调它而删除。返回体保持稳定：{"status": "ok", ...}。
+    """
     return {"status": "ok", "service": settings.app_name}

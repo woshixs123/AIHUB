@@ -808,9 +808,3 @@ async def audit_logs(
             for row in rows
         ],
     )
-
-
-@router.get("/now")
-async def now(_: SuperUser) -> dict[str, str]:
-    """给前端校正时钟偏差用（审计时间会被人对着看）。"""
-    return {"now": datetime.now(UTC).isoformat()}
