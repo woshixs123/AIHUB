@@ -14,12 +14,14 @@ from app.models.guide import AnnotationGuide, GuideAsset
 from app.models.label import AttributeSpec, Label
 from app.models.project import Job, Project, Task
 from app.models.system import AuditLog, SystemSetting
+from app.models.token import AccessToken
 from app.models.user import User
 from app.models.webhook import Request, Webhook
 
 __all__ = [
     "Base",
     "User",
+    "AccessToken",
     "SystemSetting",
     "AuditLog",
     "Project",

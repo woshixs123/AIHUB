@@ -113,6 +113,13 @@ class Settings(BaseSettings):
     # 下发（set_cookie）与清除（delete_cookie）必须读同一个值，否则两边属性不一致。
     cookie_secure: bool = False
 
+    # ---- 个人访问令牌（PAT，对齐 CVAT cvat/apps/access_tokens/）----
+    # 上游默认值：MAX_ACCESS_TOKENS_PER_USER=50、
+    # ACCESS_TOKEN_LAST_USE_UPDATE_MIN_INTERVAL=2 小时。本项目按产品决策收紧：
+    # 每人 20 条、last_used 最快 1 分钟写一次（局域网人少，1 分钟够省写入）。
+    access_token_max_per_user: int = 20
+    access_token_last_use_interval_seconds: int = 60
+
     @field_validator(
         "data_root",
         "share_root",

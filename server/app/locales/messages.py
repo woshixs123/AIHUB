@@ -970,4 +970,29 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "无后缀",
         "en": "no extension",
     },
+    # ------------------------------------------------- 个人访问令牌（PAT）
+    "token.not_found": {
+        "zh": "访问令牌不存在",
+        "en": "Access token not found",
+    },
+    "token.expired": {
+        "zh": "访问令牌已过期",
+        "en": "The access token has expired",
+    },
+    "token.read_only": {
+        "zh": "该访问令牌是只读的，不能用于修改数据",
+        "en": "This access token is read-only and cannot modify data",
+    },
+    "token.max_count": {
+        "zh": "已达到每人可创建的访问令牌数量上限（{limit} 条）",
+        "en": "Maximum number of access tokens per user reached ({limit})",
+    },
+    "token.cannot_manage": {
+        "zh": "使用访问令牌登录的会话不能管理访问令牌",
+        "en": "A session authenticated with an access token cannot manage access tokens",
+    },
+    "token.self_required": {
+        "zh": "该接口只能用访问令牌调用",
+        "en": "This endpoint can only be used with an access token",
+    },
 }

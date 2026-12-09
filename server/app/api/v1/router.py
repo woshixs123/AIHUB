@@ -21,12 +21,16 @@ from app.api.v1 import (
     projects,
     server,
     tasks,
+    tokens,
     trainings,
     users,
 )
 
 api_router = APIRouter()
 api_router.include_router(auth.router)
+# 个人访问令牌：路径是 /api/auth/access_tokens（CVAT 同前缀），
+# 与 auth.router 的 /auth 前缀不冲突（子路径更长，先注册更安全）
+api_router.include_router(tokens.router)
 api_router.include_router(users.router)
 # 管理后台（AIHUB 自建；CVAT 对应 Django admin）
 api_router.include_router(admin.router)

@@ -25,7 +25,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.api.v1 import guides as guides_api
@@ -191,22 +191,10 @@ class Harness:
 
 
 @pytest.fixture
-async def harness(tmp_path, monkeypatch) -> AsyncIterator[Harness]:
-    engine = create_async_engine(settings.database_url)
-    try:
-        async with engine.connect():
-            pass
-    except Exception as exc:  # noqa: BLE001 - 环境缺库时跳过而不是失败
-        await engine.dispose()
-        pytest.skip(f"需要可连接的 PostgreSQL：{exc}")
-
+async def harness(tmp_path, monkeypatch, db_session: AsyncSession) -> AsyncIterator[Harness]:
+    """在共享的「回滚会话」上搭一个只挂 guides 路由的最小应用。"""
     monkeypatch.setattr(settings, "guides_root", str(tmp_path / "guides"), raising=False)
-
-    conn = await engine.connect()
-    trans = await conn.begin()
-    session = AsyncSession(
-        bind=conn, join_transaction_mode="create_savepoint", expire_on_commit=False
-    )
+    session = db_session
 
     owner = User(username=f"owner-{uuid.uuid4().hex[:8]}", password_hash="x", role="user")
     stranger = User(username=f"stranger-{uuid.uuid4().hex[:8]}", password_hash="x", role="user")
@@ -245,10 +233,6 @@ async def harness(tmp_path, monkeypatch) -> AsyncIterator[Harness]:
         yield harness
     finally:
         await harness.client.aclose()
-        await session.close()
-        await trans.rollback()
-        await conn.close()
-        await engine.dispose()
 
 
 async def test_guide_crud_round_trip(harness: Harness):
