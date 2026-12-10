@@ -26,6 +26,7 @@ from sqlalchemy import or_, select
 from app.api.deps import CurrentUser, DbSession
 from app.core.i18n import api_error
 from app.models import Comment, Issue, Job, Project, Task, User
+from app.schemas.issue import CommentCreate, IssueCreate, IssueUpdate
 from app.services.access import get_visible_task, is_job_visible, require_job
 
 router = APIRouter(tags=["issues"])
@@ -196,23 +197,23 @@ async def list_issues(
 
 
 @router.post("/issues", status_code=status.HTTP_201_CREATED)
-async def create_issue(payload: dict, db: DbSession, user: CurrentUser) -> dict[str, Any]:
-    job_id = payload.get("job")
-    frame = payload.get("frame")
-    if not isinstance(job_id, int) or not isinstance(frame, int):
+async def create_issue(payload: IssueCreate, db: DbSession, user: CurrentUser) -> dict[str, Any]:
+    job_id = payload.job
+    frame = payload.frame
+    if job_id is None or frame is None:
         raise api_error(status.HTTP_400_BAD_REQUEST, "issue.target_required")
 
     await require_job(await db.get(Job, job_id), user, db)
 
-    position = payload.get("position") or []
-    if not isinstance(position, list) or len(position) < 4 or len(position) % 2:
+    position = payload.position
+    if len(position) < 4 or len(position) % 2:
         raise api_error(status.HTTP_400_BAD_REQUEST, "issue.position_even")
 
     # 对齐上游 IssueWriteSerializer：message 是必填的 CharField，DRF 会先 trim 再判空，
     # 空串与纯空白都是 400。原先这里「有就建、没有就不建」，等于允许一条没有问题内容的
     # 问题单，前端读 comments[0] 时会拿到空对象。
-    message = payload.get("message")
-    if not isinstance(message, str) or not message.strip():
+    message = payload.message.strip()
+    if not message:
         raise api_error(status.HTTP_400_BAD_REQUEST, "issue.message_empty")
 
     issue = Issue(
@@ -228,7 +229,7 @@ async def create_issue(payload: dict, db: DbSession, user: CurrentUser) -> dict[
     # 对齐 CVAT IssueWriteSerializer.create：message 与问题单同一请求提交，
     # 后端在同一事务里建成第一条评论。前端 Issue 对象只暴露 comments 数组，
     # 首次提交的正文就靠这条评论承载（缺了它 review-reducer 读 comments[0] 会炸）。
-    db.add(Comment(issue_id=issue.id, owner_id=user.id, message=message.strip()))
+    db.add(Comment(issue_id=issue.id, owner_id=user.id, message=message))
 
     await db.commit()
     await db.refresh(issue)
@@ -243,17 +244,22 @@ async def create_issue(payload: dict, db: DbSession, user: CurrentUser) -> dict[
 
 @router.patch("/issues/{issue_id}")
 async def update_issue(
-    issue_id: int, payload: dict, db: DbSession, user: CurrentUser
+    issue_id: int, payload: IssueUpdate, db: DbSession, user: CurrentUser
 ) -> dict[str, Any]:
     issue = await db.get(Issue, issue_id)
-    if issue is None:
+    # 与删除不同：更新（解决 / 重开 / 挪位置）沿用上游 is_issue_staff 的口径，
+    # 本人提出的与作业内成员都能操作，不额外收紧。
+    if issue is None or not await _issue_visible(issue, user, db):
         raise api_error(status.HTTP_404_NOT_FOUND, "issue.not_found")
-    await require_job(await db.get(Job, issue.job_id), user, db)
 
-    if "resolved" in payload:
-        issue.resolved = bool(payload["resolved"])
-    if "position" in payload and payload["position"]:
-        issue.position = [float(value) for value in payload["position"]]
+    changes = payload.model_dump(exclude_unset=True)
+    if "resolved" in changes:
+        issue.resolved = bool(changes["resolved"])
+    if changes.get("position"):
+        position = changes["position"]
+        if len(position) < 4 or len(position) % 2:
+            raise api_error(status.HTTP_400_BAD_REQUEST, "issue.position_even")
+        issue.position = position
 
     await db.commit()
     await db.refresh(issue)
@@ -308,23 +314,23 @@ async def list_comments(
 
 
 @router.post("/comments", status_code=status.HTTP_201_CREATED)
-async def create_comment(payload: dict, db: DbSession, user: CurrentUser) -> dict[str, Any]:
-    issue_id = payload.get("issue")
-    if not isinstance(issue_id, int):
+async def create_comment(payload: CommentCreate, db: DbSession, user: CurrentUser) -> dict[str, Any]:
+    issue_id = payload.issue
+    if issue_id is None:
         raise api_error(status.HTTP_400_BAD_REQUEST, "issue.required")
 
     issue = await db.get(Issue, issue_id)
     if issue is None or not await _issue_visible(issue, user, db):
         raise api_error(status.HTTP_404_NOT_FOUND, "issue.not_found")
 
-    message = payload.get("message")
-    if not isinstance(message, str) or not message.strip():
+    message = payload.message.strip()
+    if not message:
         raise api_error(status.HTTP_400_BAD_REQUEST, "issue.message_empty")
 
     comment = Comment(
         issue_id=issue_id,
         owner_id=user.id,
-        message=message.strip(),
+        message=message,
     )
     db.add(comment)
     await db.commit()

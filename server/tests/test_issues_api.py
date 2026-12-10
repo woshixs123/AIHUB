@@ -380,3 +380,72 @@ async def test_owner_without_full_name_still_gets_empty_strings(harness: Harness
     )
     owner = response.json()["results"][0]["owner"]
     assert (owner["first_name"], owner["last_name"]) == ("", "")
+
+
+# --------------------------------------------------------------------------- #
+# 6. Pydantic 请求体：PATCH 严格、POST 容忍 cvat-core 无条件附带的字段
+# --------------------------------------------------------------------------- #
+
+
+async def test_patch_resolved_still_works(harness: Harness):
+    response = await harness.client.patch(
+        f"/issues/{harness.issue.id}", json={"resolved": True}, headers=harness.auth(harness.bob)
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["resolved"] is True
+
+    reopened = await harness.client.patch(
+        f"/issues/{harness.issue.id}", json={"resolved": False}, headers=harness.auth(harness.bob)
+    )
+    assert reopened.json()["resolved"] is False
+
+
+async def test_patch_rejects_unknown_field(harness: Harness):
+    """前端 PATCH 只发 resolved，字段名拼错必须 422 而不是静默 200。"""
+    response = await harness.client.patch(
+        f"/issues/{harness.issue.id}", json={"is_resolved": True}, headers=harness.auth(harness.bob)
+    )
+    assert response.status_code == 422, response.text
+
+
+async def test_patch_rejects_odd_position(harness: Harness):
+    response = await harness.client.patch(
+        f"/issues/{harness.issue.id}",
+        json={"position": [1.0, 2.0, 3.0]},
+        headers=harness.auth(harness.bob),
+    )
+    assert response.status_code == 400, response.text
+    assert "偶数" in response.json()["detail"]
+
+
+async def test_create_issue_tolerates_created_date_from_cvat_core(harness: Harness):
+    """cvat-core 的 Issue.serialize() 每次都会带 created_date，不能被 422 挡掉。"""
+    response = await harness.client.post(
+        "/issues",
+        json={
+            "job": harness.job.id,
+            "frame": 2,
+            "position": [0.0, 0.0, 10.0, 0.0, 10.0, 10.0, 0.0, 10.0],
+            "created_date": "2026-12-10T09:00:00.000Z",
+            "message": "左边少框了一个",
+        },
+        headers=harness.auth(harness.bob),
+    )
+    assert response.status_code == 201, response.text
+
+
+async def test_create_comment_tolerates_created_date_and_owner_id(harness: Harness):
+    """Comment.serialize() 会带 created_date，issue.comment({owner}) 还会带 owner_id。"""
+    response = await harness.client.post(
+        "/comments",
+        json={
+            "issue": harness.issue.id,
+            "message": "确认了，是遮挡导致的",
+            "created_date": "2026-12-10T09:00:00.000Z",
+            "owner_id": harness.bob.id,
+        },
+        headers=harness.auth(harness.bob),
+    )
+    assert response.status_code == 201, response.text
+    # owner_id 只用于展示，真正的作者身份取自当前登录用户
+    assert response.json()["owner"]["id"] == harness.bob.id
