@@ -7,7 +7,7 @@ import json
 import os
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.i18n import LocalizedError, get_locale, translate
 from app.models import Dataset, Model, Project, TrainingRun, User
-from app.services import task_state, yolo
+from app.services import base_models, task_state, yolo
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
@@ -26,13 +26,6 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 # 稳定的英文常量：只用于服务端判断（api/v1/trainings.py 的 cancelled 字段），不参与展示
 CANCELLED_MESSAGE = "Cancelled"
 
-# 预设权重：局域网首次训练需要联网下载；离线环境把 .pt 放到 models_root 下再传路径。
-# label 存 key，接口层按请求语言 translate（模块常量在导入时求值，不能直接放译文）
-PRESET_MODELS = [
-    {"name": "yolo11n.pt", "label_key": "training.model_yolo11n_label"},
-    {"name": "yolo11s.pt", "label_key": "training.model_yolo11s_label"},
-    {"name": "yolo11m.pt", "label_key": "training.model_yolo11m_label"},
-]
 
 
 class TrainingError(LocalizedError):
@@ -47,6 +40,9 @@ class TrainParams:
     batch: int = 8
     device: str = ""
     name: str = ""
+    # ultralytics 的高级参数（优化器 / 学习率 / 数据增强），已在接口层按白名单校验。
+    # 只有非 None 的键会进 config.json，避免用 None 覆盖 ultralytics 的默认值。
+    train_args: dict = field(default_factory=dict)
 
 
 def run_dir(run_id: int) -> Path:
@@ -59,16 +55,48 @@ def _write_state(path: Path, payload: dict) -> None:
     os.replace(tmp, path)
 
 
+def _resolve_weights(name: str) -> Path:
+    """把前端传来的基座标识解析成绝对路径。
+
+    两种写法都支持：catalog 名（`yolo11n.pt`，落在 models_root 下）与直接给路径
+    （离线环境手动放了权重，旧版本就是这个用法）。裸文件名绝对不能原样交给
+    `YOLO()`——它找不到就会下载到进程 cwd。
+    """
+    # 先查 catalog：否则 cwd 里残留的同名 .pt（旧版本下载到进程工作目录留下的）
+    # 会被优先命中，用户以为在用 data/models 里那份，其实用的是另一份。
+    if name in base_models.BY_NAME:
+        try:
+            return base_models.resolve(name)
+        except base_models.BaseModelError as exc:
+            raise TrainingError(exc.key, **exc.params) from exc
+    candidate = Path(name)
+    if candidate.is_file():
+        return candidate.resolve()
+    raise TrainingError("training.base_unknown", name=name)
+
+
+def _task_of(weights: Path) -> str:
+    """权重名里的 `-seg` 就是任务类型：分割模型必须用多边形标签。"""
+    return "segment" if weights.stem.endswith("-seg") else "detect"
+
+
 async def _prepare_dataset(
-    db: AsyncSession, project: Project, run: TrainingRun
+    db: AsyncSession, project: Project, run: TrainingRun, task: str
 ) -> tuple[Path, list[str], int, int]:
-    """导出带图片的 YOLO 数据集，返回 (目录, 类别, 帧数, 标注框数)。"""
+    """导出 YOLO 数据集，返回 (目录, 类别, 帧数, 标注数)。
+
+    `save_images=False`：图片在导出目录里仍然存在，但那是硬链接（同卷零字节），
+    只是**不打进 zip**。训练子进程直接读导出目录，读不到也无所谓——它要的就是
+    磁盘上那份 `images/`（ultralytics 靠把 `/images/` 换成 `/labels/` 找标签路径）。
+    用户那句「导出数据集只要 txt」落在这里：下载到的包里只有标签和数据清单。
+    """
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     result = await yolo.export_dataset(
         db,
         source_type="project",
         source_id=project.id,
-        save_images=True,
+        save_images=False,
+        task=task,
         filename=f"train_p{project.id}_{stamp}.zip",
     )
     dataset = Dataset(
@@ -136,6 +164,10 @@ async def create_run(
     if params.imgsz < 64 or params.imgsz > 2048 or params.imgsz % 32 != 0:
         raise TrainingError("training.imgsz_rule")
 
+    # 放在建 run 之前：基座权重没下载 / 名字拼错，不该先白导出一遍数据集
+    weights = _resolve_weights(params.base_model)
+    task = _task_of(weights)
+
     run = TrainingRun(
         name=params.name.strip() or f"{project.name}-train",
         base_model=params.base_model,
@@ -146,6 +178,8 @@ async def create_run(
             "batch": params.batch,
             # 不走 params.device：平台只允许 GPU，这里落库也固定成 0 便于审计
             "device": "0",
+            "task": task,
+            "base_model": params.base_model,
         },
         status="queued",
         progress=0,
@@ -156,7 +190,9 @@ async def create_run(
     db.add(run)
     await db.flush()
 
-    export_dir, classes, image_count, shape_count = await _prepare_dataset(db, project, run)
+    export_dir, classes, image_count, shape_count = await _prepare_dataset(
+        db, project, run, task
+    )
     if image_count == 0:
         raise TrainingError("training.no_frames")
     if not classes:
@@ -169,7 +205,9 @@ async def create_run(
     run.output_dir = str(directory / "train")
     config = {
         "data": str(export_dir / "data.yaml"),
-        "base_model": params.base_model,
+        # 绝对路径：旧版这里是裸文件名，YOLO() 找不到会下载到进程 cwd（仓库根）
+        "base_model": str(weights),
+        "task": task,
         "epochs": params.epochs,
         "imgsz": params.imgsz,
         "batch": params.batch,
@@ -181,6 +219,8 @@ async def create_run(
         # Windows 上每轮都要重建 dataloader 进程，小数据集用 0（主进程加载）反而快；
         # 数据量大时才值得开多 worker 预取。
         "workers": 0 if image_count < 500 else 4,
+        # 高级参数只带非 None 的键（接口层已白名单校验），子进程原样透传给 model.train
+        "train_args": {k: v for k, v in (params.train_args or {}).items() if v is not None},
         # 子进程写 state.json 的 message 用哪种语言（它没有请求上下文，只能由父进程告诉它）
         "locale": get_locale(),
     }

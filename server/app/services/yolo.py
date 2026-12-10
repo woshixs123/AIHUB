@@ -268,12 +268,47 @@ def _yolo_line(box: tuple[float, float, float, float], cls: int, w: int, h: int)
     return f"{cls} {cx:.6f} {cy:.6f} {bw / w:.6f} {bh / h:.6f}"
 
 
+def _shape_polygon(shape: LabeledShape) -> list[tuple[float, float]] | None:
+    """取一个 shape 的多边形顶点（像素坐标）。
+
+    只有 polygon 保留原始顶点；rectangle / ellipse 用外接矩形四角近似。
+    其余类型（points / polyline / cuboid / skeleton）没有可填充的面积，分割训练
+    里直接跳过——拿它们的 bbox 当遮罩只会训出错误结果。
+    """
+    pts = [float(v) for v in (shape.points or [])]
+    if shape.type == "polygon":
+        if len(pts) < 6:  # 少于 3 个点没有面积
+            return None
+        return list(zip(pts[0::2], pts[1::2], strict=False))
+    if shape.type not in ("rectangle", "ellipse"):
+        return None
+    box = _box_from_shape(shape)
+    if box is None:
+        return None
+    x1, y1, x2, y2 = box
+    return [(x1, y1), (x2, y1), (x2, y2), (x1, y2)]
+
+
+def _yolo_seg_line(shape: LabeledShape, cls: int, w: int, h: int) -> str | None:
+    """YOLO 分割标签：`cls x1 y1 x2 y2 ...`，坐标按图像宽高归一化。"""
+    polygon = _shape_polygon(shape)
+    if not polygon or len(polygon) < 3 or w <= 0 or h <= 0:
+        return None
+    coords = []
+    for x, y in polygon:
+        x = min(max(x, 0.0), float(w))
+        y = min(max(y, 0.0), float(h))
+        coords.append(f"{x / w:.6f} {y / h:.6f}")
+    return f"{cls} " + " ".join(coords)
+
+
 async def export_dataset(
     db: AsyncSession,
     *,
     source_type: str,
     source_id: int,
     save_images: bool,
+    task: str = "detect",
     filename: str | None = None,
 ) -> ExportResult:
     tasks, jobs, source_name = await _resolve_scope(db, source_type, source_id)
@@ -349,11 +384,13 @@ async def export_dataset(
             if shape.label_id not in label_index or shape.outside or shape.occluded:
                 skipped_shapes += 1
                 continue
-            box = _box_from_shape(shape)
-            if box is None:
-                skipped_shapes += 1
-                continue
-            line = _yolo_line(box, label_index[shape.label_id], w, h)
+            cls = label_index[shape.label_id]
+            if task == "segment":
+                # 分割训练要的是多边形，不是框。标注本来就是 SAM2 出的多边形。
+                line = _yolo_seg_line(shape, cls, w, h)
+            else:
+                box = _box_from_shape(shape)
+                line = _yolo_line(box, cls, w, h) if box is not None else None
             if line is None:
                 skipped_shapes += 1
                 continue
@@ -406,6 +443,7 @@ async def export_dataset(
         "source": {"type": source_type, "id": source_id, "name": source_name},
         "exported_at": datetime.now(UTC).isoformat(),
         "save_images": save_images,
+        "task": task,
         "classes": classes,
         "stats": {
             "images": image_count,

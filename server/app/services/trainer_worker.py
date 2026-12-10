@@ -171,6 +171,15 @@ def main() -> int:
         model.add_callback("on_fit_epoch_end", on_fit_epoch_end)
         model.add_callback("on_train_batch_end", on_train_batch_end)
 
+        # 前端传来的高级参数（优化器 / 学习率 / 增强）。白名单在接口层已经卡过，
+        # 这里再剔一遍「会改运行目录/轮数」的键作兜底：训练产物路径必须由父进程定。
+        extra_args = dict(config.get("train_args") or {})
+        for reserved in (
+            "data", "epochs", "imgsz", "batch", "device", "project", "name",
+            "exist_ok", "seed", "workers", "plots", "verbose",
+        ):
+            extra_args.pop(reserved, None)
+
         results = model.train(
             data=config["data"],
             epochs=epochs,
@@ -186,6 +195,7 @@ def main() -> int:
             workers=int(config.get("workers", 4)),
             plots=True,
             verbose=True,
+            **extra_args,
         )
 
         save_dir = Path(getattr(results, "save_dir", run_dir / "train"))
