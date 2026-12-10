@@ -3,31 +3,91 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Query, status
 from fastapi.responses import FileResponse, PlainTextResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import CurrentUser, DbSession
 from app.core.i18n import api_error, api_error_from, translate
 from app.models import Project, TrainingRun
-from app.services import training
+from app.services import base_models, training
 from app.services.access import get_visible_project
 
 router = APIRouter(prefix="/trainings", tags=["trainings"])
 
 
+# 允许透传给 ultralytics 的高级参数（白名单）。键名与训练参数同名，
+# 值为 None 表示「不传，用 ultralytics 默认」，避免 null 覆盖掉它的默认值。
+ADVANCED_ARGS = (
+    "optimizer", "lr0", "lrf", "momentum", "weight_decay", "warmup_epochs", "patience",
+    "cos_lr", "close_mosaic", "dropout", "seed", "cache", "amp", "deterministic",
+    "single_cls", "rect",
+    "hsv_h", "hsv_s", "hsv_v", "degrees", "translate", "scale", "shear", "perspective",
+    "flipud", "fliplr", "mosaic", "mixup", "copy_paste",
+)
+
+
 class TrainRequest(BaseModel):
+    """建训练请求。
+
+    `extra="forbid"`：本接口是全仓库字段最多的一处，写错一个键名（比如 `epoch`
+    少个 s）在默认配置下会被静默忽略、训练照原样跑完，用户只能从结果里发现不对。
+    这里的取值全都能在界面上改回来，报 422 比「悄悄用默认值」更友好。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
     project_id: int
-    name: str = ""
-    base_model: str = Field(default="yolo11n.pt", max_length=128)
+    name: str = Field(default="", max_length=128)
+    base_model: str = Field(default="yolo11n.pt", max_length=200)
     epochs: int = Field(default=50, ge=1, le=1000)
     imgsz: int = Field(default=640, ge=64, le=2048)
     batch: int = Field(default=8, ge=1, le=512)
     # 保留这个字段只为兼容旧前端/旧脚本：服务端一律强制 GPU（device="0"），
     # 传 "" 或 "cpu" 都不会改变实际设备，见 app/services/gpu.py。
     device: str = Field(default="", max_length=32)
+
+    # ---- 优化器 ----
+    optimizer: Literal["auto", "SGD", "Adam", "AdamW", "NAdam", "RAdam", "RMSProp"] | None = None
+    lr0: float | None = Field(default=None, gt=0, le=1)
+    lrf: float | None = Field(default=None, gt=0, le=1)
+    momentum: float | None = Field(default=None, ge=0, le=1)
+    weight_decay: float | None = Field(default=None, ge=0, le=1)
+    warmup_epochs: float | None = Field(default=None, ge=0, le=50)
+    # ---- 训练控制 ----
+    patience: int | None = Field(default=None, ge=0, le=1000)
+    cos_lr: bool | None = None
+    close_mosaic: int | None = Field(default=None, ge=0, le=100)
+    dropout: float | None = Field(default=None, ge=0, le=1)
+    seed: int | None = Field(default=None, ge=0, le=100000)
+    cache: bool | None = None
+    amp: bool | None = None
+    deterministic: bool | None = None
+    single_cls: bool | None = None
+    rect: bool | None = None
+    # ---- 数据增强 ----
+    hsv_h: float | None = Field(default=None, ge=0, le=1)
+    hsv_s: float | None = Field(default=None, ge=0, le=1)
+    hsv_v: float | None = Field(default=None, ge=0, le=1)
+    degrees: float | None = Field(default=None, ge=0, le=180)
+    translate: float | None = Field(default=None, ge=0, le=1)
+    scale: float | None = Field(default=None, ge=0, le=1)
+    shear: float | None = Field(default=None, ge=0, le=90)
+    perspective: float | None = Field(default=None, ge=0, le=1)
+    flipud: float | None = Field(default=None, ge=0, le=1)
+    fliplr: float | None = Field(default=None, ge=0, le=1)
+    mosaic: float | None = Field(default=None, ge=0, le=1)
+    mixup: float | None = Field(default=None, ge=0, le=1)
+    copy_paste: float | None = Field(default=None, ge=0, le=1)
+
+    def to_train_args(self) -> dict:
+        """只取显式给过值的白名单键。"""
+        data = self.model_dump()
+        return {key: data[key] for key in ADVANCED_ARGS if data.get(key) is not None}
 
 
 def _run_json(run: TrainingRun, project_name: str | None = None) -> dict:
@@ -44,8 +104,10 @@ def _run_json(run: TrainingRun, project_name: str | None = None) -> dict:
         "metrics": run.metrics or {},
         "config": {
             k: config.get(k)
-            for k in ("epochs", "imgsz", "batch", "device", "classes", "frames")
+            for k in ("epochs", "imgsz", "batch", "device", "classes", "frames", "task", "base_model")
         },
+        # 训练时实际生效的高级参数（回显用；None 的键在写库时就被剔掉了）
+        "train_args": config.get("train_args") or {},
         "base_model": run.base_model,
         "has_weights": bool(run.weights_ref and Path(run.weights_ref).is_file()),
         "weights_ref": run.weights_ref,
@@ -76,12 +138,35 @@ async def _get_visible_run(db: DbSession, user: CurrentUser, run_id: int) -> Tra
 
 @router.get("/presets")
 async def presets(_: CurrentUser) -> dict:
-    # PRESET_MODELS 里存的是 label_key（模块常量在导入时求值，不能放译文）
-    base_models = [
-        {"name": item["name"], "label": translate(item["label_key"])}
-        for item in training.PRESET_MODELS
-    ]
-    return {"base_models": base_models, "gpu": _gpu_hint()}
+    """内置基座简表 + GPU 提示。
+
+    下拉框现在直接用 /base-models（含是否已下载），这里保留下来是为了让前端
+    拿 CUDA 状态不用再开一个接口；base_models 只列「系统内置」的那几个。
+    """
+    items = [item for item in base_models.catalog_json() if item["builtin"]]
+    return {
+        "base_models": [{"name": item["name"], "label": item["label"]} for item in items],
+        "gpu": _gpu_hint(),
+    }
+
+
+@router.get("/base-models")
+async def list_base_models(_: CurrentUser) -> dict:
+    """下拉框用的基座权重目录（含本地是否已下载）。
+
+    只读、只要求登录：目录是全局的，不含任何用户数据。
+    """
+    return {"items": base_models.catalog_json()}
+
+
+@router.post("/base-models/{name}/download")
+async def download_base_model(name: str, _: CurrentUser) -> dict:
+    """下载一个基座权重到 models_root。已存在时直接返回（幂等）。"""
+    try:
+        path = await run_in_threadpool(base_models.download, name)
+    except base_models.BaseModelError as exc:
+        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
+    return {"name": name, "available": True, "size_bytes": path.stat().st_size}
 
 
 def _gpu_hint() -> dict:
@@ -148,6 +233,7 @@ async def create_training(payload: TrainRequest, db: DbSession, user: CurrentUse
                 batch=payload.batch,
                 device=payload.device,
                 name=payload.name,
+                train_args=payload.to_train_args(),
             ),
         )
     except training.TrainingError as exc:

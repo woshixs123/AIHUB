@@ -492,6 +492,28 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "YOLO11m（更准，显存要求高）",
         "en": "YOLO11m (more accurate, needs more VRAM)",
     },
+    "training.base_unknown": {
+        "zh": "未知的基座权重：{name}",
+        "en": "Unknown base weights: {name}",
+    },
+    "training.base_missing": {
+        "zh": "基座权重 {name} 还没下载，请在下拉框里点下载按钮",
+        "en": (
+            "The base weights {name} have not been downloaded yet, "
+            "click the download button in the model dropdown"
+        ),
+    },
+    "training.deps_missing": {
+        "zh": "当前镜像没有安装训练依赖（INSTALL_TRAIN=0），无法下载或使用基座权重",
+        "en": (
+            "This image does not include the training dependencies (INSTALL_TRAIN=0), "
+            "so base weights cannot be downloaded or used"
+        ),
+    },
+    "training.download_failed": {
+        "zh": "下载基座权重 {name} 失败，请检查这台机器能不能访问 GitHub",
+        "en": "Failed to download the base weights {name}, check whether GitHub is reachable",
+    },
     "training.running": {
         "zh": "训练进行中",
         "en": "Training",

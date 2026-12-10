@@ -14,7 +14,7 @@ from app.api.v1.router import api_router
 from app.core.config import settings
 from app.core.i18n import LocaleMiddleware
 from app.db.base import async_session_factory
-from app.services import builtin_models, cache_cleanup, request_cleanup, training
+from app.services import base_models, builtin_models, cache_cleanup, request_cleanup, training
 
 
 @asynccontextmanager
@@ -34,10 +34,14 @@ async def lifespan(_: FastAPI):
     cleanup_task = asyncio.create_task(request_cleanup.watch_loop())
     # 导出缓存清理：等价 CVAT 的 cron "0 0,12 * * *"（见 services/cache_cleanup）。
     cache_task = asyncio.create_task(cache_cleanup.schedule_loop())
+    # 内置基座权重预热：YOLO11 全家属于「系统内置」，第一次启动时补到 data/models。
+    # 丢进线程池是为了不卡启动（几十 MB），失败只记日志——离线环境照样能打开页面，
+    # 只是下拉框里那些项显示成「未下载」。见 services/base_models.py::warm_builtin。
+    warm_task = asyncio.create_task(asyncio.to_thread(base_models.warm_builtin))
     try:
         yield
     finally:
-        for task in (training_task, cleanup_task, cache_task):
+        for task in (training_task, cleanup_task, cache_task, warm_task):
             task.cancel()
             try:
                 await task
