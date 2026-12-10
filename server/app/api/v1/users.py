@@ -38,6 +38,21 @@ async def list_users(db: DbSession, current: CurrentUser) -> Page[UserOut]:
     return Page(count=len(users), results=users)
 
 
+@router.get("/self", response_model=UserOut)
+async def get_self(current: CurrentUser) -> User:
+    """当前登录用户（CVAT 契约 ``GET /api/users/self``）。
+
+    上游 ``cvat-core/src/server-proxy.ts::getSelf`` 打的就是这个路径；本项目的
+    cvat-core 为了兼容早期后端把它改成了 ``/auth/me``（见 server-proxy 注释），
+    两条都能用。保留这个别名有两个实际用途：外部脚本 / PAT 用户按 CVAT 文档调用，
+    以及 ``api-check`` 能把「前端 /auth/me」与「后端 /users/self」分开对账。
+
+    **必须声明在 `/{user_id}` 之前**：FastAPI 按注册顺序匹配，否则 "self" 会被
+    当成 int 参数解析失败（405/422）。
+    """
+    return current
+
+
 @router.patch("/{user_id}", response_model=UserOut)
 async def update_user(
     user_id: int,

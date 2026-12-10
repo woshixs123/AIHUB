@@ -104,6 +104,7 @@ const UNUSED_ALLOW = new Map([
     // 前端用 <img src> / <a download> 直接引用，不走 axios，静态扫描看不到
     ['/api/assets/{p}', '指南图片由 <img>/<a> 直接引用（浏览器带我方 cookie），非 fetch 调用'],
     ['/api/trainings/{p}/weights', '训练权重通过 <a download> 下载，非 fetch 调用'],
+    ['/api/users/self', 'CVAT 契约别名；本项目 cvat-core 用 /auth/me，外部脚本/PAT 可用这条'],
 ]);
 
 // ---------------------------------------------------------------------------

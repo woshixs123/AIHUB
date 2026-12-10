@@ -66,6 +66,10 @@ export default function implementAPI(cvat: CVATCore): CVATCore {
     implementationMixin(cvat.lambda.run, lambdaManager.run.bind(lambdaManager));
     implementationMixin(cvat.lambda.call, lambdaManager.call.bind(lambdaManager));
     implementationMixin(cvat.lambda.cancel, lambdaManager.cancel.bind(lambdaManager));
+    // AIHUB 扩展：模型删除。api.ts 里的 lambda.delete 走 apiWrapper，
+    // 而 apiWrapper 实际调用的是 wrappedFunc.implementation，
+    // 漏了这一行会让删除报 "Cannot read properties of undefined (reading 'call')"。
+    implementationMixin(cvat.lambda.delete, lambdaManager.delete.bind(lambdaManager));
     implementationMixin(cvat.lambda.listen, lambdaManager.listen.bind(lambdaManager));
     implementationMixin(cvat.lambda.requests, lambdaManager.requests.bind(lambdaManager));
 
