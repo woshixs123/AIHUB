@@ -233,3 +233,66 @@ async def test_explicit_job_filter_still_404_for_detached_owner(harness: Harness
         f"/issues?job_id={harness.job.id}", headers=harness.auth(harness.bob)
     )
     assert response.status_code == 404, response.text
+
+
+# --------------------------------------------------------------------------- #
+# 3. 空评论：空串 / 纯空白都拒绝，正常内容 trim 后入库
+# --------------------------------------------------------------------------- #
+
+BLANK_MESSAGES = ["", "   ", "\n\t ", "　"]  # 最后一个是全角空格
+
+
+@pytest.mark.parametrize("message", BLANK_MESSAGES)
+async def test_create_comment_rejects_blank(harness: Harness, message: str):
+    response = await harness.client.post(
+        "/comments",
+        json={"issue": harness.issue.id, "message": message},
+        headers=harness.auth(harness.bob),
+    )
+    assert response.status_code == 400, response.text
+    assert "空白" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("message", BLANK_MESSAGES)
+async def test_create_issue_rejects_blank_first_comment(harness: Harness, message: str):
+    response = await harness.client.post(
+        "/issues",
+        json={
+            "job": harness.job.id,
+            "frame": 1,
+            "position": [0.0, 0.0, 10.0, 0.0, 10.0, 10.0, 0.0, 10.0],
+            "message": message,
+        },
+        headers=harness.auth(harness.bob),
+    )
+    assert response.status_code == 400, response.text
+    assert "空白" in response.json()["detail"]
+
+
+async def test_create_issue_requires_message(harness: Harness):
+    """上游 message 是必填 CharField，不传也是 400（原先会被静默接受）。"""
+    response = await harness.client.post(
+        "/issues",
+        json={
+            "job": harness.job.id,
+            "frame": 1,
+            "position": [0.0, 0.0, 10.0, 0.0, 10.0, 10.0, 0.0, 10.0],
+        },
+        headers=harness.auth(harness.bob),
+    )
+    assert response.status_code == 400, response.text
+
+
+async def test_message_is_trimmed_before_storing(harness: Harness):
+    response = await harness.client.post(
+        "/issues",
+        json={
+            "job": harness.job.id,
+            "frame": 1,
+            "position": [0.0, 0.0, 10.0, 0.0, 10.0, 10.0, 0.0, 10.0],
+            "message": "  右下角多框了一格  ",
+        },
+        headers=harness.auth(harness.bob),
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["comments"][0]["message"] == "右下角多框了一格"

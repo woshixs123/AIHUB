@@ -185,6 +185,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "缺少 issue",
         "en": "An issue is required",
     },
+    "issue.message_empty": {
+        "zh": "内容不能为空，且不能只有空白字符",
+        "en": "Message must contain at least one non-whitespace character",
+    },
     # ---------------------------------------------------------------- 标注指南
     # 上游 cvat/apps/engine/serializers.py::AnnotationGuideWriteSerializer 的校验文案
     "guide.not_found": {

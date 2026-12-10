@@ -186,6 +186,13 @@ async def create_issue(payload: dict, db: DbSession, user: CurrentUser) -> dict[
     if not isinstance(position, list) or len(position) < 4 or len(position) % 2:
         raise api_error(status.HTTP_400_BAD_REQUEST, "issue.position_even")
 
+    # 对齐上游 IssueWriteSerializer：message 是必填的 CharField，DRF 会先 trim 再判空，
+    # 空串与纯空白都是 400。原先这里「有就建、没有就不建」，等于允许一条没有问题内容的
+    # 问题单，前端读 comments[0] 时会拿到空对象。
+    message = payload.get("message")
+    if not isinstance(message, str) or not message.strip():
+        raise api_error(status.HTTP_400_BAD_REQUEST, "issue.message_empty")
+
     issue = Issue(
         job_id=job_id,
         frame=frame,
@@ -199,9 +206,7 @@ async def create_issue(payload: dict, db: DbSession, user: CurrentUser) -> dict[
     # 对齐 CVAT IssueWriteSerializer.create：message 与问题单同一请求提交，
     # 后端在同一事务里建成第一条评论。前端 Issue 对象只暴露 comments 数组，
     # 首次提交的正文就靠这条评论承载（缺了它 review-reducer 读 comments[0] 会炸）。
-    message = payload.get("message")
-    if isinstance(message, str) and message.strip():
-        db.add(Comment(issue_id=issue.id, owner_id=user.id, message=message.strip()))
+    db.add(Comment(issue_id=issue.id, owner_id=user.id, message=message.strip()))
 
     await db.commit()
     await db.refresh(issue)
@@ -290,10 +295,14 @@ async def create_comment(payload: dict, db: DbSession, user: CurrentUser) -> dic
     if issue is None or not await _issue_visible(issue, user, db):
         raise api_error(status.HTTP_404_NOT_FOUND, "issue.not_found")
 
+    message = payload.get("message")
+    if not isinstance(message, str) or not message.strip():
+        raise api_error(status.HTTP_400_BAD_REQUEST, "issue.message_empty")
+
     comment = Comment(
         issue_id=issue_id,
         owner_id=user.id,
-        message=str(payload.get("message") or ""),
+        message=message.strip(),
     )
     db.add(comment)
     await db.commit()
