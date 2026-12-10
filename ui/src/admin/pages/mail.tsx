@@ -114,7 +114,9 @@ export default function MailPage({ overview, onChanged }: MailPageProps) {
     const save = async () => {
         setSaving(true);
         try {
-            // 授权码留空 = 保持不变（secret 的 null 语义在 api 层转成 undefined）
+            // 授权码留空 = 保持不变（后端 secret 语义：缺键不动、空串清除）。
+            // 该字段没有回显，输入框默认为空，所以**只有用户填了值才发这个键**，
+            // 绝不能因为它空着就把已保存的授权码清掉。
             const payload: Record<string, unknown> = {
                 mail_address: values.mail_address,
                 mail_from_name: values.mail_from_name,
@@ -122,28 +124,16 @@ export default function MailPage({ overview, onChanged }: MailPageProps) {
                 mail_port: Number(values.mail_port || 0),
                 mail_security: values.mail_security,
                 email_verification: values.email_verification,
+                ...(values.mail_auth_code ? { mail_auth_code: values.mail_auth_code } : {}),
             };
             const data = await adminApi.saveSettings(payload);
             setSettings(data);
+            // 保存成功后把输入框恢复成「留空=不修改」，避免让人误以为没保存
+            setValues((prev) => ({ ...prev, mail_auth_code: '' }));
             toast.success(t('Saved; the configuration takes effect immediately'));
             onChanged();
         } catch (err) {
             toast.error(err instanceof AdminApiError ? err.message : (err as Error).message);
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    const saveAuthCode = async (code: string) => {
-        if (!code) return;
-        setSaving(true);
-        try {
-            const data = await adminApi.saveSettings({ mail_auth_code: code });
-            setSettings(data);
-            toast.success(t('Auth code saved'));
-            onChanged();
-        } catch (err) {
-            toast.error((err as Error).message);
         } finally {
             setSaving(false);
         }
@@ -244,18 +234,12 @@ export default function MailPage({ overview, onChanged }: MailPageProps) {
                             <Input
                                 type='password'
                                 autoComplete='new-password'
+                                value={values.mail_auth_code || ''}
                                 placeholder={authCodeSet
                                     ? t('•••••••• (configured)')
                                     : t('Enter the mailbox auth code')}
                                 onChange={(event) => setValues({ ...values, mail_auth_code: event.target.value })}
                             />
-                            <Button
-                                variant='outline'
-                                disabled={!values.mail_auth_code || saving}
-                                onClick={() => saveAuthCode(values.mail_auth_code)}
-                            >
-                                {t('Save auth code')}
-                            </Button>
                         </div>
                     </Field>
 
