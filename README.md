@@ -82,6 +82,11 @@ docker compose down                 # 停（数据在 server/data 与 aihub-db-d
 - 全栈用的是**独立的 postgres 容器**，与宿主机那套 PostgreSQL 是两个库。
   要把现有数据搬进去：`pg_dump` 宿主机库 → `docker compose exec -T db psql` 灌进容器库，
   否则打开会是空系统。
+- **数据库免密，对齐上游 CVAT**：`db` 用 `POSTGRES_HOST_AUTH_METHOD: trust`，
+  `.env` 里不再需要 `POSTGRES_PASSWORD`（`cvat-src/docker-compose.yml:43-52` 就是这么做的）。
+  敢免密的前提是**这个服务不发布端口**——5432 只存在于 compose 网络内部，宿主机与局域网都连不进来。
+  `pg_hba.conf` 只在数据目录为空时生成，所以**用口令初始化过的旧 volume 不会自动变成 trust**：
+  要么 `docker compose down -v` 重建（清库），要么进容器改 `/var/lib/postgresql/data/pg_hba.conf`。
 
 ### 第三方镜像（部署依赖哪些外部镜像）
 

@@ -27,9 +27,9 @@
 # nginx 的 location（见 deploy/nginx/conf.d/aihub.conf），并让 server 用普通 TCP
 # 监听 8091 供同网络的 ui 反代——差异与理由都写在那个文件里。
 #
-# 这是唯一的 Docker 部署方式（没有「只起 nginx」的轻量变体）。
-# 不想用 Docker 时走 Windows / Linux 原生：宿主机 PostgreSQL + `aihub run`
-# 监听 0.0.0.0:8091，再由原生 nginx 做静态托管与反代（scripts/nginx-windows.ps1）。
+# 这是唯一的部署方式：三个容器就是全部，宿主机不装 PostgreSQL / Python / Node，
+# 也不维护原生 nginx。本机开发（`uv run aihub run` + `npm run dev:ui`）不走这里，
+# 但那种跑法不是部署形态，没有 nginx、TLS、开机自启这一层。
 
 name: aihub
 
@@ -45,8 +45,14 @@ services:
     restart: always
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-aihub}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在根 .env 里设置 POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-aihub}
+      # 免密，对齐上游 CVAT（cvat-src/docker-compose.yml:43-52 就是
+      # POSTGRES_USER + POSTGRES_DB + POSTGRES_HOST_AUTH_METHOD: trust，没有口令）。
+      # 之所以敢免密：这个服务**不发布端口**，5432 只存在于 compose 网络内部，
+      # 宿主机和局域网都连不进来，能进来的一定已经是同网络的容器。
+      # 注意 pg_hba.conf 只在数据目录为空时生成：若这个 volume 以前用口令初始化过，
+      # 改成 trust 不会生效，需要 `docker compose down -v` 重建（会清库）或进容器改 pg_hba。
+      POSTGRES_HOST_AUTH_METHOD: trust
     volumes:
       - aihub-db-data:/var/lib/postgresql/data
     healthcheck:
@@ -80,8 +86,9 @@ services:
     restart: always
     environment:
       # 容器里一律走服务名，不用 localhost。宿主机那份 DATABASE_URL 不参与。
+      # trust 模式下连接串不带口令（口令留着也只被忽略，容易让人以为它是防线）。
       DATABASE_URL: >-
-        postgresql+asyncpg://${POSTGRES_USER:-aihub}:${POSTGRES_PASSWORD:?}@db:5432/${POSTGRES_DB:-aihub}
+        postgresql+asyncpg://${POSTGRES_USER:-aihub}@db:5432/${POSTGRES_DB:-aihub}
       JWT_SECRET: ${JWT_SECRET:?请在根 .env 里设置 JWT_SECRET}
       JWT_EXPIRES_MINUTES: ${JWT_EXPIRES_MINUTES:-10080}
       ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
@@ -90,7 +97,7 @@ services:
       AIHUB_ADMIN_USERNAME: ${AIHUB_ADMIN_USERNAME:-admin}
       AIHUB_ADMIN_PASSWORD: ${AIHUB_ADMIN_PASSWORD:-}
     volumes:
-      # 数据落地在仓库旁的 server/data，与原生部署完全同一份路径，备份=拷目录。
+      # 数据落地在仓库旁的 server/data，与 `docker compose down` 无关，备份=拷目录。
       # 不用 named volume 是有意为之：用户能直接看到图片/导出/权重在哪。
       - ./server/data:/app/data
       - ./server/share:/app/share
