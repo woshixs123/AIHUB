@@ -428,6 +428,15 @@ export interface ModelsQuery {
     sort: string | null;
 }
 
+export interface TrainingsQuery {
+    page: number;
+    pageSize: number;
+    id: number | null;
+    search: string | null;
+    filter: string | null;
+    sort: string | null;
+}
+
 export type OpenCVTool = IntelligentScissors | OpenCVTracker;
 
 export interface ToolsBlockerState {

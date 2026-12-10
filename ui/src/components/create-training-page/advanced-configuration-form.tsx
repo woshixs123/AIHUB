@@ -1,0 +1,153 @@
+// 创建训练页的高级参数（折叠面板）。字段与后端 TrainRequest 的白名单一一对应，
+// 默认值写在占位符里（来自 ultralytics 的默认配置），不改动就不发送 →
+// 后端用 ultralytics 自己的默认，避免版本升级后默认值漂移。
+
+import React from 'react';
+import { useTranslation } from 'react-i18next';
+import Form from 'antd/lib/form';
+import InputNumber from 'antd/lib/input-number';
+import Switch from 'antd/lib/switch';
+import Select from 'antd/lib/select';
+import Collapse from 'antd/lib/collapse';
+import Text from 'antd/lib/typography/Text';
+import { markKey } from 'i18n/mark-key';
+
+export interface AdvancedFieldDef {
+    key: string;
+    label: string;
+    type: 'number' | 'switch' | 'select';
+    min?: number;
+    max?: number;
+    step?: number;
+    options?: Array<{ value: string; label: string }>;
+}
+
+export interface AdvancedGroup {
+    key: string;
+    title: string;
+    fields: AdvancedFieldDef[];
+}
+
+export const OPTIMIZERS = ['auto', 'SGD', 'Adam', 'AdamW', 'NAdam', 'RAdam', 'RMSProp'];
+
+// ultralytics 的默认值，只用于占位符提示，不参与提交
+const DEFAULTS: Record<string, string> = {
+    optimizer: 'auto',
+    lr0: '0.01',
+    lrf: '0.01',
+    momentum: '0.937',
+    weight_decay: '0.0005',
+    warmup_epochs: '3',
+    patience: '100',
+    close_mosaic: '10',
+    dropout: '0',
+    seed: '0',
+    hsv_h: '0.015',
+    hsv_s: '0.7',
+    hsv_v: '0.4',
+    degrees: '0',
+    translate: '0.1',
+    scale: '0.5',
+    shear: '0',
+    perspective: '0',
+    flipud: '0',
+    fliplr: '0.5',
+    mosaic: '1',
+    mixup: '0',
+    copy_paste: '0',
+};
+
+export const ADVANCED_GROUPS: AdvancedGroup[] = [
+    {
+        key: 'optimizer',
+        title: markKey('Optimizer'),
+        fields: [
+            { key: 'optimizer', label: markKey('Optimizer'), type: 'select' },
+            { key: 'lr0', label: markKey('Initial learning rate'), type: 'number', min: 0.000001, max: 1, step: 0.0001 },
+            { key: 'lrf', label: markKey('Final learning rate ratio'), type: 'number', min: 0.000001, max: 1, step: 0.001 },
+            { key: 'momentum', label: markKey('Momentum'), type: 'number', min: 0, max: 1, step: 0.001 },
+            { key: 'weight_decay', label: markKey('Weight decay'), type: 'number', min: 0, max: 1, step: 0.0001 },
+            { key: 'warmup_epochs', label: markKey('Warmup epochs'), type: 'number', min: 0, max: 50, step: 0.1 },
+        ],
+    },
+    {
+        key: 'control',
+        title: markKey('Training control'),
+        fields: [
+            { key: 'patience', label: markKey('Early stop patience'), type: 'number', min: 0, max: 1000, step: 1 },
+            { key: 'close_mosaic', label: markKey('Close mosaic (last epochs)'), type: 'number', min: 0, max: 100, step: 1 },
+            { key: 'dropout', label: markKey('Dropout'), type: 'number', min: 0, max: 1, step: 0.01 },
+            { key: 'seed', label: markKey('Seed'), type: 'number', min: 0, max: 100000, step: 1 },
+            { key: 'cos_lr', label: markKey('Cosine LR schedule'), type: 'switch' },
+            { key: 'amp', label: markKey('Mixed precision (AMP)'), type: 'switch' },
+            { key: 'deterministic', label: markKey('Deterministic'), type: 'switch' },
+            { key: 'single_cls', label: markKey('Single class'), type: 'switch' },
+            { key: 'rect', label: markKey('Rectangular training'), type: 'switch' },
+            { key: 'cache', label: markKey('Cache images'), type: 'switch' },
+        ],
+    },
+    {
+        key: 'augmentation',
+        title: markKey('Augmentation'),
+        fields: [
+            { key: 'hsv_h', label: markKey('HSV hue'), type: 'number', min: 0, max: 1, step: 0.001 },
+            { key: 'hsv_s', label: markKey('HSV saturation'), type: 'number', min: 0, max: 1, step: 0.01 },
+            { key: 'hsv_v', label: markKey('HSV value'), type: 'number', min: 0, max: 1, step: 0.01 },
+            { key: 'degrees', label: markKey('Rotation degrees'), type: 'number', min: 0, max: 180, step: 0.1 },
+            { key: 'translate', label: markKey('Translate'), type: 'number', min: 0, max: 1, step: 0.01 },
+            { key: 'scale', label: markKey('Scale'), type: 'number', min: 0, max: 1, step: 0.01 },
+            { key: 'shear', label: markKey('Shear'), type: 'number', min: 0, max: 90, step: 0.1 },
+            { key: 'perspective', label: markKey('Perspective'), type: 'number', min: 0, max: 1, step: 0.0001 },
+            { key: 'flipud', label: markKey('Flip up-down'), type: 'number', min: 0, max: 1, step: 0.01 },
+            { key: 'fliplr', label: markKey('Flip left-right'), type: 'number', min: 0, max: 1, step: 0.01 },
+            { key: 'mosaic', label: markKey('Mosaic'), type: 'number', min: 0, max: 1, step: 0.01 },
+            { key: 'mixup', label: markKey('Mixup'), type: 'number', min: 0, max: 1, step: 0.01 },
+            { key: 'copy_paste', label: markKey('Copy paste'), type: 'number', min: 0, max: 1, step: 0.01 },
+        ],
+    },
+];
+
+export default function AdvancedConfigurationForm(): JSX.Element {
+    const { t } = useTranslation();
+
+    return (
+        <Collapse
+            className='cvat-advanced-configuration-wrapper'
+            items={ADVANCED_GROUPS.map((group) => ({
+                key: group.key,
+                label: <Text className='cvat-title'>{t(group.title)}</Text>,
+                children: (
+                    <Form layout='vertical' className='cvat-training-advanced-form'>
+                        {group.fields.map((field) => (
+                            <Form.Item
+                                key={field.key}
+                                name={field.key}
+                                label={t(field.label)}
+                                valuePropName={field.type === 'switch' ? 'checked' : 'value'}
+                            >
+                                {field.type === 'number' && (
+                                    <InputNumber
+                                        style={{ width: '100%' }}
+                                        min={field.min}
+                                        max={field.max}
+                                        step={field.step}
+                                        placeholder={DEFAULTS[field.key]}
+                                    />
+                                )}
+                                {field.type === 'switch' && <Switch />}
+                                {field.type === 'select' && (
+                                    <Select
+                                        options={(field.options ?? OPTIMIZERS.map((name) => ({
+                                            value: name, label: name,
+                                        })))}
+                                        placeholder={DEFAULTS[field.key]}
+                                    />
+                                )}
+                            </Form.Item>
+                        ))}
+                    </Form>
+                ),
+            }))}
+        />
+    );
+}
