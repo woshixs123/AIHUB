@@ -21,9 +21,9 @@ server/        # FastAPI 后端（uv/Python）：app/{main,core,db,models,schema
                 #   app/cli.py 是部署与运维命令（init / run / doctor …）
 ui/            # 前端应用（Vite + React）：src / dev / public，两个入口 index.html + admin.html
                 #   ui/packages/ 是内部库（npm workspaces）：aihub-core / aihub-canvas / aihub-data
-deploy/        # 部署资产：nginx 配置（容器与 Windows 共用）、db schema
+deploy/        # 部署资产：nginx 配置（只给 ui 镜像用）、db schema
 docs/          # 架构设计 / 数据库设计 / 依赖版本清单
-scripts/       # deploy.ps1 / deploy.sh（一键）/ aihub.ps1（命令包装）/ nginx-windows.ps1 / db-create.mjs
+scripts/       # 校验与工具：i18n-check / api-check / deps-report / allow-lan.ps1 / db-create.mjs
 Dockerfile.server         # 后端镜像（上下文=仓库根，与 CVAT 的 Dockerfile 位置对齐）
 Dockerfile.ui             # 前端镜像（node 构建 → 内置 nginx，上下文=仓库根）
 docker-compose.yml        # 唯一的 Docker 部署方式：postgres + server + ui
@@ -36,28 +36,28 @@ docker-compose.yml        # 唯一的 Docker 部署方式：postgres + server + 
 `aihub` 命令、`docker compose` 都读它。`server/.env` 是可选的兼容文件，
 不存在也能跑（示例见 `server/.env.example`）。
 
-部署只有**两种形态，二选一**，不做混合：
+**只支持 Docker 部署**。宿主机不装 PostgreSQL / Python / Node，也不维护原生 nginx：
+`db` + `server` + `ui` 三个容器就是全部，跨平台（Windows / macOS / Linux）行为一致。
 
-| 形态 | 需要什么 | 起什么 |
-|---|---|---|
-| **A 全 Docker** | 只装 Docker Desktop | `db` + `server` + `ui` 三个容器，宿主不装 PG/Python/Node |
-| **B 全 Windows（原生）** | 本机 PostgreSQL + uv + Node，nginx 官方 zip | 后端 uvicorn 8091 + 原生 nginx 8080 托管静态并反代 |
+> 历史上还有两种形态，都已移除：①「宿主机 PostgreSQL + `aihub run` + 原生 nginx」的
+> 全 Windows 原生部署；②只起 nginx、后端留在宿主机的 `docker-compose.nginx.yml` 混合形态。
+> 原因相同：多套环境并存（三个 Python、两个数据库、两份 nginx 配置）时，同一个现象能对上
+> 三个不同的根因。本机开发仍然可以直接 `uv run aihub run` + `npm run dev:ui`，
+> 但那不是部署方式，也不提供 nginx/证书/开机自启这一层。
 
-> 之前的 `docker-compose.nginx.yml`（只起 nginx、后端在宿主机）已删除：
-> 那种"一半容器一半原生"的混合形态会导致数据库、路径、编码三套环境并存，出问题最难查。
-
-### A. 全 Docker（推荐，一条命令，跨平台）
-
-Windows / macOS / Linux 行为一致，不需要预装 PostgreSQL / Python。
+### 一条命令起全栈
 
 ```bash
 cp .env.example .env         # Windows: Copy-Item .env.example .env
-#   改两处：POSTGRES_PASSWORD、JWT_SECRET
+#   只需要改一处：JWT_SECRET
 
-docker compose up -d --build                        # 起全部服务（前端在 ui 镜像里构建）
+docker compose up -d --build # 起全部服务（前端在 ui 镜像里构建）
 ```
 
 访问 `http://<本机IP>:${AIHUB_PUBLIC_PORT}`（默认 8080）。
+
+> **Windows 宿主：首次部署后别的设备打不开，几乎一定是防火墙只放行了「公用网络」。**
+> 见下面「Windows 宿主放行 8080」一节，一条命令解决。
 
 首个管理员：容器首次启动时 `aihub init` 自动创建，凭据取自 `.env` 的
 `AIHUB_ADMIN_USERNAME` / `AIHUB_ADMIN_PASSWORD`。**密码留空则随机生成一次**，
@@ -83,46 +83,52 @@ docker compose down                 # 停（数据在 server/data 与 aihub-db-d
   要把现有数据搬进去：`pg_dump` 宿主机库 → `docker compose exec -T db psql` 灌进容器库，
   否则打开会是空系统。
 
-### B. 全 Windows（原生，不装 Docker）
+### 第三方镜像（部署依赖哪些外部镜像）
 
-前置：本机 PostgreSQL、uv、Node >= 22.12、nginx 官方 zip（如 `nginx-1.30.8.zip`）。
+`docker compose up -d --build` 会拉 5 个外部镜像，其中 **3 个进最终运行环境，2 个只参与构建**
+（多阶段构建的中间层，不落进成品镜像）：
 
-**1）后端与前端产物**
+| 镜像 | 钉的版本 | 用在哪 | 是否进最终镜像 |
+|---|---|---|---|
+| `postgres` | `18.4-alpine` | 数据库（官方镜像，无自建 Dockerfile） | 运行时容器 |
+| `nginxinc/nginx-unprivileged` | `1.30.6-alpine` | `ui` 的运行阶段：托管 dist + 反代 `/api` | 运行时容器（非 root，uid 101） |
+| `python` | `3.12.13-slim` | `server` 的运行阶段基础镜像 | 运行时容器 |
+| `node` | `22.12.0-alpine` | `ui` 的构建阶段编译前端 | 否（`--from=build` 只取 dist） |
+| `ghcr.io/astral-sh/uv` | `0.11.21` | `server` 构建阶段装 Python 依赖 | 否（只 `COPY --from` 二进制） |
+
+- 版本全部钉死，不用 `:latest`；清单与 digest 见 `docs/依赖版本清单.md`
+  （由 `node scripts/gen-deps-doc.mjs` 从 uv.lock / package-lock.json / Dockerfile 生成，别手改）。
+- 内网 / 离线环境：在能上网的机器上把这三个运行时镜像 `docker pull` 后 `docker save`，
+  目标机 `docker load`；自建的两个镜像用 `docker compose build` 单独产出后一起搬运。
+- 只有 `python` 与 `node` 是「拉不到就没法构建」的硬依赖；`uv` 镜像只是为了拿一个二进制。
+
+### Windows 宿主放行 8080
+
+Windows 防火墙按**网络配置文件**分表：**「专用网络」和「公用网络」是两张独立的规则表**，
+只放行其中一张，另一张下就访问不了。Docker Desktop 与 nginx 首次监听端口时，
+系统弹窗默认只勾「公用」——于是把网络设成「专用网络」后，本机能开、别的设备打不开。
+
+一次性修好（两种网络都放行，按**端口**匹配，与哪个进程监听无关）：
 
 ```powershell
-.\scripts\deploy.ps1          # Windows 一键：装依赖 → 建 dist → init → run
-./scripts/deploy.sh           # Linux / macOS 对应脚本
+# 必须用「管理员」终端打开一次
+.\scripts\allow-lan.ps1              # 放行 TCP 8080（专用 + 公用 + 域）
+.\scripts\allow-lan.ps1 -Check       # 只看现状，不改
+.\scripts\allow-lan.ps1 -Remove      # 撤销
 ```
 
-脚本做的事（顺序与上游 `backend_entrypoint.sh` 的 `init` / `run` 对应）：
-
-1. 没有 `.env` 就从模板生成并停下，让你先填口令；
-2. 前端没有 `dist` 就 `npm run build`；
-3. `uv sync` 装后端依赖；
-4. `uv run aihub init` —— 等数据库、建目录、`alembic upgrade head`、创建首个管理员；
-5. `uv run aihub run` —— 启动 uvicorn（监听 `.env` 的 `AIHUB_HOST`，默认 `0.0.0.0:8091`）。
-
-**2）nginx：由环境变量指定安装位置，不写死目录**
+没装脚本也能手敲等价的一条：
 
 ```powershell
-# 解压一次即可，目录随你放（这里以 D 盘为例）
-Expand-Archive $HOME\Downloads\nginx-1.30.8.zip D:\     # 得到 D:\nginx-1.30.8\nginx.exe
-setx NGINX_HOME "D:\nginx-1.30.8"                       # 永久生效（新开的终端才读得到）
-#   只对当前终端生效则用： $env:NGINX_HOME = 'D:\nginx-1.30.8'
-
-.\scripts\nginx-windows.ps1        # 读 NGINX_HOME：装配置 + 跑 nginx -t 校验（不启动进程）
-cd $env:NGINX_HOME; .\nginx.exe    # 启动 → http://<局域网IP>:8080
+New-NetFirewallRule -DisplayName 'AIHUB LAN 8080' -Direction Inbound -Action Allow `
+  -Protocol TCP -LocalPort 8080 -Profile Any
 ```
 
-脚本只做三件事：把 `deploy\nginx\windows\nginx.conf` 装到 `$NGINX_HOME\conf\nginx.conf`；
-把 `deploy\nginx\conf.d\aihub.conf` 拷到 `conf\conf.d\`，并把 `root` 换成 `ui\dist` 的绝对路径、
-`upstream` 换成 `127.0.0.1:8091`；跑一次 `nginx -t`。它不启动、不停止进程。
+> 验证：`Get-NetConnectionProfile` 看当前是 Private 还是 Public；再用另一台机器打开
+> `http://<本机IP>:8080/api/health`，返回 `{"status":"ok"}` 即通。`127.0.0.1` / `localhost`
+> 会被站点配置挡成 404（见下面「端口与地址」），本机自测请用局域网 IP。
 
-- 要临时换一个 nginx 目录：`.\scripts\nginx-windows.ps1 -NginxHome E:\tools\nginx`（覆盖环境变量）。
-- 本机自测想用 localhost 访问就加 `-AllowLoopback`（默认按站点规则拦掉回环地址）。
-- 后端已默认监听 `0.0.0.0:8091`，无需再传 `--host`；8091 不对公网开放靠防火墙控制。
-
-### C. 命令一览（`uv run aihub <命令>`）
+### 命令一览（容器内 `docker compose exec server aihub <命令>`，本机开发 `uv run aihub <命令>`）
 
 | 命令 | 作用 | 对应上游 |
 |---|---|---|
@@ -132,14 +138,14 @@ cd $env:NGINX_HOME; .\nginx.exe    # 启动 → http://<局域网IP>:8080
 | `aihub reset-password <用户名>` | 重置口令，getpass 隐藏输入 | 上游只能在 Django admin 里改 |
 | `aihub doctor` | 自检：配置来源、数据库、目录、端口、账号 | 无 |
 
-Windows 上不想记前缀就用包装：`.\scripts\aihub.ps1 doctor`。
+本机开发不想记前缀就用包装：`.\scripts\aihub.ps1 doctor`（Windows；只是 `cd server; uv run aihub` 的别名）。
 
-### D. 端口与地址
+### 端口与地址
 
 | 项 | 变量 | 默认 | 说明 |
 |---|---|---|---|
-| 后端监听 | `AIHUB_HOST` / `AIHUB_PORT` | `0.0.0.0:8091` | nginx 在本机另一处访问它，绑回环会连不上；8091 不对公网开放靠防火墙 |
-| 对外端口 | `AIHUB_PUBLIC_PORT` | `8080` | Docker 只影响宿主机映射，容器内 nginx 恒 8080；原生 nginx 直接用站点配置的 8080 |
+| 后端监听 | `AIHUB_HOST` / `AIHUB_PORT` | `0.0.0.0:8091` | 容器内由 Dockerfile 固定，**8091 不发布到宿主**，只有 `ui` 容器能连；本机开发时同样绑 `0.0.0.0` |
+| 对外端口 | `AIHUB_PUBLIC_PORT` | `8080` | 只影响宿主机映射，容器内 nginx 恒 8080；改了要 `docker compose up -d` 重建 `ui` |
 | 访问地址 | — | 用局域网 IP | nginx 层禁掉 `127.0.0.1`/`localhost`/`[::1]`，照上游 traefik 的 Host 规则 |
 
 `127.0.0.1` 被禁是刻意的：邮件里的验证/重置链接用请求 Host 拼，若允许回环访问，
@@ -568,5 +574,5 @@ npm run api:check                              # 前端调用与后端 OpenAPI �
 | 「清除已保存的邮件授权码」没有界面入口 | 接口层语义完整：**缺键 = 保持不变，空串 = 清除**（`services/system_settings.py` 的 secret 处理，有测试覆盖）。界面只提供「留空 = 不修改」，所以想清除得直接调 `POST /api/admin/settings {"mail_auth_code": ""}`。原因是这个值只能写不能读（不回显明文），做"清除"按钮容易和"留空"混淆而误删 |
 | 注册协议未完全对齐 dj-rest-auth | 上游发 `password1` / `password2` / `confirmations`，本项目发单数 `password`（`RegisterRequest`）。姓名（`first_name`/`last_name`）已回填、`email_verification_required` 已补，但**字段名不改**：改协议等于重写注册接口与表单校验，收益只是"和上游一致"。前端指纹/校验逻辑其余部分仍与上游逐行对齐 |
 | 普通用户在指派下拉里只能选到自己 | 对齐 CVAT 的沙箱态 `base_filter`：`GET /api/users` 对非管理员只返回自己（`api/v1/users.py`），因此项目/任务/作业的指派人下拉里普通用户只看到自己，管理员看到全体。放宽需要引入组织/团队模型，属设计层面的改动 |
-| 部署形态只有两种，不提供混合式 | 要么**全 Docker**（`docker compose up -d --build`，`db` + `server` + `ui` 三服务，镜像分别是官方 postgres、仓库根 `Dockerfile.server`、`Dockerfile.ui`，构建上下文都是仓库根），要么**全 Windows 原生**（宿主 PostgreSQL + `aihub run` + 原生 nginx，`deploy/nginx` + `scripts/nginx-windows.ps1`，目录由 `NGINX_HOME` 指定）。早期存在的 `docker-compose.nginx.yml`（容器 + 宿主 nginx 混搭）已删除，别再加回来 |
+| 只提供 Docker 部署，不提供原生/混合形态 | `docker-compose.yml` 是唯一入口（`db` + `server` + `ui`，两个自建镜像的构建上下文都是仓库根）。宿主机 PostgreSQL + `aihub run` + 原生 nginx 的 Windows 形态、以及只起 nginx 的 `docker-compose.nginx.yml` 混合形态都已删除——多套环境并存时同一个现象能对上三个根因。本机开发（`uv run aihub run` + `npm run dev:ui`）仍在文档里，但它不是部署方式 |
 

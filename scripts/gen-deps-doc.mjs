@@ -76,9 +76,7 @@ const RUNTIMES = [
   ['uv', '0.11.21', 'Dockerfile.server COPY --from；开发机实测同版本'],
   ['Node.js', '26.13.0（本机）', '.nvmrc；ui 镜像构建阶段固定 node:22.12.0-alpine（满足 engines >=22.12.0）'],
   ['npm', '11.20.0', 'package.json 的 packageManager 字段'],
-  ['PostgreSQL（Windows 原生）', '18.4', '本机安装版；与容器 18.4 对齐'],
-  ['nginx（Windows 原生）', '1.30.8', 'nginx.org/Windows-1.30.8；与容器 1.30.6 同分支'],
-  ['Docker Engine', '29.9.2', '仅 Linux/容器部署路径需要'],
+  ['Docker Engine', '29.9.2', '唯一的部署方式（docker compose）'],
 ];
 
 // ---------------- 生成 ----------------
@@ -135,8 +133,13 @@ ${RUNTIMES.map(([n, v, how]) => `| ${n} | ${v} | ${how} |`).join('\n')}
 | --- | --- | --- | --- |
 ${pyRows}
 
-> 传递依赖同样锁定在 \`uv.lock\`（共 ${uvMap.size} 个包）。训练依赖（torch/ultralytics/opencv/psutil）
-> 体积大，默认不装；镜像里由 \`INSTALL_TRAIN=1\` 决定是否安装。
+> 传递依赖同样锁定在 \`uv.lock\`（共 ${uvMap.size} 个包）。训练依赖（torch/torchvision/ultralytics/
+> opencv-python-headless/psutil/onnxruntime）体积大，默认不装；镜像里由 \`INSTALL_TRAIN=1\` 决定是否安装。
+>
+> **torch 是 CUDA 版而不是 PyPI 的 CPU 版**：\`server/pyproject.toml\` 末尾用
+> \`[[tool.uv.index]]\`（\`pytorch-cu130\`，\`explicit = true\`）+ \`[tool.uv.sources]\` 把 torch / torchvision
+> 钉到 \`download.pytorch.org/whl/cu130\`。PyPI 上 Windows 的 torch 恒为 \`+cpu\`，装了也不会启用显卡。
+> cu130 索引的版本通常比 PyPI 慢半档，这是索引上限，不是刻意降级。
 
 ## 5. Node 直接依赖（${npmDeps.length} 个）
 
@@ -149,8 +152,8 @@ ${npmSections}
 **安装（必须走锁定，禁止隐式升级）**
 
 \`\`\`bash
-cd Server && uv sync --locked      # 严格按 uv.lock，不重新解析
-cd UI && npm ci                    # 严格按 package-lock.json
+cd server && uv sync --locked     # 严格按 uv.lock，不重新解析
+cd ui && npm ci                   # 严格按 package-lock.json
 \`\`\`
 
 **升级流程（任一层）**
@@ -166,8 +169,8 @@ cd UI && npm ci                    # 严格按 package-lock.json
 | 事项 | 现状 | 决策 |
 | --- | --- | --- |
 | Python 为何停在 3.12.13 而非更新的 3.12.16 | 3.12 分支自 3.12.14 起进入 security-only，python.org 只发源码包（无 amd64.exe）；python-build-standalone 也只构建到 3.12.13 | 3.12.13 是 Windows 上可安装的最新 3.12；宿主与容器统一到此版本，保证补丁号一致 |
-| nginx 容器 1.30.6 vs Windows 1.30.8 | nginxinc 尚未发布 1.30.8 | 同属 1.30 分支，配置兼容；不追求完全同号 |
-| PostgreSQL 18.4（本机/容器） | 原容器为 16-alpine | 已统一到 18.4；Docker 当前无数据卷，切换无风险 |
+| nginx | 容器 1.30.6-alpine | 只用容器版（Windows 原生 nginx 部署已移除），一个版本没有对齐问题 |
+| PostgreSQL 18.4 | 容器 18.4-alpine，走 \`trust\` 免密（不发布 5432） | 与上游 CVAT 一致；免密的前提是端口不出 compose 网络 |
 | Redis | 容器里有，但代码未引用 | 已钉版本保留；确认不用后可整段删除 |
 | torch 仅在 extras | 镜像默认不含 | 训练镜像用 \`INSTALL_TRAIN=1\` 构建 |
 `;

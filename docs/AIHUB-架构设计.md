@@ -84,15 +84,14 @@ AIHUB/
 │   ├── src/ dev/ public/
 │   └── packages/                   #   npm workspaces：aihub-core / aihub-canvas / aihub-data
 ├── deploy/
-│   ├── nginx/                      #   nginx.conf + conf.d/aihub.conf（容器与 Windows 共用）
-│   │   └── windows/nginx.conf      #   Windows 原生 nginx 主配置
+│   ├── nginx/                      #   nginx.conf + conf.d/aihub.conf（只给 ui 镜像用）
 │   └── db/aihub-schema.sql         #   DDL 基线（由 gen_ddl.py 生成）
 ├── Dockerfile.server               #   后端镜像（python:3.12.13-slim + uv；上下文=仓库根）
 ├── Dockerfile.ui                   #   前端镜像（node 构建 → nginx-unprivileged；上下文=仓库根）
 ├── .dockerignore                   #   两个镜像共用的排除规则
 ├── docker-compose.yml              #   Docker 部署（唯一）：db + server + ui
 ├── docs/                           #   架构设计 / 数据库设计 / 依赖版本清单
-├── scripts/                        #   deploy.ps1|sh / aihub.ps1 / nginx-windows.ps1 / db-create.mjs
+├── scripts/                        #   校验与工具脚本（i18n/api/依赖清单/allow-lan 等），非部署入口
 └── package.json                    #   npm workspaces 根（ui + ui/packages/*）
 ```
 

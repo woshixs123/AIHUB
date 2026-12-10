@@ -32,8 +32,8 @@
 
 FROM python:3.12.13-slim
 
-# AIHUB_HOST=0.0.0.0：容器里必须绑所有网卡，否则容器外（含同网络的 nginx）连不上。
-# 宿主机原生部署时默认 127.0.0.1，只给 nginx 反代用，两种场景由启动参数区分。
+# AIHUB_HOST=0.0.0.0：容器里必须绑所有网卡，否则同网络的 ui 容器连不上。
+# 这个端口不发布到宿主，只有 compose 网络内的 ui 容器能访问。
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     UV_COMPILE_BYTECODE=1 \
