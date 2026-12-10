@@ -26,7 +26,7 @@ from sqlalchemy import select
 from app.api.deps import CurrentUser, DbSession
 from app.core.i18n import api_error
 from app.models import Comment, Issue, Job, Project, Task, User
-from app.services.access import is_job_visible, require_job
+from app.services.access import get_visible_task, is_job_visible, require_job
 
 router = APIRouter(tags=["issues"])
 
@@ -134,6 +134,12 @@ async def list_issues(
         await require_job(await db.get(Job, job_id), user, db)
         stmt = stmt.where(Issue.job_id == job_id)
     elif task_id is not None:
+        # 与 job_id 分支同一套判定：任务不可见直接 404。
+        # 只按 task_id 过滤是不够的——那样任意登录用户传一个 task_id 就能读到别人
+        # 任务下的整份问题单（含 position / 提出人 / 时间）。上游 IssueViewSet 对
+        # list 统一走 IssuePermission.create_scope_list().filter()
+        # （cvat/apps/engine/views.py:3025-3032），不会因为过滤参数而放宽。
+        await get_visible_task(task_id, db, user)
         job_ids = list(await db.scalars(select(Job.id).where(Job.task_id == task_id)))
         stmt = stmt.where(Issue.job_id.in_(job_ids or [-1]))
     elif allowed is not None:

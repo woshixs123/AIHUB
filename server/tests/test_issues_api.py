@@ -1,0 +1,182 @@
+"""问题跟踪器（issues / comments）的权限与校验契约测试。
+
+本文件随修复逐项追加用例，当前覆盖（对应 `.workbuddy/tmp/final-report-3.md`）：
+
+1. 列表接口的可见性：``?task_id=`` / ``?job_id=`` / 无参三条路径都不能读到
+   别人不可见任务下的问题单，PAT 与 JWT 同等适用。
+
+认证**不**覆盖 ``get_current_user``：JWT 用 ``create_access_token`` 现签，PAT 直接
+往库里放一条（与 ``tests/test_tokens.py`` 同一套做法），否则测不到真实认证分支。
+数据库连接与回滚见 ``conftest.py``。
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.v1 import issues as issues_api
+from app.core.security import create_access_token
+from app.db.base import get_db
+from app.models import AccessToken, Comment, Issue, Job, Project, Task, User
+from app.services import access_tokens
+
+
+@dataclass
+class Harness:
+    client: httpx.AsyncClient
+    session: AsyncSession
+    alice: User  # 与数据无任何关系的普通用户
+    bob: User  # 项目 / 任务负责人，问题单的提出者
+    carol: User  # 只被指派为作业负责人（不是任务负责人）
+    admin: User  # 超级管理员
+    project: Project
+    task: Task
+    job: Job
+    issue: Issue
+    comment: Comment
+
+    def auth(self, user: User) -> dict[str, str]:
+        """现签一条 JWT（与 /api/auth/login 用的是同一个签发函数）。"""
+        return {"Authorization": f"Bearer {create_access_token(user.id, user.role)}"}
+
+    async def make_pat(self, user: User) -> str:
+        """给用户放一条只读 PAT，返回明文。"""
+        raw, prefix, hashed = access_tokens.generate_token()
+        self.session.add(
+            AccessToken(
+                name=f"pat-{uuid.uuid4().hex[:6]}",
+                prefix=prefix,
+                hashed_key=hashed,
+                read_only=True,
+                owner_id=user.id,
+            )
+        )
+        await self.session.commit()
+        return raw
+
+
+@pytest.fixture
+async def harness(db_session: AsyncSession) -> AsyncIterator[Harness]:
+    session = db_session
+    alice = User(username=f"iss-alice-{uuid.uuid4().hex[:8]}", password_hash="x", role="user")
+    bob = User(username=f"iss-bob-{uuid.uuid4().hex[:8]}", password_hash="x", role="user")
+    carol = User(username=f"iss-carol-{uuid.uuid4().hex[:8]}", password_hash="x", role="user")
+    admin = User(username=f"iss-admin-{uuid.uuid4().hex[:8]}", password_hash="x", role="superuser")
+    session.add_all([alice, bob, carol, admin])
+    await session.commit()
+
+    project = Project(name="p-issues", owner_id=bob.id)
+    session.add(project)
+    await session.commit()
+    task = Task(name="t-issues", project_id=project.id, owner_id=bob.id)
+    session.add(task)
+    await session.commit()
+    job = Job(task_id=task.id, start_frame=0, stop_frame=9, assignee_id=carol.id)
+    session.add(job)
+    await session.commit()
+    issue = Issue(
+        job_id=job.id,
+        frame=3,
+        position=[10.0, 10.0, 20.0, 10.0, 20.0, 20.0, 10.0, 20.0],
+        owner_id=bob.id,
+        resolved=False,
+    )
+    session.add(issue)
+    await session.flush()
+    comment = Comment(issue_id=issue.id, owner_id=bob.id, message="这里框偏了")
+    session.add(comment)
+    await session.commit()
+
+    app = FastAPI()
+    app.include_router(issues_api.router)
+
+    async def _db() -> AsyncIterator[AsyncSession]:
+        yield session
+
+    app.dependency_overrides[get_db] = _db
+
+    harness = Harness(
+        client=httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test"),
+        session=session,
+        alice=alice,
+        bob=bob,
+        carol=carol,
+        admin=admin,
+        project=project,
+        task=task,
+        job=job,
+        issue=issue,
+        comment=comment,
+    )
+    try:
+        yield harness
+    finally:
+        await harness.client.aclose()
+
+
+# --------------------------------------------------------------------------- #
+# 1. 列表可见性：三条路径 + PAT
+# --------------------------------------------------------------------------- #
+
+
+async def test_task_id_filter_rejects_foreign_task(harness: Harness):
+    """修复前这里返回 200 + 别人的问题单（只按 task_id 过滤，没有可见性判定）。"""
+    response = await harness.client.get(
+        f"/issues?task_id={harness.task.id}", headers=harness.auth(harness.alice)
+    )
+    assert response.status_code == 404, response.text
+    assert "results" not in response.json()
+
+
+async def test_job_id_filter_rejects_foreign_job(harness: Harness):
+    response = await harness.client.get(
+        f"/issues?job_id={harness.job.id}", headers=harness.auth(harness.alice)
+    )
+    assert response.status_code == 404, response.text
+
+
+async def test_unfiltered_list_hides_foreign_issues(harness: Harness):
+    response = await harness.client.get("/issues", headers=harness.auth(harness.alice))
+    assert response.status_code == 200, response.text
+    assert response.json()["results"] == []
+
+
+async def test_owner_still_sees_own_issues(harness: Harness):
+    """修权限不能把正常路径一起挡掉。"""
+    for query in ("", f"?task_id={harness.task.id}", f"?job_id={harness.job.id}"):
+        response = await harness.client.get(f"/issues{query}", headers=harness.auth(harness.bob))
+        assert response.status_code == 200, response.text
+        assert [item["id"] for item in response.json()["results"]] == [harness.issue.id]
+
+
+async def test_pat_has_the_same_task_id_restriction(harness: Harness):
+    """只读 PAT 走的是另一条认证分支，必须同样挡住。"""
+    raw = await harness.make_pat(harness.alice)
+    response = await harness.client.get(
+        f"/issues?task_id={harness.task.id}", headers={"Authorization": f"Bearer {raw}"}
+    )
+    assert response.status_code == 404, response.text
+
+
+async def test_pat_owner_still_lists_own_issues(harness: Harness):
+    raw = await harness.make_pat(harness.bob)
+    response = await harness.client.get(
+        f"/issues?task_id={harness.task.id}", headers={"Authorization": f"Bearer {raw}"}
+    )
+    assert response.status_code == 200, response.text
+    assert [item["id"] for item in response.json()["results"]] == [harness.issue.id]
+
+
+async def test_comments_task_scope_is_not_loosened(harness: Harness):
+    """评论列表本来就校验 job/issue，回归一次防止被同批改动带偏。"""
+    response = await harness.client.get(
+        f"/comments?job_id={harness.job.id}", headers=harness.auth(harness.alice)
+    )
+    assert response.status_code == 404, response.text
