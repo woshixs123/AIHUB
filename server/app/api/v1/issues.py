@@ -43,12 +43,14 @@ def _page(results: list[Any], total: int | None = None) -> dict[str, Any]:
 def _user_json(user: User | None) -> dict[str, Any] | None:
     if user is None:
         return None
-    # cvat-core 的 User 构造会读这几个字段，缺 first/last_name 只是显示为空
+    # cvat-core 的 User 构造会读这几个字段。姓名不能写死空串：上游透传
+    # first_name / last_name，外部脚本（以及将来任何按姓名展示的地方）拿到空串
+    # 只会以为「这个人没填姓名」。
     return {
         "id": user.id,
         "username": user.username,
-        "first_name": "",
-        "last_name": "",
+        "first_name": user.first_name or "",
+        "last_name": user.last_name or "",
         "email": user.email or "",
     }
 

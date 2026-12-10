@@ -347,3 +347,36 @@ async def test_invisible_issue_is_404_not_403(harness: Harness):
         f"/issues/{harness.issue.id}", headers=harness.auth(harness.alice)
     )
     assert response.status_code == 404, response.text
+
+
+# --------------------------------------------------------------------------- #
+# 5. owner 的姓名透传（不再写死空串）
+# --------------------------------------------------------------------------- #
+
+
+async def test_owner_full_name_is_passed_through(harness: Harness):
+    harness.bob.first_name = "三"
+    harness.bob.last_name = "张"
+    await harness.session.commit()
+
+    response = await harness.client.get(
+        f"/issues?job_id={harness.job.id}", headers=harness.auth(harness.bob)
+    )
+    assert response.status_code == 200, response.text
+    owner = response.json()["results"][0]["owner"]
+    assert (owner["first_name"], owner["last_name"]) == ("三", "张")
+
+    comments = await harness.client.get(
+        f"/comments?job_id={harness.job.id}", headers=harness.auth(harness.bob)
+    )
+    author = comments.json()["results"][0]["owner"]
+    assert (author["first_name"], author["last_name"]) == ("三", "张")
+
+
+async def test_owner_without_full_name_still_gets_empty_strings(harness: Harness):
+    """没填姓名时给空串而不是 null，前端 `first_name || username` 这类写法才安全。"""
+    response = await harness.client.get(
+        f"/issues?job_id={harness.job.id}", headers=harness.auth(harness.bob)
+    )
+    owner = response.json()["results"][0]["owner"]
+    assert (owner["first_name"], owner["last_name"]) == ("", "")
