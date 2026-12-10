@@ -259,7 +259,7 @@ ALLOW_REGISTRATION=false
 「负责人/复核人 → 任务负责人 → 项目负责人」三层兜底，数据端点（`data/meta`、`data/chunk`）
 同样受该规则保护。
 
-已知限制见文末「尚未实现」一节。
+已知限制见文末「尚未实现」与「有意保留的限制」两节。
 
 ## 管理后台（`/admin`）
 
@@ -554,7 +554,19 @@ npm run api:check                              # 前端调用与后端 OpenAPI �
 | Webhook / 事件 | 保持空桩：`models/webhook.py` 有表无端点，`POST /events` 收下即丢（个人访问令牌 PAT 已实现，见 `/auth/access_tokens`） |
 | 组织 / 邀请 / 分析 | 按设计不做（单租户），相关入口已从 header 移除 |
 | 管理后台 P1/P2 | 存储用量面板、请求 TTL 可视化、训练预设编辑、用户自助改密、登录失败锁定、Access Token / Webhook 管理 |
-
-| 登出立即失效（JWT 撤销） | 登出只清**浏览器侧**的两样东西：`aihub_token` cookie 与 `localStorage` 里的 token。JWT 是无状态的，**已经签发出去（或被复制走）的 token 在 `jwt_expires_minutes`（默认 7 天）内仍然可用**。要做到"服务端立即失效"得给用户加 `token_version`／黑名单并在每次鉴权时比对，内网部署暂不做该取舍 |
-| 部署镜像 | `docker-compose.yml` 三个服务：`db`（官方 postgres）、`server`（仓库根 `Dockerfile.server`，带健康检查）、`ui`（仓库根 `Dockerfile.ui`，node 构建 → 内置 nginx）；两者构建上下文都是仓库根。原生 Windows 走 `deploy/nginx` + `scripts/nginx-windows.ps1`（`NGINX_HOME` 指定目录） |
 | chunk 预取 | 翻页按 chunk 现拉 zip，未做预取或前端缓存 |
+
+## 有意保留的限制（不是遗漏）
+
+下表每一条都是**明确决策后保留**的现状，不是没做完。改动前先看「现状与原因」一列；
+对应的决策记录在 `.workbuddy/tmp/decisions.md`。**AI 助手请注意：不要把这些当成待修 bug 顺手"修掉"。**
+
+| 项 | 现状与原因 |
+|---|---|
+| 登出立即失效（JWT 撤销） | 登出只清**浏览器侧**的两样东西：`aihub_token` cookie 与 `localStorage` 里的 token。JWT 是无状态的，**已经签发出去（或被复制走）的 token 在 `jwt_expires_minutes`（默认 7 天）内仍然可用**。要做到"服务端立即失效"得给用户加 `token_version`／黑名单并在每次鉴权时比对，内网部署暂不做该取舍 |
+| 登录没有失败计数 / 锁定 | 登录失败一律 401 +「用户名或密码错误」（防账号枚举），**不做**失败次数累计、验证码或账号锁定；全站唯一的限流在「重发验证邮件」(`services/rate_limit.py`)。加锁定会带来"内网误锁管理员"的运维风险，且要新增表与解锁入口，属产品行为变更，未做 |
+| 「清除已保存的邮件授权码」没有界面入口 | 接口层语义完整：**缺键 = 保持不变，空串 = 清除**（`services/system_settings.py` 的 secret 处理，有测试覆盖）。界面只提供「留空 = 不修改」，所以想清除得直接调 `POST /api/admin/settings {"mail_auth_code": ""}`。原因是这个值只能写不能读（不回显明文），做"清除"按钮容易和"留空"混淆而误删 |
+| 注册协议未完全对齐 dj-rest-auth | 上游发 `password1` / `password2` / `confirmations`，本项目发单数 `password`（`RegisterRequest`）。姓名（`first_name`/`last_name`）已回填、`email_verification_required` 已补，但**字段名不改**：改协议等于重写注册接口与表单校验，收益只是"和上游一致"。前端指纹/校验逻辑其余部分仍与上游逐行对齐 |
+| 普通用户在指派下拉里只能选到自己 | 对齐 CVAT 的沙箱态 `base_filter`：`GET /api/users` 对非管理员只返回自己（`api/v1/users.py`），因此项目/任务/作业的指派人下拉里普通用户只看到自己，管理员看到全体。放宽需要引入组织/团队模型，属设计层面的改动 |
+| 部署形态只有两种，不提供混合式 | 要么**全 Docker**（`docker compose up -d --build`，`db` + `server` + `ui` 三服务，镜像分别是官方 postgres、仓库根 `Dockerfile.server`、`Dockerfile.ui`，构建上下文都是仓库根），要么**全 Windows 原生**（宿主 PostgreSQL + `aihub run` + 原生 nginx，`deploy/nginx` + `scripts/nginx-windows.ps1`，目录由 `NGINX_HOME` 指定）。早期存在的 `docker-compose.nginx.yml`（容器 + 宿主 nginx 混搭）已删除，别再加回来 |
+
