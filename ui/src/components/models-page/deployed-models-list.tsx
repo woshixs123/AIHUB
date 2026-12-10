@@ -6,9 +6,7 @@
 import React from 'react';
 import { Row, Col } from 'antd/lib/grid';
 import Pagination from 'antd/lib/pagination';
-import { useDispatch } from 'react-redux';
 import { MLModel } from 'cvat-core-wrapper';
-import { getModelsAsync } from 'actions/models-actions';
 import dimensions from 'utils/dimensions';
 import BulkWrapper from 'components/bulk-wrapper';
 import { ModelsQuery, SelectedResourceType } from 'reducers';
@@ -19,11 +17,13 @@ interface Props {
     query: ModelsQuery;
     models: MLModel[];
     totalCount: number;
+    onChangePage: (page: number, pageSize: number) => void;
 }
 
 export default function DeployedModelsListComponent(props: Readonly<Props>): JSX.Element {
-    const dispatch = useDispatch();
-    const { query, models, totalCount } = props;
+    const {
+        query, models, totalCount, onChangePage,
+    } = props;
     const { page, pageSize } = query;
 
     const groupedModels = models.reduce(
@@ -73,13 +73,7 @@ export default function DeployedModelsListComponent(props: Readonly<Props>): JSX
             <Row justify='center' align='middle' className='cvat-resource-pagination-wrapper'>
                 <Pagination
                     className='cvat-models-pagination'
-                    onChange={(newPage: number, newPageSize: number) => {
-                        dispatch(getModelsAsync({
-                            ...query,
-                            page: newPage,
-                            pageSize: newPageSize,
-                        }));
-                    }}
+                    onChange={onChangePage}
                     total={totalCount}
                     current={page}
                     pageSize={pageSize}
