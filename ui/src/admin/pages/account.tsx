@@ -5,7 +5,7 @@
 // 以及多出来的「账号策略」卡片（对应 CVAT 的 ACCOUNT_* 配置）。
 // i18n: 上游无对应（本项目新增）——本目录英文文案均为自撰。
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MoreHorizontal, Plus, RefreshCw, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -52,6 +52,7 @@ import {
     TableRow,
 } from '@admin/components/ui/table';
 import { type AdminOverview, type AdminUser, type CurrentUser, adminApi } from '../api';
+import { releaseBodyPointerEvents } from '../lib/pointer-events';
 import { markKey } from 'i18n/mark-key';
 
 const PAGE_SIZE = 10;
@@ -97,6 +98,54 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
     const [newPassword, setNewPassword] = useState('');
     const [deleteFor, setDeleteFor] = useState<AdminUser | null>(null);
     const [busy, setBusy] = useState(false);
+
+    // 行内 ⋮ 菜单：受控。（菜单开着时打开 Dialog 会让 Dialog 把 body 的
+    // pointer-events:none 记成「原值」，关闭后整页点不动，见 lib/pointer-events.ts）
+    const [menuFor, setMenuFor] = useState<number | null>(null);
+    const pendingDialog = useRef<(() => void) | null>(null);
+
+    /** 菜单项动作：先关菜单，等菜单真正卸载后再打开 Dialog。 */
+    const openFromMenu = useCallback((open: () => void) => {
+        pendingDialog.current = open;
+        setMenuFor(null);
+    }, []);
+
+    useEffect(() => {
+        if (menuFor !== null || !pendingDialog.current) return undefined;
+        let frame = 0;
+        const startedAt = performance.now();
+        const waitForMenuGone = () => {
+            // 菜单关闭有 ~150ms 动画：期间内容还在 DOM 里；而且它的 DismissableLayer
+            // 是在 passive effect 的 cleanup 里才把 body 的 pointer-events 还原的，
+            // 所以「DOM 里没有 role=menu」还不够，必须等到 body 真的不再是 none。
+            const menuStillThere = document.querySelector('[role="menu"]');
+            const bodyStillDisabled = document.body.style.pointerEvents === 'none';
+            if ((menuStillThere || bodyStillDisabled) && performance.now() - startedAt < 600) {
+                frame = requestAnimationFrame(waitForMenuGone);
+                return;
+            }
+            const open = pendingDialog.current;
+            pendingDialog.current = null;
+            open?.();
+        };
+        frame = requestAnimationFrame(waitForMenuGone);
+        return () => cancelAnimationFrame(frame);
+    }, [menuFor]);
+
+    const closeEdit = useCallback(() => {
+        setEdit(null);
+        releaseBodyPointerEvents();
+    }, []);
+
+    const closePassword = useCallback(() => {
+        setPasswordFor(null);
+        releaseBodyPointerEvents();
+    }, []);
+
+    const closeDelete = useCallback(() => {
+        setDeleteFor(null);
+        releaseBodyPointerEvents();
+    }, []);
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -175,6 +224,7 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                 toast.success(t('Saved'));
             }
             setEdit(null);
+            releaseBodyPointerEvents();
             await load();
             onChanged();
         } catch (err) {
@@ -190,7 +240,7 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
         try {
             await adminApi.resetPassword(passwordFor.id, newPassword);
             toast.success(t('Password for {{username}} reset', { username: passwordFor.username }));
-            setPasswordFor(null);
+            closePassword();
             setNewPassword('');
         } catch (err) {
             toast.error((err as Error).message);
@@ -233,7 +283,7 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
         try {
             await adminApi.deleteUser(deleteFor.id);
             toast.success(t('Deleted {{username}}', { username: deleteFor.username }));
-            setDeleteFor(null);
+            closeDelete();
             await load();
             onChanged();
         } catch (err) {
@@ -420,7 +470,10 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                                         {`${item.project_count}/${item.task_count}`}
                                     </TableCell>
                                     <TableCell>
-                                        <DropdownMenu>
+                                        <DropdownMenu
+                                            open={menuFor === item.id}
+                                            onOpenChange={(open) => setMenuFor(open ? item.id : null)}
+                                        >
                                             <DropdownMenuTrigger asChild>
                                                 <Button variant='ghost' size='icon' className='size-8'>
                                                     <MoreHorizontal />
@@ -428,13 +481,13 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                                                 </Button>
                                             </DropdownMenuTrigger>
                                             <DropdownMenuContent align='end'>
-                                                <DropdownMenuItem onClick={() => openEdit(item)}>
+                                                <DropdownMenuItem onClick={() => openFromMenu(() => openEdit(item))}>
                                                     {t('Edit')}
                                                 </DropdownMenuItem>
-                                                <DropdownMenuItem onClick={() => {
+                                                <DropdownMenuItem onClick={() => openFromMenu(() => {
                                                     setPasswordFor(item);
                                                     setNewPassword('');
-                                                }}>
+                                                })}>
                                                     {t('Reset password')}
                                                 </DropdownMenuItem>
                                                 <DropdownMenuItem onClick={() => toggleActive(item)}>
@@ -444,7 +497,7 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                                                 <DropdownMenuItem
                                                     variant='destructive'
                                                     disabled={item.id === user?.id}
-                                                    onClick={() => setDeleteFor(item)}
+                                                    onClick={() => openFromMenu(() => setDeleteFor(item))}
                                                 >
                                                     {t('Delete account')}
                                                 </DropdownMenuItem>
@@ -489,7 +542,7 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                 </CardContent>
             </Card>
 
-            <Dialog open={Boolean(edit)} onOpenChange={(open) => { if (!open) setEdit(null); }}>
+            <Dialog open={Boolean(edit)} onOpenChange={(open) => { if (!open) closeEdit(); }}>
                 <DialogContent>
                     <DialogHeader>
                         <DialogTitle>
@@ -545,13 +598,13 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                         </div>
                     </div>
                     <DialogFooter>
-                        <Button variant='outline' onClick={() => setEdit(null)}>{t('Cancel')}</Button>
+                        <Button variant='outline' onClick={closeEdit}>{t('Cancel')}</Button>
                         <Button onClick={submitEdit} disabled={busy}>{t('Save')}</Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
 
-            <Dialog open={Boolean(passwordFor)} onOpenChange={(open) => { if (!open) setPasswordFor(null); }}>
+            <Dialog open={Boolean(passwordFor)} onOpenChange={(open) => { if (!open) closePassword(); }}>
                 <DialogContent>
                     <DialogHeader>
                         <DialogTitle>{t('Reset password')}</DialogTitle>
@@ -569,7 +622,7 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                         />
                     </div>
                     <DialogFooter>
-                        <Button variant='outline' onClick={() => setPasswordFor(null)}>{t('Cancel')}</Button>
+                        <Button variant='outline' onClick={closePassword}>{t('Cancel')}</Button>
                         <Button onClick={submitPassword} disabled={busy || !newPassword}>
                             {t('Confirm reset')}
                         </Button>
@@ -577,7 +630,7 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                 </DialogContent>
             </Dialog>
 
-            <Dialog open={Boolean(deleteFor)} onOpenChange={(open) => { if (!open) setDeleteFor(null); }}>
+            <Dialog open={Boolean(deleteFor)} onOpenChange={(open) => { if (!open) closeDelete(); }}>
                 <DialogContent>
                     <DialogHeader>
                         <DialogTitle>{t('Delete account')}</DialogTitle>
@@ -587,7 +640,7 @@ export default function AccountPage({ user, overview, onChanged }: Props) {
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter>
-                        <Button variant='outline' onClick={() => setDeleteFor(null)}>{t('Cancel')}</Button>
+                        <Button variant='outline' onClick={closeDelete}>{t('Cancel')}</Button>
                         <Button variant='destructive' onClick={remove} disabled={busy}>{t('Delete')}</Button>
                     </DialogFooter>
                 </DialogContent>
