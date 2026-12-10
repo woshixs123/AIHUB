@@ -21,7 +21,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.api.deps import CurrentUser, DbSession
 from app.core.i18n import api_error
@@ -112,6 +112,20 @@ async def _owners(db: DbSession, ids: set[int]) -> dict[int, User]:
     return {u.id: u for u in rows}
 
 
+async def _issue_visible(issue: Issue, user: User, db: DbSession) -> bool:
+    """问题单本身的可见性：本人提出的永远可见，其余看作业。
+
+    为什么单独一层而不是直接 require_job：人被从作业上撤下来（换负责人）之后，
+    他之前提的问题仍然要能看到并继续回复——否则提出问题的人被调走，问题就成了
+    没人能处理的孤儿。上游 base_filter 里 owner 也是单独的一项
+    （cvat/apps/engine/rules/issues.rego）。
+    """
+    if user.role == "superuser" or issue.owner_id == user.id:
+        return True
+    job = await db.get(Job, issue.job_id)
+    return job is not None and await is_job_visible(job, user, db)
+
+
 # ---------------------------------------------------------------------------
 # issues
 # ---------------------------------------------------------------------------
@@ -143,7 +157,9 @@ async def list_issues(
         job_ids = list(await db.scalars(select(Job.id).where(Job.task_id == task_id)))
         stmt = stmt.where(Issue.job_id.in_(job_ids or [-1]))
     elif allowed is not None:
-        stmt = stmt.where(Issue.job_id.in_(allowed or [-1]))
+        # 「作业可见」之外，本人创建的问题单始终可见：人被从作业上撤下来之后，
+        # 之前提过的问题不该凭空消失（上游 base_filter 的第一项就是 owner）。
+        stmt = stmt.where(or_(Issue.job_id.in_(allowed or [-1]), Issue.owner_id == user.id))
 
     if frame_id is not None:
         stmt = stmt.where(Issue.frame == frame_id)
@@ -249,12 +265,12 @@ async def list_comments(
         stmt = stmt.where(Issue.job_id == job_id)
     elif issue_id is not None:
         issue = await db.get(Issue, issue_id)
-        if issue is None:
+        if issue is None or not await _issue_visible(issue, user, db):
             raise api_error(status.HTTP_404_NOT_FOUND, "issue.not_found")
-        await require_job(await db.get(Job, issue.job_id), user, db)
         stmt = stmt.where(Comment.issue_id == issue_id)
     elif allowed is not None:
-        stmt = stmt.where(Issue.job_id.in_(allowed or [-1]))
+        # 与问题单列表同一口径：自己提过的问题，其回复也要一直看得到。
+        stmt = stmt.where(or_(Issue.job_id.in_(allowed or [-1]), Issue.owner_id == user.id))
 
     if id is not None:
         stmt = stmt.where(Comment.id == id)
@@ -271,10 +287,7 @@ async def create_comment(payload: dict, db: DbSession, user: CurrentUser) -> dic
         raise api_error(status.HTTP_400_BAD_REQUEST, "issue.required")
 
     issue = await db.get(Issue, issue_id)
-    if issue is None:
-        raise api_error(status.HTTP_404_NOT_FOUND, "issue.not_found")
-    job = await db.get(Job, issue.job_id)
-    if job is None or not await is_job_visible(job, user, db):
+    if issue is None or not await _issue_visible(issue, user, db):
         raise api_error(status.HTTP_404_NOT_FOUND, "issue.not_found")
 
     comment = Comment(

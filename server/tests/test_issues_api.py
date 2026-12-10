@@ -180,3 +180,56 @@ async def test_comments_task_scope_is_not_loosened(harness: Harness):
         f"/comments?job_id={harness.job.id}", headers=harness.auth(harness.alice)
     )
     assert response.status_code == 404, response.text
+
+
+# --------------------------------------------------------------------------- #
+# 2. 问题创建者始终可见（人被从作业上撤下来之后）
+# --------------------------------------------------------------------------- #
+
+
+async def _reassign(harness: Harness, new_owner: User) -> None:
+    """把 bob 从项目 / 任务 / 作业上全部换成别人。"""
+    harness.project.owner_id = new_owner.id
+    harness.task.owner_id = new_owner.id
+    harness.job.assignee_id = new_owner.id
+    await harness.session.commit()
+
+
+async def test_issue_owner_keeps_listing_after_reassignment(harness: Harness):
+    await _reassign(harness, harness.alice)
+    response = await harness.client.get("/issues", headers=harness.auth(harness.bob))
+    assert response.status_code == 200, response.text
+    assert [item["id"] for item in response.json()["results"]] == [harness.issue.id]
+
+
+async def test_issue_owner_keeps_comments_after_reassignment(harness: Harness):
+    await _reassign(harness, harness.alice)
+
+    unfiltered = await harness.client.get("/comments", headers=harness.auth(harness.bob))
+    assert unfiltered.status_code == 200, unfiltered.text
+    assert [item["id"] for item in unfiltered.json()["results"]] == [harness.comment.id]
+
+    by_issue = await harness.client.get(
+        f"/comments?issue_id={harness.issue.id}", headers=harness.auth(harness.bob)
+    )
+    assert by_issue.status_code == 200, by_issue.text
+    assert [item["id"] for item in by_issue.json()["results"]] == [harness.comment.id]
+
+
+async def test_issue_owner_can_still_reply_after_reassignment(harness: Harness):
+    await _reassign(harness, harness.alice)
+    response = await harness.client.post(
+        "/comments",
+        json={"issue": harness.issue.id, "message": "补充一下：右下角也多框了一格"},
+        headers=harness.auth(harness.bob),
+    )
+    assert response.status_code == 201, response.text
+
+
+async def test_explicit_job_filter_still_404_for_detached_owner(harness: Harness):
+    """无参列表放宽到「本人提出的」，但显式按 job 查仍然 404——那个作业确实不可见。"""
+    await _reassign(harness, harness.alice)
+    response = await harness.client.get(
+        f"/issues?job_id={harness.job.id}", headers=harness.auth(harness.bob)
+    )
+    assert response.status_code == 404, response.text
