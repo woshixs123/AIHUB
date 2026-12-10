@@ -45,6 +45,7 @@ from app.schemas.auth import (
     ChangePasswordRequest,
     LoginRequest,
     PasswordResetRequest,
+    RegisterOut,
     RegisterRequest,
     ResendVerificationRequest,
     ResetPasswordConfirmRequest,
@@ -171,7 +172,7 @@ def _password_reset_link(request: Request, user: User) -> str:
 
 @router.post(
     "/register",
-    response_model=Token,
+    response_model=RegisterOut,
     status_code=status.HTTP_201_CREATED,
     # 环境变量关闭注册时仍从 OpenAPI 里摘掉该路由：前端 cvat-ui 靠 schema 判断是否显示
     # 「注册账号」入口（reducers/server-api-reducer.ts）。后台的运行时开关只能靠 403 生效，
@@ -183,7 +184,7 @@ async def register(
     request: Request,
     response: Response,
     db: DbSession,
-) -> Token:
+) -> RegisterOut:
     cfg = await system_settings.load(db)
     if not cfg["allow_registration"]:
         raise api_error(
@@ -226,14 +227,30 @@ async def register(
             logger.warning("验证邮件发送失败，账号 %s 自动置为已验证：%s", user.username, exc)
             user.is_email_verified = True
             await db.commit()
-    return token
+    return RegisterOut(
+        access_token=token.access_token,
+        token_type=token.token_type,
+        username=user.username,
+        email=user.email or "",
+        first_name=user.first_name,
+        last_name=user.last_name,
+        # 以库里的最终状态为准：自动置为已验证时这里是 False
+        email_verification_required=not user.is_email_verified,
+    )
 
 
 @router.post("/login", response_model=Token)
 async def login(
     payload: LoginRequest, request: Request, response: Response, db: DbSession
 ) -> Token:
-    user = await db.scalar(select(User).where(User.username == payload.username))
+    # 上游 ACCOUNT_LOGIN_METHODS = {"username", "email"}，两种凭据都能登录。
+    # 邮箱按不区分大小写匹配（Django 的 User 用 EmailField + 唯一约束，比较也忽略大小写）。
+    if payload.username and payload.username.strip():
+        user = await db.scalar(select(User).where(User.username == payload.username.strip()))
+    else:
+        email = (payload.email or "").strip().lower()
+        user = await db.scalar(select(User).where(func.lower(User.email) == email))
+    # 失败一律同一个错误、同一个状态码：不区分「账号不存在」与「密码错误」，避免枚举账号。
     if user is None or not verify_password(payload.password, user.password_hash):
         raise api_error(status.HTTP_401_UNAUTHORIZED, "auth.bad_credentials")
     if not user.is_active:

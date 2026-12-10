@@ -29,6 +29,7 @@ import { SerializedEvent } from './event';
 import { RQStatus, StorageLocation, WebhookSourceType } from './enums';
 import { isEmail, isResourceURL } from './common';
 import config from './config';
+import { stringifyDetail } from './error-format';
 import { ServerError } from './exceptions';
 import { t } from './i18n';
 
@@ -218,10 +219,12 @@ function generateError(errorData: AxiosError): ServerError {
 
         if (errorData.response.status >= 400 && errorData.response.data) {
             // serializer.ValidationError
+            // 说明：本项目后端是 FastAPI，校验失败是 {"detail":[{type,loc,msg}]}。
+            // 统一交给 stringifyDetail 转成人能读的文本，避免 [object Object]。
 
             if (Array.isArray(errorData.response.data)) {
                 return new ServerError(
-                    errorData.response.data.join('\n\n'),
+                    stringifyDetail(errorData.response.data),
                     errorData.response.status,
                 );
             }
@@ -241,7 +244,7 @@ function generateError(errorData: AxiosError): ServerError {
 
                 for (const field of generalFields) {
                     if (field in errorData.response.data) {
-                        const message = errorData.response.data[field].toString();
+                        const message = stringifyDetail(errorData.response.data[field]);
                         return new ServerError(
                             generalFieldsHelpers[message] || message,
                             errorData.response.status,
@@ -251,7 +254,7 @@ function generateError(errorData: AxiosError): ServerError {
 
                 // serializers fields
                 const message = Object.keys(errorData.response.data).map((key) => (
-                    `**${key}**: ${errorData.response.data[key].toString()}`
+                    `**${key}**: ${stringifyDetail(errorData.response.data[key])}`
                 )).join('\n\n');
                 return new ServerError(message, errorData.response.status);
             }
@@ -473,9 +476,13 @@ async function register(
 ): Promise<SerializedRegister> {
     let response = null;
     try {
-        // AIHUB 后端 register 仅需 username/password/email
+        // 上游发的是 username/first_name/last_name/email/password1/password2/confirmations
+        // （cvat-core/src/server-proxy.ts:537-545）。本项目后端的注册 schema 用 password，
+        // 姓名字段与上游同名 —— 以前只发了三件套，姓名在 core 层就被丢掉了。
         response = await Axios.post(`${config.backendAPI}/auth/register`, {
             username,
+            first_name: firstName,
+            last_name: lastName,
             email,
             password,
         });

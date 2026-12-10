@@ -137,6 +137,8 @@ function RegisterFormComponent(props: Props): JSX.Element {
                     onSubmit({
                         ...(Object.fromEntries(rest) as any as RegisterData),
                         ...(predefinedEmail ? { email: predefinedEmail } : {}),
+                        // antd 的 email 规则不做 trim（上游同）：收尾再兜一次，含全角空格
+                        ...(typeof values.email === 'string' ? { email: values.email.trim() } : {}),
                         confirmations,
                     });
                 }}
@@ -176,6 +178,10 @@ function RegisterFormComponent(props: Props): JSX.Element {
                     className='cvat-credentials-form-item'
                     name='email'
                     rules={validationRules.email}
+                    // 校验规则与上游一致（不额外放宽），只把首尾空白去掉：
+                    // 带尾随空格时 antd 的 email 规则必然报「格式不正确」，
+                    // 而用户肉眼看不出来（例如复制粘贴带来的空格）。
+                    normalize={(value: string) => (typeof value === 'string' ? value.trim() : value)}
                 >
                     <CVATSigningInput
                         id='email'

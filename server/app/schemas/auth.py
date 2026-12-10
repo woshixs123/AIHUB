@@ -2,12 +2,27 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class LoginRequest(BaseModel):
-    username: str
+    """登录凭据。
+
+    上游用 ``ACCOUNT_LOGIN_METHODS = {"username", "email"}``（`cvat/settings/base.py`）
+    配合 allauth 的登录序列化器，用户名和邮箱都能登录；前端登录框的 placeholder
+    也是「邮箱或用户名」，凭据里含 ``@`` 就发 ``email``，否则发 ``username``
+    （`cvat-core/src/server-proxy.ts:558`，本项目同）。这里两个字段都收，至少给一个。
+    """
+
+    username: str | None = None
+    email: str | None = None
     password: str
+
+    @model_validator(mode="after")
+    def _require_one_credential(self) -> LoginRequest:
+        if not (self.username and self.username.strip()) and not (self.email and self.email.strip()):
+            raise ValueError("username 或 email 必须提供其中一个")
+        return self
 
 
 class RegisterRequest(BaseModel):
@@ -23,6 +38,24 @@ class RegisterRequest(BaseModel):
 class Token(BaseModel):
     access_token: str
     token_type: str = "bearer"
+
+
+class RegisterOut(Token):
+    """注册成功的响应。
+
+    上游 ``RegisterViewEx`` 返回 SerializedUser，前端读
+    ``registeredUser.email`` 与 ``email_verification_required``
+    （`ui/src/actions/auth-actions.ts::registerAsync`）。本项目原来只回 Token，
+    字段缺失时 `!undefined === true`，前端一律当成「已验证」，强制验证时会误判。
+    """
+
+    username: str
+    email: str = ""
+    first_name: str = ""
+    last_name: str = ""
+    # 反映**最终**状态：强制验证但邮件发不出去时后端会自动置为已验证（auth.py 的兜底），
+    # 这里必须跟着变，否则前端会把可登录的账号引导到「等邮件」页面。
+    email_verification_required: bool = False
 
 
 class ChangePasswordRequest(BaseModel):
