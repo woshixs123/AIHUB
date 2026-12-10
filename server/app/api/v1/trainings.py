@@ -278,6 +278,44 @@ async def download_weights(run_id: int, db: DbSession, user: CurrentUser) -> Fil
     )
 
 
+@router.get("/{run_id}/metrics")
+async def training_metrics(run_id: int, db: DbSession, user: CurrentUser) -> dict:
+    """逐 epoch 的 mAP / loss 曲线（解析 ultralytics 写的 results.csv）。"""
+    run = await _get_visible_run(db, user, run_id)
+    return training.read_metrics(run)
+
+
+@router.post("/{run_id}/export")
+async def export_training(
+    run_id: int,
+    db: DbSession,
+    user: CurrentUser,
+    fmt: str = Query(default="onnx", alias="format"),
+) -> dict:
+    """把 best.pt 导出成 onnx（落盘在权重旁边，幂等）。"""
+    if fmt != "onnx":
+        raise api_error(status.HTTP_400_BAD_REQUEST, "training.export_format")
+    run = await _get_visible_run(db, user, run_id)
+    try:
+        path = await run_in_threadpool(training.export_onnx, run)
+    except training.TrainingError as exc:
+        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
+    return {"format": "onnx", "file": path.name, "size_bytes": path.stat().st_size}
+
+
+@router.get("/{run_id}/onnx")
+async def download_onnx(run_id: int, db: DbSession, user: CurrentUser) -> FileResponse:
+    run = await _get_visible_run(db, user, run_id)
+    path = training.onnx_path(run)
+    if not path.is_file():
+        raise api_error(status.HTTP_404_NOT_FOUND, "training.no_onnx")
+    return FileResponse(
+        path,
+        filename=f"{run.name}_{run.id}.onnx",
+        media_type="application/octet-stream",
+    )
+
+
 @router.delete("/{run_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_training(run_id: int, db: DbSession, user: CurrentUser) -> None:
     run = await _get_visible_run(db, user, run_id)

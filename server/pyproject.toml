@@ -38,9 +38,11 @@ train = [
     "psutil>=5.9",
     # models_api.py 的 ALLOWED_SUFFIXES 允许上传 .onnx，而 ultralytics 加载 .onnx 走
     # nn/backends/onnx.py（onnxruntime.InferenceSession）。缺它会「上传成功、推理报
-    # ModuleNotFoundError」，所以必须跟训练这组一起装。onnx 包本身只用于导出，本项目
-    # 没有导出功能，不装。
+    # ModuleNotFoundError」，所以必须跟训练这组一起装。
     "onnxruntime>=1.20",
+    # 训练产物导出 ONNX（训练页的「导出 onnx」按钮）：ultralytics 导出时会 import onnx
+    # 校验计算图，只装 onnxruntime 不够。体积几十 MB，归到训练这组。
+    "onnx>=1.17",
 ]
 
 [dependency-groups]

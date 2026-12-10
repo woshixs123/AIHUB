@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import csv
 import json
 import os
 import subprocess
 import sys
+import threading
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -338,6 +340,148 @@ async def cancel_run(db: AsyncSession, run: TrainingRun) -> TrainingRun:
     await db.commit()
     await db.refresh(run)
     return run
+
+
+# 每个 run 一把导出锁：连点「导出 onnx」不该同时起两个 ultralytics 导出
+_EXPORT_LOCKS: dict[int, threading.Lock] = {}
+_EXPORT_GUARD = threading.Lock()
+
+
+def _export_lock(run_id: int) -> threading.Lock:
+    with _EXPORT_GUARD:
+        return _EXPORT_LOCKS.setdefault(run_id, threading.Lock())
+
+
+def onnx_path(run: TrainingRun) -> Path:
+    return run_dir(run.id) / "train" / "weights" / "best.onnx"
+
+
+def best_weights(run: TrainingRun) -> Path | None:
+    """训练产出的 best.pt：优先用已登记到库里的路径，没有就看运行目录。
+
+    看运行目录是给「刚跑完、还没 synchronize 完」与「旧 run 的 weights_ref 为空」
+    留的后路；两者都没有就是真的没有产物。
+    """
+    if run.weights_ref and Path(run.weights_ref).is_file():
+        return Path(run.weights_ref)
+    candidate = run_dir(run.id) / "train" / "weights" / "best.pt"
+    return candidate if candidate.is_file() else None
+
+
+def export_onnx(run: TrainingRun) -> Path:
+    """把 best.pt 导出成 best.onnx（同目录），返回路径。阻塞，调用方放线程池。"""
+    target = onnx_path(run)
+    if target.is_file() and target.stat().st_size > 0:
+        return target
+
+    weights = best_weights(run)
+    if weights is None:
+        raise TrainingError("training.no_weights")
+
+    with _export_lock(run.id):
+        if target.is_file() and target.stat().st_size > 0:
+            return target
+        try:
+            from ultralytics import YOLO
+        except ImportError as exc:
+            raise TrainingError("training.deps_missing") from exc
+        try:
+            # device="cpu"：导出只是跑一遍前向做 ONNX tracing，不需要占 GPU，
+            # 也不该和正在跑的其它训练抢显存。
+            exported = YOLO(str(weights)).export(
+                format="onnx",
+                imgsz=int((run.config or {}).get("imgsz") or 640),
+                device="cpu",
+                verbose=False,
+            )
+        except Exception as exc:  # noqa: BLE001 导出失败统一转业务错误
+            raise TrainingError("training.onnx_failed", error=str(exc)) from exc
+        produced = Path(str(exported))
+        if produced.resolve() != target.resolve() and produced.is_file():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            produced.replace(target)
+        if not target.is_file():
+            raise TrainingError("training.onnx_failed", error=str(exported))
+        return target
+
+
+# results.csv 里的列名 → 前端曲线用的短名。分割模型只有 (B) 与 (M) 两套指标，
+# 检测模型只有 (B)，所以每个指标都给一组候选列，取第一个存在的。
+_METRIC_COLUMNS: dict[str, tuple[str, ...]] = {
+    "mAP50": ("metrics/mAP50(B)", "metrics/mAP50(M)"),
+    "mAP50-95": ("metrics/mAP50-95(B)", "metrics/mAP50-95(M)"),
+    "precision": ("metrics/precision(B)", "metrics/precision(M)"),
+    "recall": ("metrics/recall(B)", "metrics/recall(M)"),
+    "box_loss": ("train/box_loss",),
+    "cls_loss": ("train/cls_loss",),
+    "dfl_loss": ("train/dfl_loss",),
+    "seg_loss": ("train/seg_loss",),
+}
+
+
+def _to_float(value: str | None) -> float | None:
+    if value is None:
+        return None
+    text = value.strip()
+    if not text or text.lower() in ("nan", "none"):
+        return None
+    try:
+        return round(float(text), 6)
+    except ValueError:
+        return None
+
+
+def read_metrics(run: TrainingRun) -> dict:
+    """逐 epoch 的曲线数据，来自 ultralytics 写在运行目录的 results.csv。
+
+    state.json 只保留最新一轮，画不出趋势，所以必须读 csv。文件不存在（刚开始
+    训练 / 训练直接失败）时退回 state.json 的单点，前端至少能画一个点。
+    """
+    path = run_dir(run.id) / "train" / "results.csv"
+    epochs: list[int] = []
+    series: dict[str, list[float | None]] = {key: [] for key in _METRIC_COLUMNS}
+    source = "state"
+
+    if path.is_file():
+        try:
+            # 表头历史上带过前导空格（「    epoch,   train/box_loss」），统一 strip
+            with path.open("r", encoding="utf-8", newline="") as handle:
+                reader = csv.reader(handle)
+                header = [cell.strip() for cell in next(reader, [])]
+                indexes = {name: header.index(name) for name in header}
+                for row in reader:
+                    if not row:
+                        continue
+                    epoch_index = indexes.get("epoch")
+                    epoch = _to_float(row[epoch_index]) if epoch_index is not None else None
+                    if epoch is None:
+                        continue
+                    epochs.append(int(epoch))
+                    for key, candidates in _METRIC_COLUMNS.items():
+                        column = next((c for c in candidates if c in indexes), None)
+                        series[key].append(
+                            _to_float(row[indexes[column]]) if column else None
+                        )
+            source = "csv"
+        except (OSError, ValueError, StopIteration):
+            epochs, series = [], {key: [] for key in _METRIC_COLUMNS}
+
+    if not epochs:
+        state = read_state(run)
+        metrics = state.get("metrics") or {}
+        epoch = state.get("epoch")
+        if epoch is not None:
+            epochs = [int(epoch)]
+            for key in _METRIC_COLUMNS:
+                series[key] = [metrics.get(key)]
+        source = "state"
+
+    return {
+        "epochs": epochs,
+        "series": series,
+        "source": source,
+        "epochs_total": int((run.config or {}).get("epochs") or (run.metrics or {}).get("epochs") or 0),
+    }
 
 
 async def watch_loop() -> None:

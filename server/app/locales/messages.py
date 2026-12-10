@@ -480,18 +480,6 @@ MESSAGES: dict[str, dict[str, str]] = {
         ),
     },
     # ---------------------------------------------------------------- 训练 / 推理
-    "training.model_yolo11n_label": {
-        "zh": "YOLO11n（最快，适合先跑通）",
-        "en": "YOLO11n (fastest, good for a first run)",
-    },
-    "training.model_yolo11s_label": {
-        "zh": "YOLO11s（速度/精度平衡）",
-        "en": "YOLO11s (balanced speed and accuracy)",
-    },
-    "training.model_yolo11m_label": {
-        "zh": "YOLO11m（更准，显存要求高）",
-        "en": "YOLO11m (more accurate, needs more VRAM)",
-    },
     "training.base_unknown": {
         "zh": "未知的基座权重：{name}",
         "en": "Unknown base weights: {name}",
@@ -509,6 +497,18 @@ MESSAGES: dict[str, dict[str, str]] = {
             "This image does not include the training dependencies (INSTALL_TRAIN=0), "
             "so base weights cannot be downloaded or used"
         ),
+    },
+    "training.export_format": {
+        "zh": "只支持导出 onnx 格式",
+        "en": "Only the onnx format can be exported",
+    },
+    "training.no_onnx": {
+        "zh": "这个训练还没有导出过 onnx，请先点「导出 onnx」",
+        "en": "This training has not been exported to onnx yet, click \"Export onnx\" first",
+    },
+    "training.onnx_failed": {
+        "zh": "导出 onnx 失败：{error}",
+        "en": "Failed to export onnx: {error}",
     },
     "training.download_failed": {
         "zh": "下载基座权重 {name} 失败，请检查这台机器能不能访问 GitHub",
