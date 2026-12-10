@@ -631,4 +631,5 @@ npm run api:check                              # 前端调用与后端 OpenAPI �
 | 注册协议未完全对齐 dj-rest-auth | 上游发 `password1` / `password2` / `confirmations`，本项目发单数 `password`（`RegisterRequest`）。姓名（`first_name`/`last_name`）已回填、`email_verification_required` 已补，但**字段名不改**：改协议等于重写注册接口与表单校验，收益只是"和上游一致"。前端指纹/校验逻辑其余部分仍与上游逐行对齐 |
 | 普通用户在指派下拉里只能选到自己 | 对齐 CVAT 的沙箱态 `base_filter`：`GET /api/users` 对非管理员只返回自己（`api/v1/users.py`），因此项目/任务/作业的指派人下拉里普通用户只看到自己，管理员看到全体。放宽需要引入组织/团队模型，属设计层面的改动 |
 | 只提供 Docker 部署，不提供原生/混合形态 | `docker-compose.yml` 是唯一入口（`db` + `server` + `ui`，两个自建镜像的构建上下文都是仓库根）。宿主机 PostgreSQL + `aihub run` + 原生 nginx 的 Windows 形态、以及只起 nginx 的 `docker-compose.nginx.yml` 混合形态都已删除——多套环境并存时同一个现象能对上三个根因。本机开发（`uv run aihub run` + `npm run dev:ui`）仍在文档里，但它不是部署方式 |
+| 问题单与评论列表不分页 | `GET /api/issues` / `GET /api/comments` 的 `next` 恒为 `null`，打开作业时一次拉完整个 job 的问题与回复（`session-implementation.ts` 的 `job.issues()` 就是一次请求）。上游走 DRF 分页；这里按「单个作业的问题通常几条到几十条」判断不值得引入分页参数，前端的 `fetchAll` 拿到 `null` 即视为结束，功能是对的。真涨到需要翻页时再补 `page` / `page_size`（可照 `api/v1/tokens.py` 的写法） |
 
