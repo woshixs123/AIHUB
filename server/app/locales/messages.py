@@ -157,6 +157,12 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "作业不存在",
         "en": "Job not found",
     },
+    # 指派 / 审核对象必须是已存在的用户（上游先取 user 再写，不存在的 id 是 400；
+    # 本项目直接写外键会撞 *_assignee_id_fkey 变成 500）
+    "engine.assignee_not_found": {
+        "zh": "指派的用户不存在",
+        "en": "The assigned user does not exist",
+    },
     # CVAT 删除权限由 rules/*.rego 判定，越权时是 DRF 的 "You do not have permission to perform this action."；
     # 本项目把「仅创建人或管理员」这一条规则的具体说法直接告诉用户
     "common.delete_owner_only": {

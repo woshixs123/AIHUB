@@ -14,6 +14,7 @@ from app.models import AnnotationGuide, Project, Task
 from app.schemas.common import Page
 from app.schemas.engine import ProjectCreate, ProjectOut, ProjectUpdate
 from app.services import guides as guide_storage
+from app.services.access import require_users_exist
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -114,9 +115,14 @@ async def update_project(
     project_id: int, payload: ProjectUpdate, db: DbSession, user: CurrentUser
 ) -> ProjectOut:
     project = await _get_visible_project(project_id, db, user)
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    await require_users_exist(db, changes.get("assignee_id"))
+    for field, value in changes.items():
         setattr(project, field, value)
     await db.commit()
+    # expire_on_commit=False 时 identity map 里的 assignee 关系仍是旧值，
+    # 显式刷新后再序列化，否则 PATCH 响应把前端选择框清空（库里的值是对的）。
+    await db.refresh(project, ["assignee"])
     updated = await _get_visible_project(project_id, db, user)
     return (await _attach_extras(db, [updated]))[0]
 

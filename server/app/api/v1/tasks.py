@@ -14,6 +14,7 @@ from app.models import AnnotationGuide, Job, Project, Task
 from app.schemas.common import Page
 from app.schemas.engine import TaskCreate, TaskOut, TaskUpdate
 from app.services import guides as guide_storage
+from app.services.access import require_users_exist
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -152,9 +153,14 @@ async def update_task(
     task_id: int, payload: TaskUpdate, db: DbSession, user: CurrentUser
 ) -> Task:
     task = await _get_visible_task(task_id, db, user)
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    await require_users_exist(db, changes.get("assignee_id"))
+    for field, value in changes.items():
         setattr(task, field, value)
     await db.commit()
+    # expire_on_commit=False：commit 后 identity map 里的 assignee 关系不会失效，
+    # 回读的 selectinload 也覆盖不了已加载的关系 —— 响应会带旧值，前端选择框变空。
+    await db.refresh(task, ["assignee"])
     return await _get_visible_task(task_id, db, user)
 
 

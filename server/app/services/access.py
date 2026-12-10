@@ -15,10 +15,26 @@ selectinload 取好了对象（避免序列化时触发懒加载报 MissingGreen
 from __future__ import annotations
 
 from fastapi import status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.i18n import api_error
 from app.models import Job, Project, Task, User
+
+
+async def require_users_exist(db: AsyncSession, *user_ids: int | None) -> None:
+    """校验「指派 / 审核」目标用户存在。
+
+    上游 `JobWriteSerializer.validate` / `ProjectWriteSerializer` 都是先取 user 再写，
+    不存在的 id 报 400；本项目直接把外键写进库，撞 `*_assignee_id_fkey` 变成 500。
+    传 null（取消指派）不校验。
+    """
+    ids = {user_id for user_id in user_ids if user_id is not None}
+    if not ids:
+        return
+    found = set(await db.scalars(select(User.id).where(User.id.in_(ids))))
+    if len(found) != len(ids):
+        raise api_error(status.HTTP_400_BAD_REQUEST, "engine.assignee_not_found")
 
 
 async def is_task_visible(task: Task, user: User, db: AsyncSession) -> bool:

@@ -5,7 +5,15 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
 from app.core.constants import CHUNK_SIZE, CHUNK_TYPE
 from app.schemas.user import UserOut
@@ -111,8 +119,30 @@ JobStateValue = Literal["new", "in progress", "completed", "rejected"]
 
 
 class JobUpdate(BaseModel):
-    assignee_id: int | None = None
-    reviewer_id: int | None = None
+    """对齐上游 `JobWriteSerializer`（`cvat/apps/engine/serializers.py:1346-1353`）。
+
+    上游的写字段是 ``assignee`` / ``stage`` / ``state``（没有 ``reviewer``），
+    cvat-core 的 ``Job.save()`` 也发 ``assignee``
+    （``cvat-core/src/session-implementation.ts:74-94``）。本项目原先只认
+    ``assignee_id``，Pydantic 默认 ``extra='ignore'`` 把 ``assignee`` 静默丢掉，
+    于是 PATCH 返回 200 但指派人永远改不掉。
+
+    这里用 ``validation_alias`` 同时收 ``assignee``（契约名）与 ``assignee_id``
+    （本项目旧名，保留兼容），内部字段名仍是列名 ``assignee_id``，
+    ``model_dump()`` 的结果可以直接 setattr 到 ORM 对象上。
+
+    ``extra='forbid'``：字段名对不上的问题要立刻变成 422，而不是静默成功。
+    已核对前端唯一调用点（``session-implementation.ts:75-94``）只发上述三个字段。
+    """
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    assignee_id: int | None = Field(
+        default=None, validation_alias=AliasChoices("assignee", "assignee_id")
+    )
+    reviewer_id: int | None = Field(
+        default=None, validation_alias=AliasChoices("reviewer", "reviewer_id")
+    )
     stage: JobStageValue | None = None
     state: JobStateValue | None = None
 
