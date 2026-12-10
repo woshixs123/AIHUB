@@ -13,8 +13,9 @@ from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DbSession
 from app.core.i18n import api_error
-from app.models import Asset, Job, Project, Task
+from app.models import Asset, Job, Task
 from app.services import storage
+from app.services.access import get_visible_project, get_visible_task, require_job
 
 router = APIRouter(tags=["previews"])
 
@@ -38,28 +39,22 @@ async def _first_asset(task_id: int, db: DbSession, start: int = 0) -> Asset | N
 
 
 @router.get("/tasks/{task_id}/preview")
-async def task_preview(
-    task_id: int, db: DbSession, _: CurrentUser
-) -> FileResponse:
-    if await db.get(Task, task_id) is None:
-        raise api_error(status.HTTP_404_NOT_FOUND, "task.not_found")
-    return _preview_response(await _first_asset(task_id, db))
+async def task_preview(task_id: int, db: DbSession, user: CurrentUser) -> FileResponse:
+    # 预览图就是首帧原图，必须与标注/数据接口同一套可见性判定，否则猜 id 就能
+    # 把别人数据集的封面拉走（data.py 的 _get_job 有同样的注释与做法）。
+    task = await get_visible_task(task_id, db, user)
+    return _preview_response(await _first_asset(task.id, db))
 
 
 @router.get("/jobs/{job_id}/preview")
-async def job_preview(job_id: int, db: DbSession, _: CurrentUser) -> FileResponse:
-    job = await db.get(Job, job_id)
-    if job is None:
-        raise api_error(status.HTTP_404_NOT_FOUND, "job.not_found")
+async def job_preview(job_id: int, db: DbSession, user: CurrentUser) -> FileResponse:
+    job = await require_job(await db.get(Job, job_id), user, db)
     return _preview_response(await _first_asset(job.task_id, db, job.start_frame))
 
 
 @router.get("/projects/{project_id}/preview")
-async def project_preview(
-    project_id: int, db: DbSession, _: CurrentUser
-) -> FileResponse:
-    if await db.get(Project, project_id) is None:
-        raise api_error(status.HTTP_404_NOT_FOUND, "project.not_found")
+async def project_preview(project_id: int, db: DbSession, user: CurrentUser) -> FileResponse:
+    await get_visible_project(project_id, db, user)
     # 项目没有自己的图片，取项目下第一个任务的图片；没有任务就 404
     task_id = await db.scalar(
         select(Task.id).where(Task.project_id == project_id).order_by(Task.id).limit(1)
