@@ -296,3 +296,54 @@ async def test_message_is_trimmed_before_storing(harness: Harness):
     )
     assert response.status_code == 201, response.text
     assert response.json()["comments"][0]["message"] == "右下角多框了一格"
+
+
+# --------------------------------------------------------------------------- #
+# 4. 删除权限：创建者 / 任务负责人 / 超管；普通标注员删别人的 403
+# --------------------------------------------------------------------------- #
+
+
+async def test_issue_author_can_delete(harness: Harness):
+    response = await harness.client.delete(
+        f"/issues/{harness.issue.id}", headers=harness.auth(harness.bob)
+    )
+    assert response.status_code == 204, response.text
+
+
+async def test_task_owner_can_delete(harness: Harness):
+    """任务负责人（不是提出者）可以删。"""
+    harness.task.assignee_id = harness.alice.id
+    await harness.session.commit()
+    response = await harness.client.delete(
+        f"/issues/{harness.issue.id}", headers=harness.auth(harness.alice)
+    )
+    assert response.status_code == 204, response.text
+
+
+async def test_superuser_can_delete(harness: Harness):
+    response = await harness.client.delete(
+        f"/issues/{harness.issue.id}", headers=harness.auth(harness.admin)
+    )
+    assert response.status_code == 204, response.text
+
+
+async def test_job_assignee_cannot_delete_foreign_issue(harness: Harness):
+    """carol 只是作业负责人（看得见、能回复），但不是提出者/任务负责人 → 403。"""
+    response = await harness.client.delete(
+        f"/issues/{harness.issue.id}", headers=harness.auth(harness.carol)
+    )
+    assert response.status_code == 403, response.text
+    assert "任务负责人" in response.json()["detail"]
+
+    still_there = await harness.client.get(
+        f"/issues?job_id={harness.job.id}", headers=harness.auth(harness.bob)
+    )
+    assert [item["id"] for item in still_there.json()["results"]] == [harness.issue.id]
+
+
+async def test_invisible_issue_is_404_not_403(harness: Harness):
+    """完全看不到的 issue 仍按 404 处理，避免用 403 探测存在性。"""
+    response = await harness.client.delete(
+        f"/issues/{harness.issue.id}", headers=harness.auth(harness.alice)
+    )
+    assert response.status_code == 404, response.text

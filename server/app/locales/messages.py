@@ -189,6 +189,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "内容不能为空，且不能只有空白字符",
         "en": "Message must contain at least one non-whitespace character",
     },
+    "issue.delete_forbidden": {
+        "zh": "只有问题提出者或任务负责人可以删除该问题",
+        "en": "Only the issue author or the task owners can delete this issue",
+    },
     # ---------------------------------------------------------------- 标注指南
     # 上游 cvat/apps/engine/serializers.py::AnnotationGuideWriteSerializer 的校验文案
     "guide.not_found": {

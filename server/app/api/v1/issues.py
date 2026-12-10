@@ -126,6 +126,26 @@ async def _issue_visible(issue: Issue, user: User, db: DbSession) -> bool:
     return job is not None and await is_job_visible(job, user, db)
 
 
+async def _require_issue_admin(issue: Issue, user: User, db: DbSession) -> None:
+    """删除问题单的权限：创建者 / 任务负责人 / 超管，其余 403。
+
+    上游 DELETE 要 ``is_issue_admin``：``is_task_staff``（项目负责人、项目被分配人、
+    任务负责人、任务被分配人）或 ``is_issue_owner``（engine/rules/issues.rego）。
+    这里按需求收窄到「任务负责人」，不含项目负责人——差异与理由写在
+    .workbuddy/tmp/decisions.md「阶段 14」。
+
+    为什么是 403 而不是 404：调用方先过 _issue_visible，看不到的 issue 已经在
+    上一步按 404 处理了；能走到这里说明它对你可见，只是没有删除权限。
+    """
+    if user.role == "superuser" or issue.owner_id == user.id:
+        return
+    job = await db.get(Job, issue.job_id)
+    task = await db.get(Task, job.task_id) if job is not None else None
+    if task is not None and user.id in (task.owner_id, task.assignee_id):
+        return
+    raise api_error(status.HTTP_403_FORBIDDEN, "issue.delete_forbidden")
+
+
 # ---------------------------------------------------------------------------
 # issues
 # ---------------------------------------------------------------------------
@@ -242,9 +262,9 @@ async def update_issue(
 @router.delete("/issues/{issue_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_issue(issue_id: int, db: DbSession, user: CurrentUser) -> None:
     issue = await db.get(Issue, issue_id)
-    if issue is None:
+    if issue is None or not await _issue_visible(issue, user, db):
         raise api_error(status.HTTP_404_NOT_FOUND, "issue.not_found")
-    await require_job(await db.get(Job, issue.job_id), user, db)
+    await _require_issue_admin(issue, user, db)
     await db.delete(issue)
     await db.commit()
 
