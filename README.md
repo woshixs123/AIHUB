@@ -363,7 +363,8 @@ cd server
 uv sync --extra train
 ```
 
-一条命令装齐 torch / torchvision / ultralytics / opencv / psutil / onnxruntime。
+一条命令装齐 torch / torchvision / ultralytics / opencv / psutil / onnxruntime / onnx
+（最后一个只给「导出 onnx」用）。
 
 - **torch 是 CUDA 版，不是 PyPI 的 CPU 版。** `pyproject.toml` 末尾用
   `[[tool.uv.index]]`（`pytorch-cu130`，`explicit = true`）+ `[tool.uv.sources]`
@@ -387,14 +388,30 @@ uv sync --extra train
 
 ### 使用
 
-1. 顶栏「训练」→「新建训练」，选项目、基础模型、轮数/分辨率/batch；
-2. 项目数据集会自动导出（带图片）到 `DATA_ROOT/datasets/`，训练产物在
-   `TRAINING_ROOT/run_{id}/`；
-3. 页面显示进度、mAP50 / mAP50-95、每轮耗时，可看实时日志、取消；
-4. 训练完成自动注册到 `models` 表（供后续自动标注使用），可下载 `best.pt`。
+1. 「训练」页右上角 **添加 → 新建训练** 进入 `/trainings/create`（不再是弹窗），
+   填名称、选项目（数据集）、选基座模型、调轮数/分辨率/batch，展开
+   **高级参数** 可以透传 30 个 YOLO 训练参数（optimizer / lr0 / mosaic / 增强系数……，
+   留空即用 Ultralytics 默认值）；
+2. 基座模型下拉按家族分组（YOLO11 / YOLO26 / YOLO12 / YOLOv10 / YOLOv9 / YOLOv8 /
+   YOLOv5），每项标「检测 / 分割」。**系统内置的 YOLO11 十个权重后面是绿勾**，
+   其余点蓝色下载按钮按需下载（落 `DATA_ROOT/models/`，下完变绿勾）；
+3. 提交后回到列表页，卡片显示状态与轮次进度，标题栏按钮：看日志、下载 pt、
+   导出 onnx、取消；点卡片进详情弹窗，三个页签 = 概览 / 曲线（mAP 与 loss 双轴）/
+   日志，训练中每 5 秒刷新当前页签；
+4. 项目数据集自动导出到 `DATA_ROOT/datasets/`，训练产物在 `TRAINING_ROOT/run_{id}/`；
+5. 训练完成自动注册到 `models` 表（供后续自动标注使用），可下载 `best.pt`、
+   导出 `best.onnx`（就地生成，幂等）。
 
-预设权重 `yolo11n/s/m.pt` 首次训练会从 Ultralytics 下载；离线环境把 `.pt`
-放到本机后，把「基础模型」换成文件的绝对路径即可。
+**权重不会下到 cwd。** 建 run 时基座名先查内置目录，命中就解析成
+`DATA_ROOT/models/<name>.pt` 的绝对路径写进 `config.json`，`trainer_worker` 直接
+用绝对路径调用 `YOLO(...)`。旧版写的是裸文件名，Ultralytics 找不到就下到进程 cwd
+（`server/`），`DATA_ROOT/models/` 里的同名权重永远复用不上——原来的
+`server/yolo11n.pt` 就是这么来的，已删。
+
+**数据集默认只导 txt。** `save_images=False`：`images/` 目录照旧存在（Ultralytics 的
+`img2label_paths` 靠把路径里的 `/images/` 换成 `/labels/` 找标签，这一层不能省），
+里面的图是硬链接、零额外空间，但不打进 zip——zip 里只有 `data.yaml`、`classes.txt`、
+`labels/**`、`manifest.json`。图片本来就在宿主机卷上，不需要再传一份。
 
 ### 实现要点与实测
 
@@ -412,6 +429,16 @@ uv sync --extra train
 - **实测（RTX 5060 Laptop, 8GB）**：合成数据集 64 图 / 8 轮 / 320px / batch16，
   训练本身 1.9~2.3 分钟，mAP50 0.63~0.73；项目 180 帧 / 2 轮 / 320px 约 3.5 分钟
   （本机瓶颈在取数——GPU 利用率只有 3~4%，显存占用 0.4GB）。
+- **分割标签按任务类型分派**：`task` 由权重名的 `-seg` 后缀推出。检测写
+  `cls cx cy w h`，分割写 `cls x1 y1 x2 y2 ...`（归一化到 [0,1]，≥3 个点）。
+  polygon 用原始顶点；rectangle / ellipse 用外接矩形四角；points / polyline 没有面积，
+  跳过。`save_images=False` 只是不打包，`labels/` 里该有的切图都还在。
+- **曲线读 results.csv**：`GET /{id}/metrics` 解析 `train/results.csv`，
+  表头历史上有前导空格，检测与分割的列名分别是 `(B)` 与 `(M)` 后缀，两套都兜；
+  NaN 转 null（JSON 不允许 NaN），csv 缺失或只跑了几步时退回 `state.json` 单点。
+- **onnx 导出在服务进程里做**：`POST /{id}/export?format=onnx` 用
+  `model.export(format="onnx", device="cpu")`（导出不碰 GPU，避免与训练抢显存），
+  每 run 一把锁、产物落在 `best.onnx`，重复调用直接返回已有文件。
 
 
 ## 自动标注（本地推理）
@@ -534,7 +561,8 @@ SHARE_ROOT=\\192.168.1.10\datasets      # 或 /mnt/nas/datasets
 | 兼容桩 | `GET /user-agreements` `/organizations` `/invitations` `/consensus/merges` `/lambda/requests` `/validation_layout` `/events` `/auth/access_tokens` | 按 CVAT 契约返回空结果（AIHUB 不做多租户 / 质量校验 / 分析 / Webhook） |
 | datasets | `POST /{tasks|projects|jobs}/{id}/dataset/export` `POST /projects/{id}/dataset` `POST /{tasks|jobs}/{id}/annotations` | YOLO 1.1 数据集导出 / 导入 / 标注覆盖导入 |
 | requests | `GET /requests` `/requests/{id}` `POST /requests/{id}/cancel` `GET /requests/{id}/download` | 长任务查询与产物下载（导入/导出/训练轮询） |
-| trainings | `GET /trainings` `POST /trainings` `GET /trainings/{id}` `POST /trainings/{id}/cancel` `GET /trainings/{id}/log` `GET /trainings/{id}/weights` `DELETE /trainings/{id}` `GET /trainings/presets` | YOLO 训练闭环：发起/进度/指标/日志/权重下载 |
+| trainings | `GET /trainings` `POST /trainings` `GET /trainings/{id}` `POST /trainings/{id}/cancel` `GET /trainings/{id}/log` `GET /trainings/{id}/weights` `GET /trainings/{id}/metrics` `POST /trainings/{id}/export` `GET /trainings/{id}/onnx` `DELETE /trainings/{id}` `GET /trainings/presets` | YOLO 训练闭环：发起/进度/逐轮曲线/日志/权重与 onnx 下载 |
+| base-models | `GET /trainings/base-models` `POST /trainings/base-models/{name}/download` | 基座权重目录（内置 YOLO11 十个 + 按需下载的老族权重）与下载 |
 | models | `GET /models` `POST /models`（multipart，可带 cover）`GET /models/{id}/preview` `DELETE /models/{id}` | 模型列表 / 导入权重（可带封面）/ 卡片封面（200 有图、204 无图）/ 删除（系统自带模型 403、被运行中任务引用 409） |
 | lambda | `GET /lambda/functions` `POST /lambda/requests` `GET /lambda/requests` `GET /lambda/requests/{id}` `DELETE /lambda/requests/{id}` `POST/GET /lambda/functions/{id}` | CVAT serverless 契约的本地实现：自动标注（Ultralytics）+ 交互式分割（SAM），不用 Nuclio |
 | admin | `GET /admin/overview` `GET /admin/tasks` `GET/PUT /admin/settings` `POST /admin/settings/test-mail` `GET /admin/branding` `GET/POST /admin/users` `PATCH/DELETE /admin/users/{id}` `POST /admin/users/{id}/password` `POST /admin/users/batch-status` `GET /admin/audit` | 管理后台（仅 superuser）：系统信息、后台任务心跳（概览页 5 秒轮询）、运行时配置、邮箱测试、账号管理、审计日志 |
