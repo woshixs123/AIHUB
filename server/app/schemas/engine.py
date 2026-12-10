@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
 from app.core.constants import CHUNK_SIZE, CHUNK_TYPE
 from app.schemas.user import UserOut
@@ -102,11 +103,31 @@ class TaskOut(BaseModel):
 
 
 # ---------- 作业 ----------
+# 取值与 models/project.py 的 ck_jobs_stage / ck_jobs_state 一致，也与 cvat-core
+# enums.ts 的 JobStage / JobState 一致。上游用 DRF ChoiceField 校验（非法值 400），
+# 这里用 Literal 让 Pydantic 直接挡在进库之前（422），避免撞数据库 CHECK 约束变成 500。
+JobStageValue = Literal["annotation", "validation", "acceptance"]
+JobStateValue = Literal["new", "in progress", "completed", "rejected"]
+
+
 class JobUpdate(BaseModel):
     assignee_id: int | None = None
     reviewer_id: int | None = None
-    stage: str | None = None
-    state: str | None = None
+    stage: JobStageValue | None = None
+    state: JobStateValue | None = None
+
+    @model_validator(mode="after")
+    def _reject_explicit_null(self) -> JobUpdate:
+        """stage/state 是 NOT NULL 列，显式传 null 也要在进库前拒掉。
+
+        PATCH 省略字段表示「不改」，与显式传 null 是两回事：前者由
+        `model_dump(exclude_unset=True)` 排除，后者必须报错，否则 setattr(None)
+        会撞 NOT NULL 约束变成 500。
+        """
+        for field in ("stage", "state"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} 不能为 null")
+        return self
 
 
 class JobOut(BaseModel):

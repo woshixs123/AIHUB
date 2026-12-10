@@ -209,9 +209,18 @@ async def get_asset(asset_id: str, db: DbSession, user: CurrentUser) -> FileResp
     path = guide_storage.asset_path(asset.id, asset.filename)
     if not path.exists():
         raise api_error(status.HTTP_404_NOT_FOUND, "asset.not_found")
-    response = FileResponse(path, media_type=asset.mime)
+    # Content-Type 用上传时按文件头检测出来的类型（见 create_asset），不看扩展名：
+    # 文件名只是展示用的，存盘用的是 asset_id 目录 + 基名，改后缀不影响安全性。
+    media_type = asset.mime
+    if not media_type:
+        # 历史数据兜底：mime 为空时现场嗅探文件头，绝不让 Starlette 按后缀猜。
+        with path.open("rb") as fh:
+            media_type = guide_storage.sniff_mime(fh.read(16)) or "application/octet-stream"
+    response = FileResponse(path, media_type=media_type)
     # 上游同样加这条：万一允许的图片格式被塞进恶意内容，浏览器也不执行
     response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+    # 禁止浏览器按内容猜类型（nginx 全局也加了，但直连 8091 时只有这里能保证）
+    response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 
 

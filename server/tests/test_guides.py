@@ -323,6 +323,8 @@ async def test_asset_upload_download_delete(harness: Harness):
     assert downloaded.headers["content-type"] == "image/png"
     # 上游同样带这条：即便白名单图片里塞了脚本，浏览器也不执行
     assert downloaded.headers["content-security-policy"] == "default-src 'none'; sandbox"
+    # 禁止浏览器嗅探/猜测类型（nginx 全局也加了，这里保证直连后端时同样有）
+    assert downloaded.headers["x-content-type-options"] == "nosniff"
     assert downloaded.content == PNG_BYTES
 
     assert (await harness.client.delete(f"/assets/{asset['uuid']}")).status_code == 204
@@ -347,6 +349,43 @@ async def test_asset_accepts_octet_stream_with_valid_magic(harness: Harness):
     uploaded = await harness.upload(guide_id, PNG_BYTES, "application/octet-stream")
     assert uploaded.status_code == 201, uploaded.text
     assert uploaded.json()["guide_id"] == guide_id
+
+
+async def test_asset_content_type_follows_content_not_filename(harness: Harness):
+    """文件名后缀不参与安全判定：下载时一律按上传时嗅探出的真实类型回 Content-Type。
+
+    存盘用的是「服务端 UUID 目录 + 清洗后的基名」，后缀只是展示用；真正要保证的是
+    浏览器不会把图片当别的类型解析（配 nosniff）。
+    """
+    guide_id = (await harness.create_guide(project_id=harness.project.id)).json()["id"]
+    uploaded = await harness.client.post(
+        "/assets",
+        data={"guide_id": str(guide_id)},
+        files={"file": ("note.txt", PNG_BYTES, "image/png")},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    asset = uploaded.json()
+    assert asset["filename"] == "note.txt"
+
+    downloaded = await harness.client.get(f"/assets/{asset['uuid']}")
+    assert downloaded.status_code == 200
+    assert downloaded.headers["content-type"] == "image/png"
+    assert downloaded.headers["x-content-type-options"] == "nosniff"
+
+
+async def test_asset_download_sniffs_when_mime_is_missing(harness: Harness):
+    """历史数据 mime 为空时现场嗅探文件头，绝不让 Starlette 按后缀猜类型。"""
+    guide_id = (await harness.create_guide(project_id=harness.project.id)).json()["id"]
+    asset = (await harness.upload(guide_id)).json()
+
+    row = await harness.session.get(GuideAsset, asset["uuid"])
+    assert row is not None
+    row.mime = ""
+    await harness.session.commit()
+
+    downloaded = await harness.client.get(f"/assets/{asset['uuid']}")
+    assert downloaded.status_code == 200
+    assert downloaded.headers["content-type"] == "image/png"
 
 
 async def test_asset_size_limit(harness: Harness, monkeypatch):
