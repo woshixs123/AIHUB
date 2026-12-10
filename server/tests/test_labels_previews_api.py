@@ -33,6 +33,7 @@ class Harness:
     session: AsyncSession
     alice: User  # 无关用户
     bob: User  # 项目 / 任务负责人
+    worker: User  # 只是作业负责人（看不到任务详情）
     project: Project
     task: Task
     job: Job
@@ -48,7 +49,8 @@ async def harness(db_session: AsyncSession) -> AsyncIterator[Harness]:
     session = db_session
     alice = User(username=f"lbl-alice-{uuid.uuid4().hex[:8]}", password_hash="x", role="user")
     bob = User(username=f"lbl-bob-{uuid.uuid4().hex[:8]}", password_hash="x", role="user")
-    session.add_all([alice, bob])
+    worker = User(username=f"lbl-worker-{uuid.uuid4().hex[:8]}", password_hash="x", role="user")
+    session.add_all([alice, bob, worker])
     await session.commit()
 
     project = Project(name="p-labels", owner_id=bob.id)
@@ -57,7 +59,7 @@ async def harness(db_session: AsyncSession) -> AsyncIterator[Harness]:
     task = Task(name="t-labels", project_id=project.id, owner_id=bob.id)
     session.add(task)
     await session.commit()
-    job = Job(task_id=task.id, start_frame=0, stop_frame=4)
+    job = Job(task_id=task.id, start_frame=0, stop_frame=4, assignee_id=worker.id)
     session.add(job)
     await session.commit()
 
@@ -80,6 +82,7 @@ async def harness(db_session: AsyncSession) -> AsyncIterator[Harness]:
         session=session,
         alice=alice,
         bob=bob,
+        worker=worker,
         project=project,
         task=task,
         job=job,
@@ -140,6 +143,25 @@ async def test_labels_unfiltered_list_shows_own_labels(harness: Harness):
     assert response.status_code == 200, response.text
     names = {item["name"] for item in response.json()["results"]}
     assert names == {"车", "人"}
+
+
+async def test_job_assignee_gets_labels_without_task_visibility(harness: Harness):
+    """作业负责人看不到任务详情，但必须能拿到该作业要用的标签（上游同款口径）。
+
+    这条是浏览器实测发现的：改用 get_visible_task 会把作业负责人的标注页打成
+    「获取作业时出错 404」——前端打开作业后第一件事就是 /labels?job_id=。
+    """
+    response = await harness.client.get(
+        f"/labels?job_id={harness.job.id}", headers=harness.auth(harness.worker)
+    )
+    assert response.status_code == 200, response.text
+    assert {item["name"] for item in response.json()["results"]} == {"车", "人"}
+
+    # 但任务级接口仍然要拦：作业负责人不是任务成员
+    by_task = await harness.client.get(
+        f"/labels?task_id={harness.task.id}", headers=harness.auth(harness.worker)
+    )
+    assert by_task.status_code == 404, by_task.text
 
 
 # --------------------------------------------------------------------------- #

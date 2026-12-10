@@ -50,6 +50,17 @@ async def _visible_label_scope(
     return project_ids, task_ids
 
 
+def _task_label_condition(task: Task):
+    """某任务可见的标签：任务自己的 + 所属项目的（项目级标签 task_id 为空）。"""
+    condition = Label.task_id == task.id
+    if task.project_id is not None:
+        condition = or_(
+            condition,
+            and_(Label.project_id == task.project_id, Label.task_id.is_(None)),
+        )
+    return condition
+
+
 @router.get("", response_model=Page[LabelOut])
 async def list_labels(
     db: DbSession,
@@ -64,25 +75,25 @@ async def list_labels(
     # （server-proxy.ts::getLabels 的过滤键里有它）。原先后端不认这个参数，
     # 请求会落到「无参」分支返回全部标签——标注页和自动标注的标签映射表里
     # 会混进其它项目的标签。
+    #
+    # 这里只要求**作业**可见，不要求任务可见：作业的标注员本来就看不到任务详情
+    # （任务负责人是别人），但他必须能拿到该作业要用的标签。上游也正是这么分的
+    # ——LabelViewSet 里写着「Job assignees are not supposed to work with separate
+    # labels. They should only use the list operation.」（permissions.py:1363-1365）。
     if job_id is not None:
         job = await require_job(await db.get(Job, job_id), user, db)
-        task_id = job.task_id
-        project_id = None
-
-    if project_id is not None:
+        job_task = await db.get(Task, job.task_id)
+        if job_task is None:
+            raise api_error(status.HTTP_404_NOT_FOUND, "task.not_found")
+        stmt = stmt.where(_task_label_condition(job_task))
+    elif project_id is not None:
         await get_visible_project(project_id, db, user)
         stmt = stmt.where(Label.project_id == project_id)
     elif task_id is not None:
         # CVAT 里 task 的标签是「自己的 + 所属项目的」：项目任务通常只在项目上
         # 建标签，只查 task_id 会让标注页和自动标注的映射表都拿不到标签。
         task = await get_visible_task(task_id, db, user)
-        condition = Label.task_id == task.id
-        if task.project_id is not None:
-            condition = or_(
-                condition,
-                and_(Label.project_id == task.project_id, Label.task_id.is_(None)),
-            )
-        stmt = stmt.where(condition)
+        stmt = stmt.where(_task_label_condition(task))
     else:
         project_ids, task_ids = await _visible_label_scope(db, user)
         if project_ids is not None:
