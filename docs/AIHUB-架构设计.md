@@ -90,8 +90,9 @@ AIHUB/
 ├── Dockerfile.ui                   #   前端镜像（node 构建 → nginx-unprivileged；上下文=仓库根）
 ├── .dockerignore                   #   两个镜像共用的排除规则
 ├── docker-compose.yml              #   Docker 部署（唯一）：db + server + ui
+├── docker-compose.gpu.yml          #   覆盖文件：有 NVIDIA 卡时加它（CUDA 依赖 + GPU 预留）
 ├── docs/                           #   架构设计 / 数据库设计 / 依赖版本清单
-├── scripts/                        #   校验与工具脚本（i18n/api/依赖清单/allow-lan 等），非部署入口
+├── scripts/                        #   校验与工具脚本（i18n-check / api-check / 依赖清单生成 / allow-lan）
 └── package.json                    #   npm workspaces 根（ui + ui/packages/*）
 ```
 

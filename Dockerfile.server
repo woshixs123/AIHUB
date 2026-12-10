@@ -57,18 +57,25 @@ ENV UV_DEFAULT_INDEX=${UV_INDEX} \
 # 钉到与开发机相同的 0.11.21：uv 自身升级会改变 lock 的写法与解析结果。
 COPY --from=ghcr.io/astral-sh/uv:0.11.21 /uv /usr/local/bin/uv
 
-# 是否把训练能力打进镜像（CUDA 版 torch + ultralytics + opencv + onnxruntime，
-# 约 3–4 GB；CUDA 轮子比 CPU 版大得多）。
-# 默认 0：镜像轻、启动快，标注/导出/备份全可用；训练与自动标注会提示缺依赖。
-# 需要训练时：docker compose build --build-arg INSTALL_TRAIN=1
-# 或把根 .env 的 INSTALL_TRAIN 设为 1。
+# 是否把 AI 依赖打进镜像（CUDA 版 torch + ultralytics + opencv + onnxruntime
+# + psutil，约 3–4 GB；CUDA 轮子比 CPU 版大得多）。
+# 默认 0：镜像轻、启动快，标注/导出/备份全可用；训练、自动标注、SAM 交互分割
+# 会提示缺依赖。
+#
+# 名字叫 train，但它其实是「AI 能力包」，不是「训练专用」：
+#   ultralytics 同一个包里既有 predict 也有 train；
+#   opencv 是 sam.py 解图用的；onnxruntime 是加载用户上传的 .onnx 做自动标注用的；
+#   torch 是这三者共同的底座。
+# 所以「把训练环境拆成独立镜像」省不下任何体积 —— 推理已经需要同一套包，
+# 拆开只会让 5 GB 的依赖存两份。真要解耦，得连推理一起搬出 server 进程
+# （上游 CVAT 就是把它放在 Nuclio 的 serverless 函数里，cvat_server 镜像不含 torch）。
+#
+# 打开方式：用 docker-compose.gpu.yml 覆盖文件，它同时装依赖 + 给容器 GPU。
+# 只设这个变量、不给 GPU，装进去的 torch 仍然是 torch.cuda.is_available() == False。
 #
 # 注意：torch / torchvision 的来源由 server/pyproject.toml 末尾的 [[tool.uv.index]]
 # （pytorch-cu130，explicit）钉到 download.pytorch.org，不受下面 UV_INDEX 控制。
 # 所以开 INSTALL_TRAIN=1 时，这两个包一定从 PyTorch 官网拉，耗时远大于清华镜像。
-# 另外容器里要用上显卡，还得给 compose 加 nvidia runtime
-# （`deploy.resources.reservations.devices` + 宿主装 NVIDIA Container Toolkit），
-# 否则装的是 CUDA 版轮子但 torch.cuda.is_available() 仍为 False，只会白占体积。
 ARG INSTALL_TRAIN=0
 
 # 依赖层。

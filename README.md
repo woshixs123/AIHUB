@@ -23,10 +23,11 @@ ui/            # 前端应用（Vite + React）：src / dev / public，两个入
                 #   ui/packages/ 是内部库（npm workspaces）：aihub-core / aihub-canvas / aihub-data
 deploy/        # 部署资产：nginx 配置（只给 ui 镜像用）、db schema
 docs/          # 架构设计 / 数据库设计 / 依赖版本清单
-scripts/       # 校验与工具：i18n-check / api-check / deps-report / allow-lan.ps1 / db-create.mjs
+scripts/       # 校验与工具：i18n-check / api-check / gen-deps-doc / allow-lan.ps1
 Dockerfile.server         # 后端镜像（上下文=仓库根，与 CVAT 的 Dockerfile 位置对齐）
 Dockerfile.ui             # 前端镜像（node 构建 → 内置 nginx，上下文=仓库根）
 docker-compose.yml        # 唯一的 Docker 部署方式：postgres + server + ui
+docker-compose.gpu.yml    # 覆盖文件：有 NVIDIA 卡时加它（装 CUDA 依赖 + 给容器 GPU）
 .env.example   # 配置真源模板（复制为 .env）
 ```
 
@@ -73,11 +74,16 @@ docker compose down                 # 停（数据在 server/data 与 aihub-db-d
 
 - **两个自建镜像**：`server`（Python + uv + FastAPI）与 `ui`（node 构建 → nginx 托管）。
   改了前端或后端都要 `docker compose up -d --build` 重建对应镜像，不再手工构建 dist。
-- **默认镜像不含训练能力**。CUDA 版 torch / ultralytics / opencv / onnxruntime 合计 3–4 GB，
-  默认不打进镜像；要训练或自动标注就 `INSTALL_TRAIN=1 docker compose up -d --build`
-  （或写进 `.env`）。注意 torch 走 `download.pytorch.org`，不受内置镜像源影响，这一步会明显变慢；
-  容器里要用上显卡还得给 compose 配 nvidia runtime，否则装了也是 CPU 模式。
-  标注、导出、备份、导入这些在默认镜像里全都可用。
+- **AI 依赖默认不打进镜像。** CUDA 版 torch / ultralytics / opencv / onnxruntime
+  合计 3–4 GB，默认不装；不装时「标注 / 导出 / 备份 / 导入」全都可用，
+  只是训练、自动标注、SAM 交互分割会提示缺依赖。
+  要这三样，得**同时**做两件事——装依赖 + 给容器 GPU，
+  所以请用覆盖文件（见下一节），而不是单独设个变量：
+  只装依赖不给 GPU，镜像里是 CUDA 版轮子，`torch.cuda.is_available()` 仍然是 False，
+  白占 3 GB。这套依赖走 `download.pytorch.org`，不受内置镜像源影响，首次构建会明显变慢。
+- **日常只改后端**就只重建 `server`：`docker compose up -d --build server`
+  （依赖层与系统层全部命中缓存，真正重跑的只有 `COPY server/` 之后的两层；`db`、`ui` 不动）。
+  改前端同理 `... --build ui`。
 - **国内拉不到 PyPI 时**在 `.env` 里设 `BUILD_HTTP_PROXY`（镜像源已内置，代理是给容器出网用的）。
 - 全栈用的是**独立的 postgres 容器**，与宿主机那套 PostgreSQL 是两个库。
   要把现有数据搬进去：`pg_dump` 宿主机库 → `docker compose exec -T db psql` 灌进容器库，
@@ -106,6 +112,51 @@ docker compose down                 # 停（数据在 server/data 与 aihub-db-d
 - 内网 / 离线环境：在能上网的机器上把这三个运行时镜像 `docker pull` 后 `docker save`，
   目标机 `docker load`；自建的两个镜像用 `docker compose build` 单独产出后一起搬运。
 - 只有 `python` 与 `node` 是「拉不到就没法构建」的硬依赖；`uv` 镜像只是为了拿一个二进制。
+
+### 有 NVIDIA 显卡的机器（GPU）
+
+训练、自动标注、SAM 交互分割都只允许 GPU（没有 CPU 兜底，见 `server/app/services/gpu.py`），
+所以要用 AI 功能就必须带 `-f docker-compose.gpu.yml`：
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+```
+
+这个覆盖文件做两件事，缺一不可：打开 `INSTALL_TRAIN=1`（把 CUDA 版 torch 打进镜像），
+以及给 `server` 容器 `deploy.resources.reservations.devices`（把卡暴露给容器）。
+
+**宿主侧只需一次的前置**：
+
+| 平台 | 要做什么 |
+|---|---|
+| Windows + Docker Desktop | 装最新的 NVIDIA 驱动就行。WSL2 自带 CUDA 直通，**不需要** NVIDIA Container Toolkit |
+| Linux | 装 NVIDIA Container Toolkit，然后 `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker` |
+
+先验证卡在容器里真的可见（这一步不通过，后面全是白忙）：
+
+```bash
+docker run --rm --gpus all nvidia/cuda:12.4.0-base-ubuntu22.04 nvidia-smi
+```
+
+起来之后再验一次后端认到了卡：
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml exec server \
+  python -c "from app.services.gpu import cuda_name, is_cuda_available; print(is_cuda_available(), cuda_name())"
+# 期望：True NVIDIA GeForce RTX 5060 Laptop GPU
+```
+
+**为什么单独一个文件，不写进 `docker-compose.yml`**：compose 没法「有条件地」加 GPU 预留。
+写死的话，没有 NVIDIA 驱动的机器会在 create 阶段直接报
+`could not select device driver "" with capabilities: [[gpu]]`，
+连数据库和前端都起不来——而它们跟显卡毫无关系。
+
+**为什么训不训练都用同一个镜像**：`train` 这组依赖（torch + ultralytics + opencv +
+onnxruntime）不是训练专用的。`ultralytics` 同一个包里既有 `train` 也有 `predict`，
+`opencv` 是 SAM 解图用的，`onnxruntime` 是加载 `.onnx` 做自动标注用的。
+推理已经把这一整套拉进来了，再拆一个「训练镜像」只会让 5 GB 依赖存两份。
+真要解耦得连推理一起搬出 `server` 进程——上游 CVAT 就是这么做的（模型跑在 Nuclio 的
+serverless 函数里，`cvat_server` 镜像不含 torch）；本项目没有 Nuclio，那是另一个量级的改动。
 
 ### Windows 宿主放行 8080
 
@@ -143,7 +194,7 @@ New-NetFirewallRule -DisplayName 'AIHUB LAN 8080' -Direction Inbound -Action All
 | `aihub reset-password <用户名>` | 重置口令，getpass 隐藏输入 | 上游只能在 Django admin 里改 |
 | `aihub doctor` | 自检：配置来源、数据库、目录、端口、账号 | 无 |
 
-本机开发不想记前缀就用包装：`.\scripts\aihub.ps1 doctor`（Windows；只是 `cd server; uv run aihub` 的别名）。
+本机开发在 `server/` 目录下跑 `uv run aihub doctor`；容器里用 `docker compose exec server aihub doctor`。
 
 ### 端口与地址
 

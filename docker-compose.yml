@@ -11,11 +11,23 @@
 #
 #   # 3. 访问 http://<本机IP>:${AIHUB_PUBLIC_PORT}（默认 8080）
 #
+# 有 NVIDIA 显卡、要用训练 / 自动标注 / SAM 交互分割时，多加一个覆盖文件
+# （同时做两件事：把 CUDA 版 torch 打进镜像 + 给容器 GPU）：
+#
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+#
+# 日常只改后端代码就只重建 server（ui 与 db 不动，依赖层全部命中缓存）：
+#   docker compose up -d --build server
+# 改前端同理 `up -d --build ui`。全量 `--build` 也不会重装依赖，只是两道构建都跑一遍。
+#
 # 镜像划分（Dockerfile 都在仓库根，与上游 CVAT 的命名一致）
 # --------
 #   db      postgres:18.4-alpine（官方镜像，无 Dockerfile）
 #   server  Dockerfile.server    （Python 3.12 + uv + FastAPI，监听 8091）
 #   ui      Dockerfile.ui        （node 构建 → nginx-unprivileged，内含 dist 与 nginx 配置）
+#
+# GPU 只在 server 上（见 docker-compose.gpu.yml）：db 与 ui 跟显卡毫无关系，
+# 让它们也挂 GPU 预留只会让无卡机器连数据库都起不来。
 #
 # 两个镜像的构建上下文都是仓库根（npm workspaces 与 deploy/nginx 都在根），
 # 排除规则见根 .dockerignore。
