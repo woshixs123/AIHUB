@@ -7,6 +7,8 @@ export interface TrainingRun {
     name: string;
     project_id: number | null;
     project_name: string | null;
+    // 「Started by <谁>」用；形状对齐 CVAT 的 owner.username
+    owner?: { username?: string };
     status: TrainingStatus;
     progress: number;
     message: string;

@@ -40,57 +40,84 @@
     padding-bottom: $grid-unit-size;
 }
 
+// 加号弹出的一列按钮（逐条照 projects-page/styles.scss 的同名块）
+.cvat-trainings-page-control-buttons-wrapper {
+    display: flex;
+    flex-direction: column;
+    background: $background-color-1;
+    padding: $grid-unit-size;
+    border-radius: $border-radius-base;
+    box-shadow: $box-shadow-base;
+
+    > * {
+        &:not(:first-child) {
+            margin-top: $grid-unit-size;
+        }
+
+        width: 100%;
+    }
+}
+
 // 横条卡片：逐条照 requests-page/styles.scss 的 .cvat-requests-card
-// （高 12 个格、左右留一格、1px 边框、圆角），保证两个列表看起来是同一套东西。
+// （高 12 个格、左右留一格、1px 边框、圆角、hover 阴影），保证两个列表是同一套东西。
 .cvat-training-row {
+    height: $grid-unit-size * 12;
     width: calc(100% - $grid-unit-size * 2);
-    min-height: $grid-unit-size * 12;
     border: 1px solid $border-color-1;
     border-radius: $border-radius-base;
     background: $background-color-1;
     margin: $grid-unit-size;
-    cursor: pointer;
-
-    .ant-card-body {
-        padding: $grid-unit-size * 2;
-    }
 
     .cvat-training-row-progress-wrapper {
         > .ant-row {
+            margin-bottom: -$grid-unit-size;
+
             span {
                 font-size: 12px;
             }
         }
     }
 
-    .cvat-training-row-progress {
-        align-items: center;
-        margin: $grid-unit-size / 2 0;
+    .ant-card-body {
+        width: 100%;
+        height: 100%;
+        padding: $grid-unit-size * 2;
     }
 
-    .cvat-training-row-percent {
-        flex: none;
-        padding-left: $grid-unit-size;
-        text-align: right;
-
-        span {
-            white-space: nowrap;
-        }
+    &:hover {
+        transition: box-shadow $box-shadow-transition;
+        box-shadow: $box-shadow-base;
     }
 
     .cvat-training-row-actions {
         display: flex;
         justify-content: end;
-        flex: none;
     }
+}
 
-    .cvat-training-row-actions-button {
-        height: fit-content;
-    }
+.cvat-trainings-project,
+.cvat-trainings-name,
+.cvat-trainings-percent {
+    display: flex;
+    align-items: center;
+}
 
-    .cvat-training-row-name {
-        min-width: 0;
-        max-width: 60%;
+.cvat-trainings-percent {
+    padding-left: $grid-unit-size * 2;
+}
+
+// 与 .cvat-requests-page-actions-button 同款：贴右上、无边框、黑色图标
+.cvat-trainings-page-actions-button {
+    border: none;
+    padding: 0;
+    padding-top: $grid-unit-size * 4;
+    display: flex;
+    align-items: center;
+    line-height: 14px;
+    color: black;
+
+    &:hover, &:focus {
+        color: black;
     }
 }
 

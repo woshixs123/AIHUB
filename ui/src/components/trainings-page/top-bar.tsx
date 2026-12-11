@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Row, Col } from 'antd/lib/grid';
 import Input from 'antd/lib/input';
 import Button from 'antd/lib/button';
+import Popover from 'antd/lib/popover';
 import { PlusOutlined } from '@ant-design/icons';
 import {
     SortingComponent,
@@ -35,6 +36,8 @@ export default function TopBarComponent(props: Readonly<Props>): JSX.Element {
     } = props;
     const { t } = useTranslation();
     const [visibility, setVisibility] = useState(defaultVisibility);
+    // 加号弹出的按钮列（照项目页），点里面的按钮后要自己收起
+    const [createOpen, setCreateOpen] = useState(false);
 
     return (
         <Row className='cvat-trainings-page-top-bar' justify='center' align='middle'>
@@ -91,17 +94,38 @@ export default function TopBarComponent(props: Readonly<Props>): JSX.Element {
                     </div>
                 </div>
                 <div>
-                    {/* 添加 = 直接进创建页。上游创建任务页的入口也是这样（顶栏一个
-                        「+」），而「导入模型」已经搬到模型页——那里才是模型的家，
-                        留在训练页会让人以为训练和上传模型是同一件事。 */}
-                    <Button
-                        className='cvat-create-training-button'
-                        type='primary'
-                        onClick={onCreateTraining}
-                        icon={<PlusOutlined />}
+                    {/* 与项目页一致（cvat-ui/projects-page/top-bar.tsx）：顶栏只放一个
+                        加号按钮，点开是一列带阴影的主按钮。
+                        「导入模型」不在训练页——它属于模型页（见 models-page/top-bar.tsx）。 */}
+                    <Popover
+                        destroyTooltipOnHide
+                        trigger={['click']}
+                        open={createOpen}
+                        onOpenChange={setCreateOpen}
+                        overlayInnerStyle={{ padding: 0 }}
+                        content={(
+                            <div className='cvat-trainings-page-control-buttons-wrapper'>
+                                <Button
+                                    id='cvat-create-training-button'
+                                    className='cvat-create-training-button'
+                                    type='primary'
+                                    onClick={() => {
+                                        setCreateOpen(false);
+                                        onCreateTraining();
+                                    }}
+                                    icon={<PlusOutlined />}
+                                >
+                                    {t('Create a new training')}
+                                </Button>
+                            </div>
+                        )}
                     >
-                        {t('Create a new training')}
-                    </Button>
+                        <Button
+                            type='primary'
+                            className='cvat-create-training-dropdown'
+                            icon={<PlusOutlined />}
+                        />
+                    </Popover>
                 </div>
             </Col>
         </Row>

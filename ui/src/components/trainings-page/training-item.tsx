@@ -1,14 +1,18 @@
-// 训练列表项：横条卡片，结构照 requests-page/request-card.tsx。
+// 训练列表项：逐段照 requests-page/request-card.tsx 的横条卡片。
 //
-// 左边三分之一（span=12）：训练名 + 状态标签，下面两行是「项目 · 基座权重」和
-// 「开始于 / 结束于」；右边（span=10）：状态文案 + 渐变进度条 + 百分比 + mAP50，
-// 最右边「...」按钮把全部动作收起来（日志 / 下载 pt / 导出 onnx / 取消 / 删除）。
+// 对齐点（用户要求「严格像请求卡片」）：
+// - 卡片本身：高 12 个格、左右各留一格、1px 边框、圆角、hover 阴影
+// - 左栏 span=12：第一行「项目链接 + 训练名 + 状态标签」，下面两行时间，
+//   时间格式与请求页**完全相同**（`MMM Do YY, H:mm`）
+// - 右栏 span=10：message、渐变进度条 + 百分比（18/2 栅格）、一行补充信息
+// - 最右 slot=3 只放「...」按钮，所有动作在菜单里
+// - 卡片本身不可点：详情只能从三点菜单的「查看详情」进（用户明确要求）
 //
-// 之前是 ResourceCard 四列网格 + 标题栏挂四个按钮，问题有两个：卡片里没有封面可放，
-// 预览区只能塞进度条，四列下按钮挤成两行；动作越加越多时更没法看。请求页那种横条
-// 天生适合「一条任务 + 一条进度」，与训练列表是同一种东西。
+// 与请求页唯一的结构差异：请求页第二行是 `Finished on {{date}}` / `Expires on`，
+// 训练没有过期时间，用「已完成于 / 创建于」占同一位置。
 
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import dayjs from 'dayjs';
 import Card from 'antd/lib/card';
@@ -17,9 +21,9 @@ import Text from 'antd/lib/typography/Text';
 import Progress from 'antd/lib/progress';
 import Button from 'antd/lib/button';
 import Dropdown from 'antd/lib/dropdown';
-import Menu from 'antd/lib/menu';
 import { Col, Row } from 'antd/lib/grid';
 import { MoreOutlined } from '@ant-design/icons';
+import { BaseType } from 'antd/lib/typography/Base';
 
 import i18n from 'i18n';
 import { markKey } from 'i18n/mark-key';
@@ -40,6 +44,16 @@ const TASK_LABEL: Record<string, string> = {
     obb: markKey('Oriented boxes'),
 };
 
+// 与请求卡相同的列宽：类型/项目那一列占左栏的四分之一
+const dimensions = {
+    xs: 6,
+    sm: 6,
+    md: 8,
+    lg: 8,
+    xl: 8,
+    xxl: 7,
+};
+
 export function formatDuration(seconds: number | null | undefined): string {
     if (!seconds || seconds < 0) return '—';
     if (seconds < 60) return i18n.t('{{seconds}} s', { seconds });
@@ -48,10 +62,60 @@ export function formatDuration(seconds: number | null | undefined): string {
     return i18n.t('{{hours}} h {{minutes}} min', { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
 }
 
+// 与 requests-page/request-card.tsx::constructTimestamps 同一个格式串。
+// 中文 locale 下 dayjs 会拼成「12月 11日 26, 4:02」——两页完全一致是有意为之，
+// 要改就两个页面一起改（用户要求训练卡与请求卡对齐）。
 function formatDate(value: string | null | undefined): string {
-    // 不用 dayjs 的 'MMM Do YY'：中文 locale 下会拼成「12月 11日 26」，既不像日期
-    // 也不像时间。这里用无歧义的写法，中英文都读得通。
-    return value ? dayjs(value).format('YYYY-MM-DD HH:mm') : '—';
+    return value ? dayjs(value).format('MMM Do YY, H:mm') : '—';
+}
+
+function renderEllipsisText(text: string, type?: BaseType): JSX.Element {
+    return (
+        <Text ellipsis={{ tooltip: text }} type={type}>
+            {text}
+        </Text>
+    );
+}
+
+// 时间两行，逐条照请求卡的 constructTimestamps（训练没有「过期」概念）
+function constructTimestamps(run: TrainingRun): JSX.Element {
+    const started = formatDate(run.started_at);
+    const finished = formatDate(run.ended_at);
+    const created = formatDate(run.created_at);
+    const owner = run.owner?.username || '';
+    const startedBy = i18n.t('Started by {{owner}} on {{date}}', { owner, date: started });
+    const enqueuedBy = i18n.t('Enqueued by {{owner}} on {{date}}', { owner, date: created });
+
+    switch (run.status) {
+        case 'finished':
+            return (
+                <>
+                    <Row>{renderEllipsisText(startedBy, 'secondary')}</Row>
+                    <Row>
+                        <Text type='secondary'>{i18n.t('Finished on {{date}}', { date: finished })}</Text>
+                    </Row>
+                </>
+            );
+        case 'failed':
+            return (
+                <Row>
+                    {renderEllipsisText(run.started_at ? startedBy : enqueuedBy, 'secondary')}
+                </Row>
+            );
+        case 'running':
+            return (
+                <>
+                    <Row>{renderEllipsisText(enqueuedBy, 'secondary')}</Row>
+                    <Row>
+                        <Text type='secondary'>
+                            {i18n.t('Started on {{date}}', { date: started })}
+                        </Text>
+                    </Row>
+                </>
+            );
+        default:
+            return <Row>{renderEllipsisText(enqueuedBy, 'secondary')}</Row>;
+    }
 }
 
 interface Props {
@@ -78,11 +142,18 @@ export default function TrainingItem(props: Readonly<Props>): JSX.Element {
     const map50 = run.metrics?.mAP50;
     const active = isActive(run);
     const percent = run.status === 'finished' ? 100 : Math.round((run.progress || 0) * 100);
+    const percentProgress = (run.status === 'failed' || !percent) ? '' : `${percent.toFixed(2)}%`;
     const taskLabel = TASK_LABEL[run.config.task ?? 'detect'] ?? TASK_LABEL.detect;
+    const projectName = run.project_name || i18n.t('Project #{{id}}', { id: run.project_id });
 
     // 菜单项按状态裁剪：能点的才出现，不能点的写成 disabled 并留在原位，
     // 这样用户不会因为「按钮忽然消失」而以为卡了。
     const menuItems = [
+        {
+            key: 'view',
+            label: t('View details'),
+            onClick: () => onOpen(run),
+        },
         {
             key: 'log',
             label: t('Log'),
@@ -117,81 +188,72 @@ export default function TrainingItem(props: Readonly<Props>): JSX.Element {
     ];
 
     return (
-        <Card className='cvat-training-row' onClick={() => onOpen(run)}>
+        <Card className='cvat-training-row'>
             <Row justify='space-between'>
                 <Col span={12}>
-                    <Row gutter={8} align='middle'>
-                        <Col className='cvat-training-row-name'>
+                    <Row gutter={8}>
+                        <Col className='cvat-trainings-project' {...dimensions}>
+                            {run.project_id ? (
+                                <Link to={`/projects/${run.project_id}`}>{projectName}</Link>
+                            ) : renderEllipsisText(projectName)}
+                        </Col>
+                        <Col className='cvat-trainings-name'>
                             <Text ellipsis={{ tooltip: run.name }} strong>{run.name}</Text>
                         </Col>
-                        <Col>
+                        <Col className='cvat-trainings-status'>
                             <Tag color={meta.color}>{t(meta.text)}</Tag>
                         </Col>
                     </Row>
-                    <Row>
-                        <Text type='secondary' ellipsis>
-                            {t('{{project}} · {{model}} · {{task}}', {
-                                project: run.project_name || t('Project #{{id}}', { id: run.project_id }),
-                                model: run.base_model || '—',
-                                task: t(taskLabel),
-                            })}
-                        </Text>
-                    </Row>
-                    <Row>
-                        <Text type='secondary' ellipsis={{ tooltip: t('Started by {{date}}', { date: formatDate(run.started_at || run.created_at) }) }}>
-                            {t('Started by {{date}}', { date: formatDate(run.started_at || run.created_at) })}
-                        </Text>
-                    </Row>
-                    <Row>
-                        <Text type='secondary'>
-                            {run.status === 'finished'
-                                ? t('Finished on {{date}}', { date: formatDate(run.ended_at) })
-                                : t('Created {{date}}', { date: formatDate(run.created_at) })}
-                        </Text>
-                    </Row>
+                    {constructTimestamps(run)}
                 </Col>
 
-                <Col span={12} className='cvat-training-row-progress-wrapper'>
-                    {/* 右栏用 flex 而不是 24 栅格：进度条要吃掉剩余宽度，三点按钮固定宽度，
-                        用栅格算 span 会在窄屏上把按钮顶到卡片边缘外 */}
-                    <Row gutter={16} align='middle' wrap={false}>
-                        <Col flex='auto' style={{ minWidth: 0 }}>
+                <Col span={10} className='cvat-training-row-progress-wrapper'>
+                    <Row>
+                        <Col span={21}>
+                            <Row />
                             <Row>
                                 <Text type='secondary' ellipsis={{ tooltip: run.message }}>
                                     {run.message || t(meta.text)}
                                 </Text>
                             </Row>
-                            <Row className='cvat-training-row-progress' align='middle' wrap={false}>
-                                <Col flex='auto' style={{ minWidth: 0 }}>
-                                    <Progress
-                                        percent={percent}
-                                        strokeColor={{ from: '#108ee9', to: '#87d068' }}
-                                        showInfo={false}
-                                        strokeWidth={5}
-                                        size='small'
-                                        status={active ? 'active' : 'normal'}
-                                    />
+                            <Row>
+                                <Col span={18} className='cvat-trainings-progress'>
+                                    {run.status !== 'failed' && (
+                                        <Progress
+                                            percent={percent}
+                                            strokeColor={{ from: '#108ee9', to: '#87d068' }}
+                                            showInfo={false}
+                                            strokeWidth={5}
+                                            size='small'
+                                            status={active ? 'active' : 'normal'}
+                                        />
+                                    )}
                                 </Col>
-                                <Col className='cvat-training-row-percent'>
-                                    {`${percent}%`}
+                                <Col span={2} className='cvat-trainings-percent'>
+                                    {percentProgress}
                                 </Col>
                             </Row>
                             <Row>
-                                <Text type='secondary' ellipsis>
-                                    {t('{{epoch}} / {{epochs}} epochs · mAP50 {{map50}} · {{duration}}', {
-                                        epoch: epoch || 0,
-                                        epochs: totalEpochs || '?',
-                                        map50: map50 == null ? '—' : Number(map50).toFixed(3),
-                                        duration: active
-                                            ? formatDuration(Math.floor(
-                                                (Date.now() - new Date(run.started_at || run.created_at).getTime()) / 1000,
-                                            ))
-                                            : formatDuration(run.duration_seconds),
-                                    })}
-                                </Text>
+                                <Col className='cvat-trainings-summary'>
+                                    {renderEllipsisText(
+                                        t('{{model}} · {{task}} · {{epoch}}/{{epochs}} · mAP50 {{map50}} · {{duration}}', {
+                                            model: run.base_model || '—',
+                                            task: t(taskLabel),
+                                            epoch: epoch || 0,
+                                            epochs: totalEpochs || '?',
+                                            map50: map50 == null ? '—' : Number(map50).toFixed(3),
+                                            duration: active
+                                                ? formatDuration(Math.floor(
+                                                    (Date.now() - new Date(run.started_at || run.created_at).getTime()) / 1000,
+                                                ))
+                                                : formatDuration(run.duration_seconds),
+                                        }),
+                                        'secondary',
+                                    )}
+                                </Col>
                             </Row>
                         </Col>
-                        <Col flex='none' className='cvat-training-row-actions'>
+                        <Col span={3} className='cvat-training-row-actions'>
                             <Dropdown
                                 trigger={['click']}
                                 menu={{ items: menuItems }}
@@ -199,10 +261,8 @@ export default function TrainingItem(props: Readonly<Props>): JSX.Element {
                                 <Button
                                     type='link'
                                     size='middle'
-                                    className='cvat-training-row-actions-button cvat-actions-menu-button'
+                                    className='cvat-trainings-page-actions-button cvat-actions-menu-button'
                                     icon={<MoreOutlined className='cvat-menu-icon' />}
-                                    // 点「...」不该把详情弹窗也带出来
-                                    onClick={(event) => event.stopPropagation()}
                                 />
                             </Dropdown>
                         </Col>

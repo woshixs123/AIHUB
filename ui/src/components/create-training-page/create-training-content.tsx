@@ -81,6 +81,8 @@ export default function CreateTrainingContent(): JSX.Element {
             epochs: values.epochs ?? 50,
             imgsz: values.imgsz ?? 640,
             batch: values.batch ?? 8,
+            // 表单里是百分数（0~90），接口要 0~0.9
+            val_split: (values.val_split ?? 20) / 100,
             device: '0',
         };
         ADVANCED_GROUPS.forEach((group) => {
@@ -131,7 +133,7 @@ export default function CreateTrainingContent(): JSX.Element {
                 form={form}
                 layout='vertical'
                 className='cvat-create-training-form'
-                initialValues={{ epochs: 50, imgsz: 640, batch: 8 }}
+                initialValues={{ epochs: 50, imgsz: 640, batch: 8, val_split: 20 }}
             >
                 <Col span={24}>
                     <Form.Item
@@ -195,6 +197,35 @@ export default function CreateTrainingContent(): JSX.Element {
                             <Form.Item name='batch' label={t('Batch size')}>
                                 <InputNumber min={1} max={512} style={{ width: '100%' }} />
                             </Form.Item>
+                        </Col>
+                    </Row>
+                </Col>
+
+                <Col span={24}>
+                    <Row gutter={16} align='bottom'>
+                        <Col span={8}>
+                            <Form.Item
+                                name='val_split'
+                                label={t('Validation split')}
+                                tooltip={t('How much of the annotated images is used for validation.')}
+                            >
+                                <InputNumber
+                                    min={0}
+                                    max={90}
+                                    step={5}
+                                    addonAfter='%'
+                                    style={{ width: '100%' }}
+                                />
+                            </Form.Item>
+                        </Col>
+                        <Col span={16} className='cvat-create-training-hints'>
+                            <Text type='secondary'>
+                                {t('The validation set is picked by class distribution '
+                                    + '(multilabel stratified sampling), not by frame order.')}
+                            </Text>
+                            <Text type='secondary'>
+                                {t('0% means no validation set: data.yaml points val to the train split.')}
+                            </Text>
                         </Col>
                     </Row>
                 </Col>
