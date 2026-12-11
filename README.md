@@ -431,8 +431,10 @@ uv sync --extra train
 - **不做 Detection Track / Pose / Classify**：本项目的 `labeled_shapes` 没有 track 字段
   （视频也直接拒收），`labels` 没有 skeleton 类型，也没有图级分类目录——硬导只会得到
   「能读但语义错」的数据集。
-- OBB 只认 `rectangle`：CVAT 的 `rotation` 以框中心为原点、画面 y 轴向下，用标准旋转公式
-  算四角即可（坐标系本身 y 向下，不翻符号），算完夹到 `[0,w]×[0,h]`；多边形不硬转成框。
+- OBB 的两种来源：**矩形**按 `rotation`（度）精确旋转——CVAT 以框中心为原点、画面 y 轴向下，
+  用标准旋转公式算四角即可（坐标系本身 y 向下，不翻符号）；**多边形 / 椭圆**取最小面积
+  外接矩形（旋转卡壳）。本项目标注来自 SAM 2 的多边形，只认矩形会让真实数据导出成空，
+  而多边形拟合旋转框和 detect 分支用多边形外接框是同一个道理。角点算完夹到 `[0,w]×[0,h]`。
 - **`data.yaml` 用相对路径**：不写 `path`，只写 `train: images/train` / `val: images/val`
   ——Ultralytics 没写 `path` 时以 yaml 所在目录为根，等价于绝对语义。zip 里的 `README.txt`
   写明「图片在同级 `images/`，训练请用绝对路径的 data.yaml」。
