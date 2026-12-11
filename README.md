@@ -388,16 +388,19 @@ uv sync --extra train
 
 ### 使用
 
-1. 「训练」页右上角 **添加 → 新建训练** 进入 `/trainings/create`（不再是弹窗），
-   填名称、选项目（数据集）、选基座模型、调轮数/分辨率/batch，展开
-   **高级参数** 可以透传 30 个 YOLO 训练参数（optimizer / lr0 / mosaic / 增强系数……，
+1. 「训练」页右上角 **新建训练** 进入 `/trainings/create`（独立路由，不是弹窗），
+   版面与「新建任务」一致：名称、项目（数据集）、基座模型、轮数/分辨率/batch，
+   展开 **高级参数** 可以透传 30 个 YOLO 训练参数（optimizer / lr0 / mosaic / 增强系数……，
    留空即用 Ultralytics 默认值）；
 2. 基座模型下拉按家族分组（YOLO11 / YOLO26 / YOLO12 / YOLOv10 / YOLOv9 / YOLOv8 /
-   YOLOv5），每项标「检测 / 分割」。**系统内置的 YOLO11 十个权重后面是绿勾**，
-   其余点蓝色下载按钮按需下载（落 `DATA_ROOT/models/`，下完变绿勾）；
-3. 提交后回到列表页，卡片显示状态与轮次进度，标题栏按钮：看日志、下载 pt、
-   导出 onnx、取消；点卡片进详情弹窗，三个页签 = 概览 / 曲线（mAP 与 loss 双轴）/
-   日志，训练中每 5 秒刷新当前页签；
+   YOLOv5），共 98 项，覆盖 detect / segment / pose / obb / classify 五类任务。
+   **只有 detect / segment / obb 可选**（项目标注里没有关键点，也没有图级分类），
+   pose / cls 项置灰显示 `Not supported yet`。**系统内置的 YOLO11 十个权重（detect +
+   segment）后面是绿勾**，其余点蓝色下载按钮按需下载（落 `DATA_ROOT/models/`，下完变绿勾）；
+3. 提交后回到列表页，卡片是横条样式：左侧名称、状态、项目·模型·任务、时间，右侧
+   当前阶段消息 + 进度条 + `epoch / epochs · mAP50 · 耗时`；看日志、下载 pt、导出 onnx、
+   取消、删除都收在右侧三点菜单里（按状态置灰）。点卡片进详情弹窗，三个页签 =
+   概览 / 曲线（mAP 与 loss 双轴）/ 日志，训练中每 5 秒刷新当前页签；
 4. 项目数据集自动导出到 `DATA_ROOT/datasets/`，训练产物在 `TRAINING_ROOT/run_{id}/`；
 5. 训练完成自动注册到 `models` 表（供后续自动标注使用），可下载 `best.pt`、
    导出 `best.onnx`（就地生成，幂等）。
@@ -411,7 +414,30 @@ uv sync --extra train
 **数据集默认只导 txt。** `save_images=False`：`images/` 目录照旧存在（Ultralytics 的
 `img2label_paths` 靠把路径里的 `/images/` 换成 `/labels/` 找标签，这一层不能省），
 里面的图是硬链接、零额外空间，但不打进 zip——zip 里只有 `data.yaml`、`classes.txt`、
-`labels/**`、`manifest.json`。图片本来就在宿主机卷上，不需要再传一份。
+`labels/**`、`manifest.json`、`README.txt`。图片本来就在宿主机卷上，不需要再传一份。
+
+### 导出格式（detect / segment / obb）
+
+对齐上游 `cvat-src/cvat/apps/dataset_manager/formats/yolo.py`，`GET /api/server/annotation/formats`
+列出三个 exporter（version 均为 `1.0`），导出与训练数据集共用同一套实现：
+
+| 格式名 | scheme | 标签行 |
+| --- | --- | --- |
+| `Ultralytics YOLO Detection 1.0` | detect | `cls cx cy w h` |
+| `Ultralytics YOLO Segmentation 1.0` | segment | `cls x1 y1 x2 y2 ...` |
+| `Ultralytics YOLO Oriented Bounding Boxes 1.0` | obb | `cls x1 y1 x2 y2 x3 y3 x4 y4` |
+
+- 老名字 `YOLO 1.1` 仍可传（映射到 detect），但不再出现在格式清单里。
+- **不做 Detection Track / Pose / Classify**：本项目的 `labeled_shapes` 没有 track 字段
+  （视频也直接拒收），`labels` 没有 skeleton 类型，也没有图级分类目录——硬导只会得到
+  「能读但语义错」的数据集。
+- OBB 只认 `rectangle`：CVAT 的 `rotation` 以框中心为原点、画面 y 轴向下，用标准旋转公式
+  算四角即可（坐标系本身 y 向下，不翻符号），算完夹到 `[0,w]×[0,h]`；多边形不硬转成框。
+- **`data.yaml` 用相对路径**：不写 `path`，只写 `train: images/train` / `val: images/val`
+  ——Ultralytics 没写 `path` 时以 yaml 所在目录为根，等价于绝对语义。zip 里的 `README.txt`
+  写明「图片在同级 `images/`，训练请用绝对路径的 data.yaml」。
+  不把绝对路径写死的原因：zip 是下载物不是训练输入，换机器/改目录名/换个解压位置就废，
+  而且报错是难定位的 `No labels found`；反而不如让根目录跟着 yaml 走。
 
 ### 实现要点与实测
 
@@ -429,8 +455,9 @@ uv sync --extra train
 - **实测（RTX 5060 Laptop, 8GB）**：合成数据集 64 图 / 8 轮 / 320px / batch16，
   训练本身 1.9~2.3 分钟，mAP50 0.63~0.73；项目 180 帧 / 2 轮 / 320px 约 3.5 分钟
   （本机瓶颈在取数——GPU 利用率只有 3~4%，显存占用 0.4GB）。
-- **分割标签按任务类型分派**：`task` 由权重名的 `-seg` 后缀推出。检测写
-  `cls cx cy w h`，分割写 `cls x1 y1 x2 y2 ...`（归一化到 [0,1]，≥3 个点）。
+- **标签写法按任务类型分派**：`task` 由权重名后缀推出（`-seg` / `-pose` / `-obb` / `-cls`，
+  其余按 detect），只放行 detect / segment / obb 三种。检测写 `cls cx cy w h`，
+  分割写 `cls x1 y1 x2 y2 ...`（归一化到 [0,1]，≥3 个点），obb 写旋转框四角（见上节）。
   polygon 用原始顶点；rectangle / ellipse 用外接矩形四角；points / polyline 没有面积，
   跳过。`save_images=False` 只是不打包，`labels/` 里该有的切图都还在。
 - **曲线读 results.csv**：`GET /{id}/metrics` 解析 `train/results.csv`，
@@ -451,16 +478,19 @@ uv sync --extra train
 推理在 API 进程里跑，重活丢线程池，进度写 `requests` 表，页面 3 秒轮询。
 
 - `GET /api/lambda/functions` 列出可用模型（`models` 表里 `status=ready` 且权重文件还在），
-  `labels_v2` 取模型的类别名（训练时来自数据集的 classes）；
+  `labels_v2` 取模型的类别名（训练时来自数据集的 classes）`family` 取模型家族
+  （如 `yolo11n-seg`，训练产物来自基座文件名、导入的权重读 `ckpt['train_args']['model']`）；
 - `POST /api/lambda/requests` 带 `{type: annotate_task, task, function, mapping, threshold, cleanup}`；
   `cleanup=true` 会先删掉目标帧上的旧框再写新框；
 - 映射表里没给到的类会退化成「同名匹配」，仍然对不上的类直接跳过（不瞎猜）。
 
 ### 导入自己的模型
 
-「训练」页右上角 **导入模型**，选 `.onnx` 或 `.pt` 即可（训练产物和外部导出的权重都行）。
+「模型」页右上角 **导入模型**，选 `.onnx` 或 `.pt` 即可（训练产物和外部导出的权重都行）。
 后端会把文件存到 `MODELS_ROOT`（默认 `server/data/models/`），并从权重元数据里读出
 类别名——Ultralytics 导出 ONNX 时会把 `names` 写进 metadata，所以映射表能直接用。
+卡片上的第一个标签显示模型家族（`models.family`），比如 `yolo11n-seg`；读不到就退回厂商名。
+导入后立刻出现在自动标注的模型下拉里，无需重启。
 导入后立刻出现在自动标注的模型下拉里，无需重启。
 
 命令行等价写法：
@@ -559,7 +589,7 @@ SHARE_ROOT=\\192.168.1.10\datasets      # 或 /mnt/nas/datasets
 | comments | `GET/POST /comments` | 问题单评论（只增不改不删，对齐上游 UI 无编辑/删除入口），支持 `job_id` / `issue_id` 过滤 |
 | server(契约) | `GET /server/health/` `/server/about` `/server/annotation/formats` `/server/plugins` `/server/share` `/schema/` | 前端启动链路 + 能力探测；`/server/share` 列共享目录（见上节） |
 | 兼容桩 | `GET /user-agreements` `/organizations` `/invitations` `/consensus/merges` `/lambda/requests` `/validation_layout` `/events` `/auth/access_tokens` | 按 CVAT 契约返回空结果（AIHUB 不做多租户 / 质量校验 / 分析 / Webhook） |
-| datasets | `POST /{tasks|projects|jobs}/{id}/dataset/export` `POST /projects/{id}/dataset` `POST /{tasks|jobs}/{id}/annotations` | YOLO 1.1 数据集导出 / 导入 / 标注覆盖导入 |
+| datasets | `POST /{tasks|projects|jobs}/{id}/dataset/export` `POST /projects/{id}/dataset` `POST /{tasks|jobs}/{id}/annotations` | YOLO 数据集导出（Detect / Segment / OBB 三种格式）/ 导入 / 标注覆盖导入 |
 | requests | `GET /requests` `/requests/{id}` `POST /requests/{id}/cancel` `GET /requests/{id}/download` | 长任务查询与产物下载（导入/导出/训练轮询） |
 | trainings | `GET /trainings` `POST /trainings` `GET /trainings/{id}` `POST /trainings/{id}/cancel` `GET /trainings/{id}/log` `GET /trainings/{id}/weights` `GET /trainings/{id}/metrics` `POST /trainings/{id}/export` `GET /trainings/{id}/onnx` `DELETE /trainings/{id}` `GET /trainings/presets` | YOLO 训练闭环：发起/进度/逐轮曲线/日志/权重与 onnx 下载 |
 | base-models | `GET /trainings/base-models` `POST /trainings/base-models/{name}/download` | 基座权重目录（内置 YOLO11 十个 + 按需下载的老族权重）与下载 |
@@ -660,4 +690,5 @@ npm run api:check                              # 前端调用与后端 OpenAPI �
 | 普通用户在指派下拉里只能选到自己 | 对齐 CVAT 的沙箱态 `base_filter`：`GET /api/users` 对非管理员只返回自己（`api/v1/users.py`），因此项目/任务/作业的指派人下拉里普通用户只看到自己，管理员看到全体。放宽需要引入组织/团队模型，属设计层面的改动 |
 | 只提供 Docker 部署，不提供原生/混合形态 | `docker-compose.yml` 是唯一入口（`db` + `server` + `ui`，两个自建镜像的构建上下文都是仓库根）。宿主机 PostgreSQL + `aihub run` + 原生 nginx 的 Windows 形态、以及只起 nginx 的 `docker-compose.nginx.yml` 混合形态都已删除——多套环境并存时同一个现象能对上三个根因。本机开发（`uv run aihub run` + `npm run dev:ui`）仍在文档里，但它不是部署方式 |
 | 问题单与评论列表不分页 | `GET /api/issues` / `GET /api/comments` 的 `next` 恒为 `null`，打开作业时一次拉完整个 job 的问题与回复（`session-implementation.ts` 的 `job.issues()` 就是一次请求）。上游走 DRF 分页；这里按「单个作业的问题通常几条到几十条」判断不值得引入分页参数，前端的 `fetchAll` 拿到 `null` 即视为结束，功能是对的。真涨到需要翻页时再补 `page` / `page_size`（可照 `api/v1/tokens.py` 的写法） |
+| 训练与导出只做 detect / segment / obb，不做 pose / classify / track | 基座目录里 98 项是五类任务的完整清单（上游 `GITHUB_ASSETS_STEMS` 里属于 yolo 的条目），但**能选的只有三类**：本项目标注里的 `labels` 没有 skeleton 类型，所以训不出关键点；没有图级分类目录，所以 `-cls` 权重没有数据可喂；`labeled_shapes` 没有 track 字段（视频本身就是拒收的），所以 Detection Track 导出的 `write_track_id=True` 无值可写。硬导只会得到「能读但语义错」的数据集，故在入口（`training.SUPPORTED_TASKS`）与格式清单（`yolo.FORMATS`）两处显式拒绝，pose / cls 选项在下拉里置灰 |
 
