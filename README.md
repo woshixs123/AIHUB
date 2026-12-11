@@ -388,19 +388,21 @@ uv sync --extra train
 
 ### 使用
 
-1. 「训练」页右上角 **新建训练** 进入 `/trainings/create`（独立路由，不是弹窗），
-   版面与「新建任务」一致：名称、项目（数据集）、基座模型、轮数/分辨率/batch，
-   展开 **高级参数** 可以透传 30 个 YOLO 训练参数（optimizer / lr0 / mosaic / 增强系数……，
-   留空即用 Ultralytics 默认值）；
+1. 「训练」页右上角 **+ → 新建训练** 进入 `/trainings/create`（独立路由，不是弹窗；
+   加号弹出按钮列与项目页、模型页同款），版面与「新建任务」一致：名称、项目（数据集）、
+   基座模型、轮数/分辨率/batch/**验证集划分**，展开 **高级参数** 可以透传 30 个
+   YOLO 训练参数（optimizer / lr0 / mosaic / 增强系数……，留空即用 Ultralytics 默认值）；
 2. 基座模型下拉按家族分组（YOLO11 / YOLO26 / YOLO12 / YOLOv10 / YOLOv9 / YOLOv8 /
    YOLOv5），共 98 项，覆盖 detect / segment / pose / obb / classify 五类任务。
    **只有 detect / segment / obb 可选**（项目标注里没有关键点，也没有图级分类），
    pose / cls 项置灰显示 `Not supported yet`。**系统内置的 YOLO11 十个权重（detect +
    segment）后面是绿勾**，其余点蓝色下载按钮按需下载（落 `DATA_ROOT/models/`，下完变绿勾）；
-3. 提交后回到列表页，卡片是横条样式：左侧名称、状态、项目·模型·任务、时间，右侧
-   当前阶段消息 + 进度条 + `epoch / epochs · mAP50 · 耗时`；看日志、下载 pt、导出 onnx、
-   取消、删除都收在右侧三点菜单里（按状态置灰）。点卡片进详情弹窗，三个页签 =
-   概览 / 曲线（mAP 与 loss 双轴）/ 日志，训练中每 5 秒刷新当前页签；
+3. 提交后回到列表页，卡片是横条样式，**逐条对齐请求页的卡片**：左侧项目链接、训练名、
+   状态标签与两行时间（`MMM Do YY, H:mm`，与请求页同一格式），右侧当前阶段消息 +
+   进度条 + 百分比 + `型号 · 任务 · 轮数 · mAP50 · 耗时`；看日志、下载 pt、导出 onnx、
+   取消、删除都收在右侧三点菜单里（按状态置灰，卡片本身不响应点击，
+   「查看详情」也在菜单里）。详情弹窗三个页签 = 概览 / 曲线（mAP 与 loss 双轴）/ 日志，
+   训练中每 5 秒刷新当前页签；
 4. 项目数据集自动导出到 `DATA_ROOT/datasets/`，训练产物在 `TRAINING_ROOT/run_{id}/`；
 5. 训练完成自动注册到 `models` 表（供后续自动标注使用），可下载 `best.pt`、
    导出 `best.onnx`（就地生成，幂等）。
@@ -447,10 +449,15 @@ uv sync --extra train
   `state.json`，API 侧 3 秒同步进库；页面刷新、后端重启都不影响训练。
 - **进度只增不减**：轮内按 batch 算 `(epoch + batch进度) / epochs`，轮结束再按
   epoch 校正，长训练不会卡在 0%。
-- **验证集按标注分层抽**：早先按帧号等距抽，标注稀疏的项目会抽出一个没有任何
-  标注框的验证集，Ultralytics 报 `no labels found in detect set`、指标全 0。
-  现在改为从「有标注的帧」里抽；有标注的帧少于 5 个时全部进训练集，`val`
-  指回 `images/train`。
+- **验证集按类别分布分层抽**：早先按帧号等距抽，视频相邻帧几乎一样，验证集与训练集
+  高度相关（mAP 虚高）；标注稀疏或类别不平衡时还会抽出一个没有任何框的验证集，
+  Ultralytics 报 `no labels found in detect set`、指标全 0。现在按「每帧出现了哪些类别」
+  做多标签迭代分层，只在有标注的帧里抽，占比由创建页的 **验证集划分** 决定
+  （默认 20%，0 表示不划、`val` 指回 `images/train`）；有标注的帧少于 2 张时全部进训练集。
+  算法移植自 [trent-b/iterative-stratification](https://github.com/trent-b/iterative-stratification)
+  （BSD 3-Clause，Sechidis / Tsoumakas / Vlahavas 2011），
+  代码在 `server/app/services/stratify.py`：上游依赖 numpy / scikit-learn，
+  这里用纯 Python 重写同样的步骤，不新增依赖；seed 固定，同一份数据每次导出的划分一致。
 - **空标注拒绝启动**：项目一个标注框都没有时直接 400，避免训出一个空模型。
 - **Windows dataloader**：`workers` 每轮重建，小数据集（<500 帧）用 0（主进程
   加载）更快；0 是合法值，不能用 `or 4` 兜底。
@@ -480,29 +487,20 @@ uv sync --extra train
 推理在 API 进程里跑，重活丢线程池，进度写 `requests` 表，页面 3 秒轮询。
 
 - `GET /api/lambda/functions` 列出可用模型（`models` 表里 `status=ready` 且权重文件还在），
-  `labels_v2` 取模型的类别名（训练时来自数据集的 classes）`family` 取模型家族
-  （如 `yolo11n-seg`，训练产物来自基座文件名、导入的权重读 `ckpt['train_args']['model']`）；
+  `labels_v2` 取模型的类别名（训练时来自数据集的 classes）；`provider` 是卡片标签
+  （系统自带 `AIHUB` / 用户上传＝上传者用户名），`owner.username` 给详情弹窗的
+  「Created by …」用；
 - `POST /api/lambda/requests` 带 `{type: annotate_task, task, function, mapping, threshold, cleanup}`；
   `cleanup=true` 会先删掉目标帧上的旧框再写新框；
 - 映射表里没给到的类会退化成「同名匹配」，仍然对不上的类直接跳过（不瞎猜）。
 
 ### 导入自己的模型
 
-「模型」页右上角 **导入模型**，选 `.onnx` 或 `.pt` 即可（训练产物和外部导出的权重都行）。
+「模型」页右上角 **+ → 导入模型**，选 `.onnx` 或 `.pt` 即可（训练产物和外部导出的权重都行）。
 后端会把文件存到 `MODELS_ROOT`（默认 `server/data/models/`），并从权重元数据里读出
 类别名——Ultralytics 导出 ONNX 时会把 `names` 写进 metadata，所以映射表能直接用。
-卡片上的第一个标签显示模型家族（`models.family`），比如 `yolo11n-seg`；读不到就退回厂商名。
-导入后立刻出现在自动标注的模型下拉里，无需重启。
-
-`family` 这一列是后加的，升级上来的库里历史行是空串（标签会退回显示厂商名）。
-按训练记录回填一次即可：
-
-```sql
-UPDATE models m
-SET family = split_part(split_part(r.base_model, '/', -1), '.', 1)
-FROM training_runs r
-WHERE m.training_run_id = r.id AND m.family = '' AND r.base_model <> '';
-```
+卡片与详情弹窗的第一个标签显示 `provider`：**系统自带的是 `AIHUB`，用户上传的是上传者用户名**
+——多人共用一套部署时，一眼看出这份权重是谁传的。导入后立刻出现在自动标注的模型下拉里，无需重启。
 
 命令行等价写法：
 
@@ -702,4 +700,5 @@ npm run api:check                              # 前端调用与后端 OpenAPI �
 | 只提供 Docker 部署，不提供原生/混合形态 | `docker-compose.yml` 是唯一入口（`db` + `server` + `ui`，两个自建镜像的构建上下文都是仓库根）。宿主机 PostgreSQL + `aihub run` + 原生 nginx 的 Windows 形态、以及只起 nginx 的 `docker-compose.nginx.yml` 混合形态都已删除——多套环境并存时同一个现象能对上三个根因。本机开发（`uv run aihub run` + `npm run dev:ui`）仍在文档里，但它不是部署方式 |
 | 问题单与评论列表不分页 | `GET /api/issues` / `GET /api/comments` 的 `next` 恒为 `null`，打开作业时一次拉完整个 job 的问题与回复（`session-implementation.ts` 的 `job.issues()` 就是一次请求）。上游走 DRF 分页；这里按「单个作业的问题通常几条到几十条」判断不值得引入分页参数，前端的 `fetchAll` 拿到 `null` 即视为结束，功能是对的。真涨到需要翻页时再补 `page` / `page_size`（可照 `api/v1/tokens.py` 的写法） |
 | 训练与导出只做 detect / segment / obb，不做 pose / classify / track | 基座目录里 98 项是五类任务的完整清单（上游 `GITHUB_ASSETS_STEMS` 里属于 yolo 的条目），但**能选的只有三类**：本项目标注里的 `labels` 没有 skeleton 类型，所以训不出关键点；没有图级分类目录，所以 `-cls` 权重没有数据可喂；`labeled_shapes` 没有 track 字段（视频本身就是拒收的），所以 Detection Track 导出的 `write_track_id=True` 无值可写。硬导只会得到「能读但语义错」的数据集，故在入口（`training.SUPPORTED_TASKS`）与格式清单（`yolo.FORMATS`）两处显式拒绝，pose / cls 选项在下拉里置灰 |
+| 训练卡不可点击，详情收在三点菜单 | 上游 CVAT 的资源卡点一下开详情；本项目按用户要求**统一由三点菜单进入**（`查看详情`），卡片本身只读。这样右键菜单/复制文本/拖选都不会误触弹窗，和请求页那张纯展示卡的行为一致。删除项在训练进行中是置灰的（后端也不允许删运行中的 run），所以那时 hover 不会变红——这是「不可操作」的正确表现 |
 
