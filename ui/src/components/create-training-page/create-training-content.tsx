@@ -43,7 +43,8 @@ export default function CreateTrainingContent(): JSX.Element {
     const history = useHistory();
     const [form] = Form.useForm();
     const inputRef = useRef<InputRef>(null);
-    const [gpu, setGpu] = useState<GpuState>({ cuda: false, device_name: '' });
+    // null = 还在探测。加载期间不显示任何 GPU 文案（有卡时也什么都不显示）
+    const [gpu, setGpu] = useState<GpuState | null>(null);
     const [submitting, setSubmitting] = useState(false);
     const projectId = Form.useWatch<number | null | undefined>('project_id', form);
 
@@ -56,6 +57,8 @@ export default function CreateTrainingContent(): JSX.Element {
                 };
                 if (alive) setGpu(res.data?.gpu ?? { cuda: false, device_name: '' });
             } catch (error) {
+                // 探测失败按「无卡」处理：按钮禁用 + 红告警，比让用户填完再吃 400 好
+                if (alive) setGpu({ cuda: false, device_name: '' });
                 message.error(t('Failed to load the training settings: {{error}}', {
                     error: (error as Error).message,
                 }));
@@ -117,10 +120,10 @@ export default function CreateTrainingContent(): JSX.Element {
                 <Text className='cvat-title'>{t('Basic configuration')}</Text>
             </Col>
 
-            {!gpu.cuda && (
+            {gpu && !gpu.cuda && (
                 <Col span={24}>
                     <Alert
-                        type='warning'
+                        type='error'
                         showIcon
                         className='cvat-create-training-gpu-warning'
                         message={t('No available CUDA detected, training is unavailable '
@@ -183,32 +186,23 @@ export default function CreateTrainingContent(): JSX.Element {
 
                 <Col span={24}>
                     <Row gutter={16}>
-                        <Col span={8}>
+                        <Col span={6}>
                             <Form.Item name='epochs' label={t('Epochs')}>
                                 <InputNumber min={1} max={1000} style={{ width: '100%' }} />
                             </Form.Item>
                         </Col>
-                        <Col span={8}>
+                        <Col span={6}>
                             <Form.Item name='imgsz' label={t('Image size')}>
                                 <InputNumber min={64} max={2048} step={32} style={{ width: '100%' }} />
                             </Form.Item>
                         </Col>
-                        <Col span={8}>
+                        <Col span={6}>
                             <Form.Item name='batch' label={t('Batch size')}>
                                 <InputNumber min={1} max={512} style={{ width: '100%' }} />
                             </Form.Item>
                         </Col>
-                    </Row>
-                </Col>
-
-                <Col span={24}>
-                    <Row gutter={16} align='bottom'>
-                        <Col span={8}>
-                            <Form.Item
-                                name='val_split'
-                                label={t('Validation split')}
-                                tooltip={t('How much of the annotated images is used for validation.')}
-                            >
+                        <Col span={6}>
+                            <Form.Item name='val_split' label={t('Validation split')}>
                                 <InputNumber
                                     min={0}
                                     max={90}
@@ -217,15 +211,6 @@ export default function CreateTrainingContent(): JSX.Element {
                                     style={{ width: '100%' }}
                                 />
                             </Form.Item>
-                        </Col>
-                        <Col span={16} className='cvat-create-training-hints'>
-                            <Text type='secondary'>
-                                {t('The validation set is picked by class distribution '
-                                    + '(multilabel stratified sampling), not by frame order.')}
-                            </Text>
-                            <Text type='secondary'>
-                                {t('0% means no validation set: data.yaml points val to the train split.')}
-                            </Text>
                         </Col>
                     </Row>
                 </Col>
@@ -243,7 +228,7 @@ export default function CreateTrainingContent(): JSX.Element {
                             type='primary'
                             onClick={() => submit(true)}
                             loading={submitting}
-                            disabled={!gpu.cuda}
+                            disabled={!gpu?.cuda}
                         >
                             {t('Submit & Open')}
                         </Button>
@@ -254,7 +239,7 @@ export default function CreateTrainingContent(): JSX.Element {
                             type='primary'
                             onClick={() => submit(false)}
                             loading={submitting}
-                            disabled={!gpu.cuda}
+                            disabled={!gpu?.cuda}
                         >
                             {t('Submit & Continue')}
                         </Button>

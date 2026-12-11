@@ -116,9 +116,9 @@ export default function TopBarComponent(props: Readonly<VisibleTopBarProps>): JS
                             trigger={['click']}
                             open={importOpen}
                             onOpenChange={setImportOpen}
-                            // 见 trainings-page/top-bar.tsx 的同名注释：显式下置，
-                            // 不依赖 antd 默认 top 的自动翻转。
-                            placement='bottomRight'
+                            // 见 trainings-page/top-bar.tsx 的同名注释：与上游一致落在
+                            // 按钮下方，箭头居中正对按钮。
+                            placement='bottom'
                             overlayInnerStyle={{ padding: 0 }}
                             content={(
                                 <div className='cvat-models-page-control-buttons-wrapper'>

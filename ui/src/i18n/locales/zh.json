@@ -1746,7 +1746,6 @@
   "Download pt": "下载 pt",
   "Export onnx": "导出 onnx",
   "The model has been exported to onnx": "模型已导出为 onnx",
-  "GPU: {{name}}": "GPU：{{name}}",
   "Optimizer": "优化器",
   "Training control": "训练控制",
   "Augmentation": "数据增强",
@@ -1786,8 +1785,5 @@
   "Seg loss": "分割损失",
   "View details": "查看详情",
   "Validation split": "验证集划分",
-  "How much of the annotated images is used for validation.": "有多少张标注过的图片会被划进验证集。",
-  "The validation set is picked by class distribution (multilabel stratified sampling), not by frame order.": "验证集按类别分布抽取（多标签分层抽样），不按帧序等距切分。",
-  "0% means no validation set: data.yaml points val to the train split.": "0% 表示不划验证集：data.yaml 的 val 会指向训练集。",
   "{{model}} · {{task}} · {{epoch}}/{{epochs}} · mAP50 {{map50}} · {{duration}}": "{{model}} · {{task}} · {{epoch}}/{{epochs}} 轮 · mAP50 {{map50}} · {{duration}}"
 }

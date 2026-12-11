@@ -24,6 +24,8 @@ const FilteringComponent = ResourceFilterHOC(
 
 interface Props {
     query: TrainingsQuery;
+    // 没有 CUDA 时禁用入口（见 trainings-page.tsx 的红告警）
+    disabled?: boolean;
     onCreateTraining: () => void;
     onApplyFilter(filter: string | null): void;
     onApplySorting(sorting: string | null): void;
@@ -32,7 +34,7 @@ interface Props {
 
 export default function TopBarComponent(props: Readonly<Props>): JSX.Element {
     const {
-        query, onCreateTraining, onApplyFilter, onApplySorting, onApplySearch,
+        query, disabled, onCreateTraining, onApplyFilter, onApplySorting, onApplySearch,
     } = props;
     const { t } = useTranslation();
     const [visibility, setVisibility] = useState(defaultVisibility);
@@ -102,10 +104,11 @@ export default function TopBarComponent(props: Readonly<Props>): JSX.Element {
                         trigger={['click']}
                         open={createOpen}
                         onOpenChange={setCreateOpen}
-                        // 上游没写 placement，靠 antd 默认值 top 在上方空间不足时自动翻转；
-                        // 训练页顶栏下面还有 GPU 提示条，顶栏本身位置偏下，上方空间够 →
-                        // 弹层就朝上开了。这里显式钉在按钮下方右对齐，与项目页的实际观感一致。
-                        placement='bottomRight'
+                        // 上游（projects-page/top-bar.tsx）不写 placement，靠 antd 默认 top
+                        // 在上方空间不足时翻转到按钮下方。这里显式写 bottom 是同一个结果，
+                        // 差别只在箭头：bottom 下箭头落在弹层正中、正对按钮（bottomRight
+                        // 会把箭头推到右边缘，看着像指偏了）。
+                        placement='bottom'
                         overlayInnerStyle={{ padding: 0 }}
                         content={(
                             <div className='cvat-trainings-page-control-buttons-wrapper'>
@@ -128,6 +131,7 @@ export default function TopBarComponent(props: Readonly<Props>): JSX.Element {
                             type='primary'
                             className='cvat-create-training-dropdown'
                             icon={<PlusOutlined />}
+                            disabled={disabled}
                         />
                     </Popover>
                 </div>

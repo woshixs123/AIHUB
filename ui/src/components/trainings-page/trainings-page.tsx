@@ -8,7 +8,7 @@ import { useHistory } from 'react-router';
 import { Row, Col } from 'antd/lib/grid';
 import Spin from 'antd/lib/spin';
 import Modal from 'antd/lib/modal';
-import Text from 'antd/lib/typography/Text';
+import Alert from 'antd/lib/alert';
 import message from 'antd/lib/message';
 import { getCore } from 'cvat-core-wrapper';
 import { useResourceQuery } from 'utils/hooks';
@@ -42,7 +42,8 @@ function TrainingsPage(): JSX.Element {
         filter: null,
         sort: null,
     });
-    const [gpu, setGpu] = useState<GpuState>({ cuda: false, device_name: '' });
+    // null = 还没探测完。加载中不渲染任何 GPU 文案，避免首屏闪一下红告警。
+    const [gpu, setGpu] = useState<GpuState | null>(null);
     const [detail, setDetail] = useState<{ id: number; tab: 'overview' | 'curves' | 'log' } | null>(null);
     const [exportingId, setExportingId] = useState<number | null>(null);
 
@@ -198,6 +199,7 @@ function TrainingsPage(): JSX.Element {
         <div className='cvat-trainings-page'>
             <TopBar
                 query={updatedQuery}
+                disabled={gpu !== null && !gpu.cuda}
                 onCreateTraining={() => history.push('/trainings/create')}
                 onApplySearch={(search: string | null) => setQueryAndHistory({
                     ...updatedQuery,
@@ -215,16 +217,20 @@ function TrainingsPage(): JSX.Element {
                     page: 1,
                 })}
             />
-            <Row justify='center' align='middle' className='cvat-trainings-gpu-hint'>
-                <Col {...{ md: 22, lg: 19, xl: 16, xxl: 14 }}>
-                    <Text type={gpu.cuda ? 'secondary' : 'danger'}>
-                        {gpu.cuda
-                            ? t('GPU: {{name}}', { name: gpu.device_name })
-                            : t('No available CUDA detected, training is unavailable '
+            {/* 有卡时这一行什么都不显示（不再报显卡型号）；没卡才出一条红告警，
+                同时把创建入口禁用——本项目没有 CPU 兜底，点了也只会拿到 400。 */}
+            {gpu && !gpu.cuda && (
+                <Row justify='center' align='middle' className='cvat-trainings-gpu-hint'>
+                    <Col {...{ md: 22, lg: 19, xl: 16, xxl: 14 }}>
+                        <Alert
+                            type='error'
+                            showIcon
+                            message={t('No available CUDA detected, training is unavailable '
                                 + '(this platform does not provide CPU training)')}
-                    </Text>
-                </Col>
-            </Row>
+                        />
+                    </Col>
+                </Row>
+            )}
             { fetching && !runs.length ? (
                 <div className='cvat-empty-trainings-list'>
                     <Spin size='large' className='cvat-spinner' />
