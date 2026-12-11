@@ -359,30 +359,108 @@ def _yolo_seg_line(shape: LabeledShape, cls: int, w: int, h: int) -> str | None:
     return f"{cls} " + " ".join(coords)
 
 
-def _rotated_corners(shape: LabeledShape) -> list[tuple[float, float]] | None:
-    """矩形 + `rotation`（度）→ 四个角点的像素坐标。
+def _signed_area(points: list[tuple[float, float]]) -> float:
+    """鞋带公式；画面 y 向下时正数 = 顺时针。"""
+    total = 0.0
+    for i, (x1, y1) in enumerate(points):
+        x2, y2 = points[(i + 1) % len(points)]
+        total += x1 * y2 - x2 * y1
+    return total / 2
 
-    CVAT 的 `rotation` 以框中心为原点、画面 y 轴向下，正角度在屏幕上是顺时针。
-    坐标系本身也是 y 向下的，所以直接用标准旋转公式即可，不需要翻符号。
-    非矩形（多边形等）返回 None：OBB 只认旋转矩形，拿外接框硬转是假数据。
+
+def _convex_hull(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """单调链凸包（逆时针，数学坐标系意义上）。"""
+    pts = sorted(set(points))
+    if len(pts) <= 2:
+        return pts
+
+    def cross(o: tuple[float, float], a: tuple[float, float], b: tuple[float, float]) -> float:
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    lower: list[tuple[float, float]] = []
+    for p in pts:
+        while len(lower) >= 2 and cross(lower[-2], lower[-1], p) <= 0:
+            lower.pop()
+        lower.append(p)
+    upper: list[tuple[float, float]] = []
+    for p in reversed(pts):
+        while len(upper) >= 2 and cross(upper[-2], upper[-1], p) <= 0:
+            upper.pop()
+        upper.append(p)
+    return lower[:-1] + upper[:-1]
+
+
+def _min_area_rect(points: list[tuple[float, float]]) -> list[tuple[float, float]] | None:
+    """旋转卡壳求最小面积外接矩形，返回四个角点（像素坐标）。
+
+    逐条凸包边做基底、取该基底下的轴对齐外接框，选面积最小的那个。
+    对凸多边形这是最优解；采样点不多时开销可以忽略（一个 shape 几十个点）。
     """
-    if shape.type != "rectangle":
+    hull = _convex_hull(points)
+    if len(hull) < 3:
         return None
-    box = _box_from_shape(shape)
-    if box is None:
+    best: tuple[float, float, float, float, float, float, float, float, float] | None = None
+    for i, (x0, y0) in enumerate(hull):
+        x1, y1 = hull[(i + 1) % len(hull)]
+        dx, dy = x1 - x0, y1 - y0
+        length = math.hypot(dx, dy)
+        if length <= 0:
+            continue
+        ux, uy = dx / length, dy / length
+        vx, vy = -uy, ux
+        us = [px * ux + py * uy for px, py in hull]
+        vs = [px * vx + py * vy for px, py in hull]
+        umin, umax, vmin, vmax = min(us), max(us), min(vs), max(vs)
+        area = (umax - umin) * (vmax - vmin)
+        if area <= 0:
+            continue
+        if best is None or area < best[0]:
+            best = (area, ux, uy, vx, vy, umin, umax, vmin, vmax)
+    if best is None:
         return None
-    x1, y1, x2, y2 = box
-    angle = float(getattr(shape, "rotation", 0) or 0)
-    corners = [(x1, y1), (x2, y1), (x2, y2), (x1, y2)]
-    if not angle:
-        return corners
-    rad = math.radians(angle)
-    cos, sin = math.cos(rad), math.sin(rad)
-    cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
-    return [
-        ((x - cx) * cos - (y - cy) * sin + cx, (x - cx) * sin + (y - cy) * cos + cy)
-        for x, y in corners
+    _, ux, uy, vx, vy, umin, umax, vmin, vmax = best
+    corners = [
+        (u * ux + v * vx, u * uy + v * vy)
+        for u, v in ((umin, vmin), (umax, vmin), (umax, vmax), (umin, vmax))
     ]
+    # 统一成「画面 y 向下」的顺时针，与 rectangle 分支的角点顺序一致
+    if _signed_area(corners) < 0:
+        corners.reverse()
+    return corners
+
+
+def _rotated_corners(shape: LabeledShape) -> list[tuple[float, float]] | None:
+    """shape → 四个角点的像素坐标（OBB 用）。
+
+    - `rectangle`：框 + `rotation`（度）精确旋转。CVAT 的 `rotation` 以框中心为原点、
+      画面 y 轴向下，正角度在屏幕上是顺时针；坐标系本身也是 y 向下的，所以直接用
+      标准旋转公式，不需要翻符号。
+    - `polygon` / `ellipse`：取最小面积外接矩形。CVAT 的 OBB 标注是「矩形 + rotation」，
+      而本项目的标注来自 SAM 2 的多边形，只认矩形的话真实数据会导出成空的；
+      多边形拟合旋转框和 detect 分支用多边形外接框是同一个道理，不是编数据。
+    - 其余类型（points / polyline / cuboid / skeleton）没有面积，返回 None。
+    """
+    if shape.type == "rectangle":
+        box = _box_from_shape(shape)
+        if box is None:
+            return None
+        x1, y1, x2, y2 = box
+        angle = float(getattr(shape, "rotation", 0) or 0)
+        corners = [(x1, y1), (x2, y1), (x2, y2), (x1, y2)]
+        if not angle:
+            return corners
+        rad = math.radians(angle)
+        cos, sin = math.cos(rad), math.sin(rad)
+        cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+        return [
+            ((x - cx) * cos - (y - cy) * sin + cx, (x - cx) * sin + (y - cy) * cos + cy)
+            for x, y in corners
+        ]
+
+    polygon = _shape_polygon(shape)
+    if polygon is None:
+        return None
+    return _min_area_rect(polygon)
 
 
 def _yolo_obb_line(shape: LabeledShape, cls: int, w: int, h: int) -> str | None:

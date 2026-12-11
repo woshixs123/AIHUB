@@ -114,7 +114,27 @@ def test_obb_line_clamps_rotated_corners_to_image():
     assert coords[0:2] == [0.375, 0.0]
 
 
-def test_obb_line_skips_non_rectangle():
-    """OBB 只认旋转矩形：多边形硬转成四点等于编数据。"""
-    assert yolo._yolo_obb_line(_shape("polygon", [0, 0, 10, 0, 10, 10]), 0, 100, 100) is None
+def test_obb_line_fits_min_area_rect_to_polygon():
+    """本项目的标注是 SAM 2 多边形，只认矩形会让真实数据导出成空的。
+
+    轴对齐三角形的外接旋转框就是它的 bbox，四个角点顺序与矩形分支一致。
+    """
+    shape = _shape("polygon", [0, 0, 100, 0, 0, 50])
+    assert yolo._yolo_obb_line(shape, 0, 200, 100) == (
+        "0 0.000000 0.000000 0.500000 0.000000 0.500000 0.500000 0.000000 0.500000"
+    )
+
+
+def test_obb_line_rotates_rect_for_diamond():
+    """菱形（旋转 45° 的正方形）的最小外接矩形应当是它自己，而不是轴对齐外框。"""
+    shape = _shape("polygon", [50, 0, 100, 50, 50, 100, 0, 50])
+    corners = yolo._rotated_corners(shape)
+    assert corners is not None
+    got = sorted((round(x, 6), round(y, 6)) for x, y in corners)
+    assert got == [(0.0, 50.0), (50.0, 0.0), (50.0, 100.0), (100.0, 50.0)]
+
+
+def test_obb_line_skips_shapes_without_area():
+    """points / polyline 没有面积，拟合不出框。"""
     assert yolo._yolo_obb_line(_shape("points", [5, 5]), 0, 100, 100) is None
+    assert yolo._yolo_obb_line(_shape("polyline", [0, 0, 10, 10]), 0, 100, 100) is None
