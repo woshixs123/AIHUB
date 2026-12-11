@@ -4,6 +4,7 @@
 
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { Col, Row } from 'antd/lib/grid';
 import Form from 'antd/lib/form';
 import InputNumber from 'antd/lib/input-number';
 import Switch from 'antd/lib/switch';
@@ -110,44 +111,60 @@ export const ADVANCED_GROUPS: AdvancedGroup[] = [
 export default function AdvancedConfigurationForm(): JSX.Element {
     const { t } = useTranslation();
 
+    // 与创建任务页同一个口径：**一个** Collapse 项，标题就是 Advanced configuration。
+    // 里面按「优化器 / 训练控制 / 数据增强」分三节，字段排成两列，避免一屏塞不下。
+    // 注意这里**不能**再套一层 <Form>：antd 的字段注册跟的是最近的 FormStore，
+    // 内层 Form 会把所有字段都收走，外层 form.validateFields() 拿不到值，
+    // 于是「填了高级参数却没生效」。（旧实现就有这个问题。）
     return (
         <Collapse
             className='cvat-advanced-configuration-wrapper'
-            items={ADVANCED_GROUPS.map((group) => ({
-                key: group.key,
-                label: <Text className='cvat-title'>{t(group.title)}</Text>,
+            items={[{
+                key: 'advanced',
+                label: <Text className='cvat-title'>{t('Advanced configuration')}</Text>,
                 children: (
-                    <Form layout='vertical' className='cvat-training-advanced-form'>
-                        {group.fields.map((field) => (
-                            <Form.Item
-                                key={field.key}
-                                name={field.key}
-                                label={t(field.label)}
-                                valuePropName={field.type === 'switch' ? 'checked' : 'value'}
-                            >
-                                {field.type === 'number' && (
-                                    <InputNumber
-                                        style={{ width: '100%' }}
-                                        min={field.min}
-                                        max={field.max}
-                                        step={field.step}
-                                        placeholder={DEFAULTS[field.key]}
-                                    />
-                                )}
-                                {field.type === 'switch' && <Switch />}
-                                {field.type === 'select' && (
-                                    <Select
-                                        options={(field.options ?? OPTIMIZERS.map((name) => ({
-                                            value: name, label: name,
-                                        })))}
-                                        placeholder={DEFAULTS[field.key]}
-                                    />
-                                )}
-                            </Form.Item>
+                    <div className='cvat-training-advanced-form'>
+                        {ADVANCED_GROUPS.map((group) => (
+                            <div key={group.key} className='cvat-training-advanced-section'>
+                                <Text strong className='cvat-training-advanced-section-title'>
+                                    {t(group.title)}
+                                </Text>
+                                <Row gutter={16}>
+                                    {group.fields.map((field) => (
+                                        <Col span={12} key={field.key}>
+                                            <Form.Item
+                                                name={field.key}
+                                                label={t(field.label)}
+                                                valuePropName={field.type === 'switch' ? 'checked' : 'value'}
+                                            >
+                                                {field.type === 'number' && (
+                                                    <InputNumber
+                                                        style={{ width: '100%' }}
+                                                        min={field.min}
+                                                        max={field.max}
+                                                        step={field.step}
+                                                        placeholder={DEFAULTS[field.key]}
+                                                    />
+                                                )}
+                                                {field.type === 'switch' && <Switch />}
+                                                {field.type === 'select' && (
+                                                    <Select
+                                                        options={(field.options ?? OPTIMIZERS.map((name) => ({
+                                                            value: name, label: name,
+                                                        })))}
+                                                        placeholder={DEFAULTS[field.key]}
+                                                    />
+                                                )}
+                                            </Form.Item>
+                                        </Col>
+                                    ))}
+                                </Row>
+                            </div>
                         ))}
-                    </Form>
+                    </div>
                 ),
-            }))}
+            }]}
         />
     );
 }
+

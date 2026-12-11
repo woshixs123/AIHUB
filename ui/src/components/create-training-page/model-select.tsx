@@ -1,14 +1,19 @@
-// 基座模型下拉：分组列出所有 YOLO 权重，已下载的显示绿色勾，未下载的显示下载按钮。
+// 基座模型下拉：按家族分组列出全部 YOLO 权重，左边名字右边状态。
 //
-// 数据源 GET /api/trainings/base-models（见 services/base_models.py 的静态目录）。
-// 为什么不用 antd 的 Select + optionRender 之外的东西：项目里没有别的表格型下拉，
-// 这样最省事，且全是 antd（禁止第三方）。
+// 数据源 GET /api/trainings/base-models（见 services/base_models.py 的静态目录：
+// 7 个家族 × 检测/分割/姿态/旋转框/分类 = 98 项）。
+//
+// 排版刻意做成「左名字，右绿勾/蓝下载」，与 CVAT 列表项的口径一致：
+// 不加任务徽标、不写「系统内置」——名字里的 -seg/-pose/-obb/-cls 已经把任务说清楚了，
+// 内置与否看的是有没有绿勾（内置权重随系统预热，开箱就是绿的）。
+//
+// pose / classify 现在置灰：数据集导出还没有这两种格式，选下去必然 400
+// （服务端 training.create_run 也会拒，见 SUPPORTED_TASKS）。
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import Select from 'antd/lib/select';
 import Button from 'antd/lib/button';
-import Space from 'antd/lib/space';
 import Text from 'antd/lib/typography/Text';
 import message from 'antd/lib/message';
 import { CheckCircleFilled, DownloadOutlined } from '@ant-design/icons';
@@ -22,6 +27,9 @@ interface Props {
     onChange?: (value: string) => void;
     disabled?: boolean;
 }
+
+// 与 server/app/services/training.py::SUPPORTED_TASKS 保持一致
+const TRAINABLE_TASKS = new Set(['detect', 'segment', 'obb']);
 
 function formatSize(bytes: number | null): string {
     if (!bytes) return '';
@@ -82,14 +90,16 @@ export default function ModelSelect(props: Readonly<Props>): JSX.Element {
             options: list.map((item) => ({
                 value: item.name,
                 label: item.label,
-                title: `${item.label} · ${item.name}`,
+                title: item.label,
                 item,
+                disabled: !TRAINABLE_TASKS.has(item.task),
             })),
         }));
     }, [items]);
 
     return (
         <Select
+            className='cvat-model-select'
             showSearch
             optionFilterProp='label'
             style={{ width: '100%' }}
@@ -101,21 +111,26 @@ export default function ModelSelect(props: Readonly<Props>): JSX.Element {
             optionRender={(option) => {
                 const item = (option.data as unknown as { item?: BaseModelItem }).item;
                 if (!item) return option.label;
+                const trainable = TRAINABLE_TASKS.has(item.task);
                 return (
-                    <Space size={8} className='cvat-model-select-option'>
-                        <Text>{item.label}</Text>
-                        <Text type='secondary'>{item.task === 'segment' ? t('Segment') : t('Detect')}</Text>
-                        {item.builtin && <Text type='secondary'>{t('Built-in')}</Text>}
-                        <span style={{ flexGrow: 1 }} />
+                    <div className='cvat-model-select-option'>
+                        <Text className='cvat-model-select-option-name'>{item.label}</Text>
+                        {!trainable && (
+                            <Text type='secondary' className='cvat-model-select-option-hint'>
+                                {t('Not supported yet')}
+                            </Text>
+                        )}
+                        <span className='cvat-model-select-option-spacer' />
                         {item.available ? (
-                            <CheckCircleFilled style={{ color: '#52c41a' }} />
+                            <CheckCircleFilled className='cvat-model-select-option-check' />
                         ) : (
                             <Button
                                 type='link'
                                 size='small'
+                                className='cvat-model-select-option-download'
                                 loading={downloading === item.name}
                                 icon={<DownloadOutlined />}
-                                // 阻止冒泡：点下载按钮不该顺带把这一项选上/关掉下拉
+                                // 阻止冒泡：点下载按钮不该顺带把这一项选上、也不该关掉下拉
                                 onClick={(event) => {
                                     event.stopPropagation();
                                     event.preventDefault();
@@ -125,7 +140,7 @@ export default function ModelSelect(props: Readonly<Props>): JSX.Element {
                                 {formatSize(item.size_bytes) || t('Download')}
                             </Button>
                         )}
-                    </Space>
+                    </div>
                 );
             }}
         />

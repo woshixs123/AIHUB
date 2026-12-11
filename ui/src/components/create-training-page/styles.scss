@@ -1,20 +1,94 @@
 @import 'base';
 
-// 创建训练页：只补「两条按钮贴右、警告条留白」这类局部规则，
-// 外壳（cvat-create-work-form-wrapper / cvat-title）来自全局样式。
+// 创建训练页。外壳（cvat-create-work-form-wrapper / cvat-title）来自全局样式，
+// 这里只补「内容卡片」「字段排布」「模型下拉行」三块局部规则。
+//
+// 内容卡片的几条属性逐字照 create-task-page/styles.scss 的 .cvat-create-task-content：
+// 白底、1px 边框、20px 内边距、左对齐——两个创建页并排看应该一模一样。
 
 .cvat-create-training-content {
-    .cvat-create-training-gpu-warning {
-        margin: $grid-unit-size 0;
+    margin-top: 20px;
+    width: 100%;
+    height: auto;
+    border: 1px solid $border-color-1;
+    border-radius: $border-radius-base;
+    padding: 20px;
+    background: $background-color-1;
+    text-align: initial;
+
+    > div:not(:first-child) {
+        margin-top: $grid-unit-size;
     }
 
+    .cvat-create-training-gpu-warning {
+        margin-top: $grid-unit-size;
+    }
+
+    // 「Project labels will be used」这类二级提示：跟在上游 Labels 块的口径上，
+    // 两行之间留一点空隙即可。
+    .cvat-create-training-hints {
+        display: flex;
+        flex-direction: column;
+        row-gap: $grid-unit-size * 0.5;
+    }
+
+    .cvat-create-training-form {
+        width: 100%;
+    }
+
+    .cvat-project-search-field {
+        width: 100%;
+    }
+
+    // 高级参数：一个 Collapse，里面三节。节标题与第一节之间不要贴太紧。
     .cvat-training-advanced-form {
+        .cvat-training-advanced-section + .cvat-training-advanced-section {
+            margin-top: $grid-unit-size * 2;
+        }
+
+        .cvat-training-advanced-section-title {
+            display: inline-block;
+            margin-bottom: $grid-unit-size;
+        }
+
         .ant-form-item {
             margin-bottom: $grid-unit-size * 1.5;
         }
     }
 }
 
-.cvat-create-training-actions {
+.cvat-create-training-content-footer {
     margin-top: $grid-unit-size * 2;
+}
+
+// 基座模型下拉的一行：名字靠左、绿勾/下载按钮靠右，不居中、不插任务徽标。
+// （名字里的 -seg / -pose / -obb / -cls 已经把任务说清楚了。）
+.cvat-model-select-option {
+    display: flex;
+    align-items: center;
+    gap: $grid-unit-size;
+    min-width: 0;
+
+    .cvat-model-select-option-name {
+        flex: 0 0 auto;
+    }
+
+    .cvat-model-select-option-hint {
+        flex: 0 0 auto;
+        font-size: 12px;
+    }
+
+    .cvat-model-select-option-spacer {
+        flex: 1 1 auto;
+        min-width: $grid-unit-size * 2;
+    }
+
+    .cvat-model-select-option-check {
+        color: #52c41a;
+    }
+
+    .cvat-model-select-option-download {
+        padding: 0;
+        height: auto;
+    }
 }
