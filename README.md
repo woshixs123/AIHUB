@@ -27,7 +27,6 @@ scripts/       # 校验与工具：i18n-check / api-check / gen-deps-doc / allow
 Dockerfile.server         # 后端镜像（上下文=仓库根，与 CVAT 的 Dockerfile 位置对齐）
 Dockerfile.ui             # 前端镜像（node 构建 → 内置 nginx，上下文=仓库根）
 docker-compose.yml        # 唯一的 Docker 部署方式：postgres + server + ui
-docker-compose.gpu.yml    # 覆盖文件：有 NVIDIA 卡时加它（装 CUDA 依赖 + 给容器 GPU）
 .env.example   # 配置真源模板（复制为 .env）
 ```
 
@@ -60,27 +59,47 @@ docker compose up -d --build # 起全部服务（前端在 ui 镜像里构建）
 > **Windows 宿主：首次部署后别的设备打不开，几乎一定是防火墙只放行了「公用网络」。**
 > 见下面「Windows 宿主放行 8080」一节，一条命令解决。
 
-首个管理员：容器首次启动时 `aihub init` 自动创建，凭据取自 `.env` 的
-`AIHUB_ADMIN_USERNAME` / `AIHUB_ADMIN_PASSWORD`。**密码留空则随机生成一次**，
-用 `docker logs aihub-server` 查看并立即保存。
+**首个管理员必须手工建**（照 CVAT：容器不会自动建号，见
+`site/content/en/docs/administration/community/basics/admin-account.md:30-45`）：
 
 ```bash
-docker compose logs -f server      # 看启动日志与生成的口令
-docker compose exec server aihub reset-password admin   # 改口令
-docker compose down                 # 停（数据在 server/data 与 aihub-db-data 卷里）
+docker compose exec server aihub createsuperuser
+#   Username: admin
+#   Email address: admin@example.com      （可留空）
+#   Password:                             （两次输入，不回显）
+#   Password (again):
 ```
+
+`.env` 里**没有**管理员账号：谁、用什么名字、绑什么邮箱由人当场决定，
+避免「改了 .env 却和库里的旧账号对不上」这类问题。
+
+```bash
+docker compose logs -f server                         # 看启动日志
+docker compose exec server aihub changepassword admin # 改口令
+docker compose down                                   # 停（数据在宿主数据目录与 aihub-db-data 卷里）
+```
+
+**数据放在哪**：`server` 的数据目录是**宿主目录 bind mount**（容器内恒为 `/app/data`），
+默认 `./server/data`，`docker compose down` 甚至 `down -v` 都不会动它，备份就是拷目录。
+要换位置（Linux 生产建议 `/srv/aihub/data`）在 `.env` 里写：
+
+```
+AIHUB_DATA_DIR=/srv/aihub/data
+AIHUB_SHARE_DIR=/mnt/nas/datasets
+```
+
+数据库不在这里：它在 named volume `aihub-db-data` 里，`docker compose down -v` 会清空，
+所以要备份数据库用 `pg_dump`（见「数据库与迁移」一节）。
 
 几个边界，先说清楚：
 
 - **两个自建镜像**：`server`（Python + uv + FastAPI）与 `ui`（node 构建 → nginx 托管）。
   改了前端或后端都要 `docker compose up -d --build` 重建对应镜像，不再手工构建 dist。
-- **AI 依赖默认不打进镜像。** CUDA 版 torch / ultralytics / opencv / onnxruntime
-  合计 3–4 GB，默认不装；不装时「标注 / 导出 / 备份 / 导入」全都可用，
-  只是训练、自动标注、SAM 交互分割会提示缺依赖。
-  要这三样，得**同时**做两件事——装依赖 + 给容器 GPU，
-  所以请用覆盖文件（见下一节），而不是单独设个变量：
-  只装依赖不给 GPU，镜像里是 CUDA 版轮子，`torch.cuda.is_available()` 仍然是 False，
-  白占 3 GB。这套依赖走 `download.pytorch.org`，不受内置镜像源影响，首次构建会明显变慢。
+- **AI 依赖恒装进 `server` 镜像。** CUDA 版 torch / ultralytics / opencv / onnxruntime
+  合计约 4–5 GB，`docker compose up -d --build` 一次到位；GPU 预留也写在 compose 里，
+  没有覆盖文件了。这套依赖走 `download.pytorch.org`，不受内置镜像源影响，
+  首次构建 20–40 分钟（之后依赖层命中缓存，只重建 `COPY server/` 之后的层）。
+  为什么不做成开关、没有卡的机器会怎样，见下一节「GPU」。
 - **日常只改后端**就只重建 `server`：`docker compose up -d --build server`
   （依赖层与系统层全部命中缓存，真正重跑的只有 `COPY server/` 之后的两层；`db`、`ui` 不动）。
   改前端同理 `... --build ui`。
@@ -113,17 +132,20 @@ docker compose down                 # 停（数据在 server/data 与 aihub-db-d
   目标机 `docker load`；自建的两个镜像用 `docker compose build` 单独产出后一起搬运。
 - 只有 `python` 与 `node` 是「拉不到就没法构建」的硬依赖；`uv` 镜像只是为了拿一个二进制。
 
-### 有 NVIDIA 显卡的机器（GPU）
+### GPU（必需，不是可选加速）
 
 训练、自动标注、SAM 交互分割都只允许 GPU（没有 CPU 兜底，见 `server/app/services/gpu.py`），
-所以要用 AI 功能就必须带 `-f docker-compose.gpu.yml`：
+所以本项目**只部署在有 NVIDIA 显卡的机器上**：GPU 预留与 AI 依赖（CUDA 版 torch 等约 4–5 GB）
+都写死在 `docker-compose.yml` 里，一条命令到位：
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+docker compose up -d --build
 ```
 
-这个覆盖文件做两件事，缺一不可：打开 `INSTALL_TRAIN=1`（把 CUDA 版 torch 打进镜像），
-以及给 `server` 容器 `deploy.resources.reservations.devices`（把卡暴露给容器）。
+没有卡会怎样：容器在 create 阶段直接报
+`could not select device driver "" with capabilities: [[gpu]]`，数据库与前端也一起起不来。
+这是有意的——留一个「有卡加速、无卡降级」的开关，只会让人以为功能可用，
+实际全是「缺少依赖」。原来的 `docker-compose.gpu.yml` 就是那个开关，已删除。
 
 **宿主侧只需一次的前置**：
 
@@ -141,15 +163,10 @@ docker run --rm --gpus all nvidia/cuda:12.4.0-base-ubuntu22.04 nvidia-smi
 起来之后再验一次后端认到了卡：
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.gpu.yml exec server \
+docker compose exec server \
   python -c "from app.services.gpu import cuda_name, is_cuda_available; print(is_cuda_available(), cuda_name())"
 # 期望：True NVIDIA GeForce RTX 5060 Laptop GPU
 ```
-
-**为什么单独一个文件，不写进 `docker-compose.yml`**：compose 没法「有条件地」加 GPU 预留。
-写死的话，没有 NVIDIA 驱动的机器会在 create 阶段直接报
-`could not select device driver "" with capabilities: [[gpu]]`，
-连数据库和前端都起不来——而它们跟显卡毫无关系。
 
 **为什么训不训练都用同一个镜像**：`train` 这组依赖（torch + ultralytics + opencv +
 onnxruntime）不是训练专用的。`ultralytics` 同一个包里既有 `train` 也有 `predict`，
@@ -188,10 +205,10 @@ New-NetFirewallRule -DisplayName 'AIHUB LAN 8080' -Direction Inbound -Action All
 
 | 命令 | 作用 | 对应上游 |
 |---|---|---|
-| `aihub init` | 等数据库 → 建目录 → 迁移 → 首个管理员（幂等） | `backend_entrypoint.sh init` |
+| `aihub init` | 等数据库 → 建目录 → 迁移（**不建管理员**） | `backend_entrypoint.sh init` |
 | `aihub run` | 启动服务，`--host/--port/--workers/--reload` 可覆盖 `.env` | `run server` |
-| `aihub createsuperuser` | 单独建管理员 | `manage.py createsuperuser` |
-| `aihub reset-password <用户名>` | 重置口令，getpass 隐藏输入 | 上游只能在 Django admin 里改 |
+| `aihub createsuperuser` | 交互建管理员：用户名 / 邮箱 / 口令 | `manage.py createsuperuser` |
+| `aihub changepassword <用户名>` | 改口令，getpass 两次确认（`reset-password` 是别名） | `manage.py changepassword` |
 | `aihub doctor` | 自检：配置来源、数据库、目录、端口、账号 | 无 |
 
 本机开发在 `server/` 目录下跑 `uv run aihub doctor`；容器里用 `docker compose exec server aihub doctor`。
@@ -228,36 +245,42 @@ AIHUB_MOCK=1 npm run dev:ui      # 后端没起时的演示数据模式（内存
 
 对应上游：CVAT 装完要求手动跑
 `docker exec -it cvat_server bash -ic 'python3 ~/manage.py createsuperuser'`
-（见 `installation.md:110,194`）。AIHUB 把这一步收进 `aihub init`，语义相同——
-**交互式、没有默认口令**。
+（`admin-account.md:30-45`、`installation.md:110`），依次填 username / email / password。
+AIHUB 照这个做：**容器启动不建号，`aihub init` 也不建号**，首个管理员由人执行。
 
 ### 创建首个管理员
 
-`aihub init` 的最后一步就是它：
-
 ```bash
-cd server
-uv run aihub init
+# 容器部署
+docker compose exec server aihub createsuperuser
+
+# 本机开发
+cd server && uv run aihub createsuperuser
 ```
 
-三种模式，按优先级生效：
+交互顺序与 Django 一致：Username → Email address → Password → Password (again)。
+邮箱可留空；两次不一致、口令短于后台配置的最小长度、用户名或邮箱已被占用，都会重问。
 
-| 场景 | 做法 |
-|---|---|
-| 人在终端 | 直接跑，交互输入用户名（默认 `admin`）与密码，两次确认，getpass 不回显 |
-| 无人值守（Docker / CI） | 设 `AIHUB_ADMIN_USERNAME` 与 `AIHUB_ADMIN_PASSWORD` 环境变量 |
-| 都没有且无 TTY | 生成随机强口令并**打印一次**，请立即保存 |
+参数化与无人值守：
 
-幂等：用户名已存在时跳过，**不会覆盖已有口令**。
+```bash
+# 预填用户名/邮箱，口令仍走交互
+uv run aihub createsuperuser --username ops --email ops@example.com
 
-> 旧的 `server/scripts/create_admin.py` 已废弃（它有 `admin123456` 这种默认口令，
-> 与上游强制交互输入的做法相悖），保留仅为兼容老脚本，新部署请用 `aihub`。
+# 完全不交互（等价 Django 的 --noinput），给 CI 用
+AIHUB_SUPERUSER_USERNAME=ops \
+AIHUB_SUPERUSER_PASSWORD='Str0ng-Pass-123' \
+  uv run aihub createsuperuser --noinput
+```
+
+> 与 CVAT 的两处差异，都因为本项目的模型更严：`users.email` 有唯一约束
+> （CVAT 的 `User.email` 不唯一），所以邮箱被占用也会重问；用命令行参数指定的
+> 用户名/邮箱若已存在，**直接失败**而不是静默换名；留空邮箱存 `NULL`，不存空串。
 
 ### 再建一个管理员
 
 ```bash
-uv run aihub createsuperuser                  # 交互输入用户名与口令
-uv run aihub createsuperuser --username ops   # 指定用户名，口令仍走交互
+uv run aihub createsuperuser --username ops   # 用户名预填，邮箱与口令仍走交互
 ```
 
 或进管理后台 `/admin` → 用户 → 新建，角色选 `superuser`。
@@ -266,13 +289,13 @@ uv run aihub createsuperuser --username ops   # 指定用户名，口令仍走�
 
 **推荐**：管理员登录后进管理后台 `/admin` → 用户 → 「重置口令」。
 
-所有账号都进不去时，命令行兜底：
+所有账号都进不去时，命令行兜底（命令名与 Django 一致，`reset-password` 是别名）：
 
 ```bash
 cd server
-uv run aihub reset-password admin            # 交互输入新口令（getpass，不回显）
-uv run aihub reset-password admin --stdin    # 从管道读，用于脚本
-docker compose exec server aihub reset-password admin   # 容器部署
+uv run aihub changepassword admin            # 交互输入新口令（getpass，两次确认）
+uv run aihub changepassword admin --stdin    # 从管道读，用于脚本
+docker compose exec server aihub changepassword admin   # 容器部署
 ```
 
 两点如实说明：
@@ -301,7 +324,7 @@ ALLOW_REGISTRATION=false
 
 - 重启后 `POST /api/auth/register` 返回 403「管理员已关闭自助注册」；
 - 登录页的「注册账号」入口自动消失（前端按 `/api/schema` 里有没有该路由判断）；
-- 首个管理员仍用 `scripts/create_admin.py` 创建。
+- 首个管理员仍用 `docker compose exec server aihub createsuperuser` 创建。
 
 ### 用户管理（顶栏「用户」/ 管理后台）
 
@@ -701,4 +724,6 @@ npm run api:check                              # 前端调用与后端 OpenAPI �
 | 问题单与评论列表不分页 | `GET /api/issues` / `GET /api/comments` 的 `next` 恒为 `null`，打开作业时一次拉完整个 job 的问题与回复（`session-implementation.ts` 的 `job.issues()` 就是一次请求）。上游走 DRF 分页；这里按「单个作业的问题通常几条到几十条」判断不值得引入分页参数，前端的 `fetchAll` 拿到 `null` 即视为结束，功能是对的。真涨到需要翻页时再补 `page` / `page_size`（可照 `api/v1/tokens.py` 的写法） |
 | 训练与导出只做 detect / segment / obb，不做 pose / classify / track | 基座目录里 98 项是五类任务的完整清单（上游 `GITHUB_ASSETS_STEMS` 里属于 yolo 的条目），但**能选的只有三类**：本项目标注里的 `labels` 没有 skeleton 类型，所以训不出关键点；没有图级分类目录，所以 `-cls` 权重没有数据可喂；`labeled_shapes` 没有 track 字段（视频本身就是拒收的），所以 Detection Track 导出的 `write_track_id=True` 无值可写。硬导只会得到「能读但语义错」的数据集，故在入口（`training.SUPPORTED_TASKS`）与格式清单（`yolo.FORMATS`）两处显式拒绝，pose / cls 选项在下拉里置灰 |
 | 训练卡不可点击，详情收在三点菜单 | 上游 CVAT 的资源卡点一下开详情；本项目按用户要求**统一由三点菜单进入**（`查看详情`），卡片本身只读。这样右键菜单/复制文本/拖选都不会误触弹窗，和请求页那张纯展示卡的行为一致。删除项在训练进行中是置灰的（后端也不允许删运行中的 run），所以那时 hover 不会变红——这是「不可操作」的正确表现 |
+| 管理员账号不写在 `.env`，容器不自动建号 | 照 CVAT（`backend_entrypoint.sh:40-52` 的 `cmd_init` 只迁移）：`aihub init` 不建号，首个管理员由人执行 `docker compose exec server aihub createsuperuser`，当场输入用户名 / 邮箱 / 口令（`admin-account.md:30-45`）。好处是不存在「改了 `.env` 却发现库里还是旧账号」这类问题；代价是首启后必须多执行一条命令，不做就登录不了 |
+| 只支持有 NVIDIA 显卡的机器 | 训练、自动标注、SAM 交互分割都走 `server/app/services/gpu.py::require_cuda`，没有 CPU 兜底，所以 GPU 预留（`deploy.resources`）与 CUDA 版 torch 都固化在 `docker-compose.yml` / `Dockerfile.server`：`docker-compose.gpu.yml` 与 `INSTALL_TRAIN` 都已删除。无卡机器在 `docker compose up` 的 create 阶段直接失败——留一个「有卡加速、无卡降级」的开关只会让人以为功能可用，实际全都报缺依赖 |
 

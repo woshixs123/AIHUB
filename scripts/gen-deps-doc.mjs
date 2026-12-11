@@ -134,7 +134,7 @@ ${RUNTIMES.map(([n, v, how]) => `| ${n} | ${v} | ${how} |`).join('\n')}
 ${pyRows}
 
 > 传递依赖同样锁定在 \`uv.lock\`（共 ${uvMap.size} 个包）。训练依赖（torch/torchvision/ultralytics/
-> opencv-python-headless/psutil/onnxruntime）体积大，默认不装；镜像里由 \`INSTALL_TRAIN=1\` 决定是否安装。
+> opencv-python-headless/psutil/onnxruntime）体积大（约 4–5 GB），**恒装进 server 镜像**——本项目只部署在有 NVIDIA 卡的机器上。
 >
 > **torch 是 CUDA 版而不是 PyPI 的 CPU 版**：\`server/pyproject.toml\` 末尾用
 > \`[[tool.uv.index]]\`（\`pytorch-cu130\`，\`explicit = true\`）+ \`[tool.uv.sources]\` 把 torch / torchvision
@@ -172,7 +172,7 @@ cd ui && npm ci                   # 严格按 package-lock.json
 | nginx | 容器 1.30.6-alpine | 只用容器版（Windows 原生 nginx 部署已移除），一个版本没有对齐问题 |
 | PostgreSQL 18.4 | 容器 18.4-alpine，走 \`trust\` 免密（不发布 5432） | 与上游 CVAT 一致；免密的前提是端口不出 compose 网络 |
 | Redis | 容器里有，但代码未引用 | 已钉版本保留；确认不用后可整段删除 |
-| torch 仅在 extras | 镜像默认不含 | 训练镜像用 \`INSTALL_TRAIN=1\` 构建 |
+| torch 在 extras 里且恒装 | 没有 \`INSTALL_TRAIN\` 开关 | 只部署在有 NVIDIA 卡的机器上 |
 `;
 
 if (dryRun) {
