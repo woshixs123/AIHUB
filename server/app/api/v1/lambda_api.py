@@ -21,7 +21,7 @@ from sqlalchemy import select
 from app.api.deps import CurrentUser, DbSession
 from app.core.i18n import api_error, api_error_from, translate
 from app.models import Request as RequestRow
-from app.models import Task
+from app.models import Task, User
 from app.models.asset import Asset
 from app.services import inference, sam, storage
 from app.services.access import get_visible_task
@@ -169,7 +169,8 @@ async def call_function(fun_id: str, payload: dict, db: DbSession, user: Current
 @router.get("/functions/{fun_id}")
 async def describe_function(fun_id: str, db: DbSession, user: CurrentUser) -> dict:
     model = await inference.resolve_function(db, fun_id)
-    return inference.model_to_function(model)
+    owner = await db.get(User, model.owner_id) if model.owner_id else None
+    return inference.model_to_function(model, owner.username if owner else "")
 
 
 __all__ = ["router", "Task"]

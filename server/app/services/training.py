@@ -42,6 +42,8 @@ class TrainParams:
     batch: int = 8
     device: str = ""
     name: str = ""
+    # 验证集占比（多标签分层抽样，见 services/stratify.py）；0 = 不划验证集
+    val_split: float = yolo.DEFAULT_VAL_RATIO
     # ultralytics 的高级参数（优化器 / 学习率 / 数据增强），已在接口层按白名单校验。
     # 只有非 None 的键会进 config.json，避免用 None 覆盖 ultralytics 的默认值。
     train_args: dict = field(default_factory=dict)
@@ -107,7 +109,11 @@ def _task_of(weights: Path) -> str:
 
 
 async def _prepare_dataset(
-    db: AsyncSession, project: Project, run: TrainingRun, task: str
+    db: AsyncSession,
+    project: Project,
+    run: TrainingRun,
+    task: str,
+    val_split: float,
 ) -> tuple[Path, list[str], int, int]:
     """导出 YOLO 数据集，返回 (目录, 类别, 帧数, 标注数)。
 
@@ -125,6 +131,7 @@ async def _prepare_dataset(
         save_images=False,
         scheme=task,
         filename=f"train_p{project.id}_{stamp}.zip",
+        val_ratio=val_split,
     )
     dataset = Dataset(
         name=result.name,
@@ -212,6 +219,7 @@ async def create_run(
             "device": "0",
             "task": task,
             "base_model": params.base_model,
+            "val_split": params.val_split,
         },
         status="queued",
         progress=0,
@@ -223,7 +231,7 @@ async def create_run(
     await db.flush()
 
     export_dir, classes, image_count, shape_count = await _prepare_dataset(
-        db, project, run, task
+        db, project, run, task, params.val_split
     )
     if image_count == 0:
         raise TrainingError("training.no_frames")

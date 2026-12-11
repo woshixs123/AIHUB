@@ -28,7 +28,7 @@ from starlette.concurrency import run_in_threadpool
 from app.api.deps import CurrentUser, DbSession
 from app.core.config import settings
 from app.core.i18n import api_error, translate
-from app.models import Model, Request, TrainingRun
+from app.models import Model, Request, TrainingRun, User
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +67,8 @@ def _is_system(model: Model) -> bool:
     return (model.source or "") == "builtin"
 
 
-def _model_json(model: Model) -> dict:
+def _model_json(model: Model, owner_name: str = "") -> dict:
+    system = _is_system(model)
     return {
         "id": model.id,
         "name": model.name,
@@ -75,10 +76,16 @@ def _model_json(model: Model) -> dict:
         "kind": getattr(model, "kind", None) or "detector",
         "version": model.version,
         "source": model.source,
+        # 卡片与弹窗上的第一个标签：系统自带 → AIHUB；用户上传 → 上传者用户名
+        # （多人共用一套部署时，一眼看出这份权重是谁传的）。
+        # 语义照 CVAT 的 provider（谁提供这份模型），前端直接展示，不再二次判断。
+        "provider": "AIHUB" if system else (owner_name or "AIHUB"),
+        # CVAT 的形状：在前端是 `model.owner`（取值 `owner.username`）
+        "owner": {"username": owner_name or ""},
         # 卡片上的型号标签（yolo11n-seg / sam2.1_t）；空则前端退回 provider
         "family": getattr(model, "family", "") or "",
         # 前端据此隐藏「删除」入口（后端另有 403 兜底，双重保护）
-        "is_system": _is_system(model),
+        "is_system": system,
         "status": model.status,
         "labels": model.labels or [],
         "metrics": model.metrics or {},
@@ -222,7 +229,17 @@ async def list_models(db: DbSession, user: CurrentUser) -> dict:
     if user.role != "superuser":
         stmt = stmt.where((Model.owner_id == user.id) | (Model.owner_id.is_(None)))
     models = list(await db.scalars(stmt.order_by(Model.id.desc())))
-    return {"count": len(models), "results": [_model_json(m) for m in models]}
+
+    owner_ids = {m.owner_id for m in models if m.owner_id}
+    owners: dict[int, str] = {}
+    if owner_ids:
+        rows = await db.scalars(select(User).where(User.id.in_(owner_ids)))
+        owners = {u.id: u.username for u in rows}
+
+    return {
+        "count": len(models),
+        "results": [_model_json(m, owners.get(m.owner_id or 0, "")) for m in models],
+    }
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -282,7 +299,7 @@ async def import_model(
         model.cover = await _store_cover(model.id, cover)
     await db.commit()
     await db.refresh(model)
-    return _model_json(model)
+    return _model_json(model, user.username)
 
 
 @router.get("/{model_id}/preview")

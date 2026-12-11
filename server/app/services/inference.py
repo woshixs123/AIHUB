@@ -67,7 +67,7 @@ def _labels_v2(model: Model) -> list[dict]:
     return [{"name": name, "type": "rectangle", "attributes": []} for name in (model.labels or [])]
 
 
-def model_to_function(model: Model) -> dict:
+def model_to_function(model: Model, owner_name: str = "") -> dict:
     """序列化成 cvat-core 的 MLModel 需要的结构。
 
     kind 决定标注页把它放进「检测器」还是「交互器」页签；交互器（SAM）必须是
@@ -76,6 +76,7 @@ def model_to_function(model: Model) -> dict:
     """
     kind = getattr(model, "kind", None) or "detector"
     is_interactor = kind == "interactor"
+    system = (model.source or "") == "builtin"
     return {
         "id": function_id(model),
         "name": model.name,
@@ -98,14 +99,15 @@ def model_to_function(model: Model) -> dict:
         "min_neg_points": 0,
         "startswith_box": False,
         "startswith_box_optional": is_interactor,
-        "provider": "AIHUB",
+        # 卡片第一个标签：系统自带 → AIHUB；用户上传 → 上传者用户名。
+        # 与 /api/models 的 _model_json 同一口径（模型页读的是这个接口）。
+        "provider": "AIHUB" if system else (owner_name or "AIHUB"),
         # 系统自带模型（source='builtin'）：模型页据此隐藏「删除」入口。
         # 与 /api/models 的 _model_json 同源判定，避免两处口径不一致。
-        "is_system": (model.source or "") == "builtin",
-        # CVAT 的内置模型 owner 就是 null（`models-page` 只在第三方模型上显示
-        # “Created by … / Added …”）。这里不虚构一个 system 账号，否则弹窗里会
-        # 出现 “Created by system / Added 1 天前”，与官方卡片不一致。
-        "owner": None,
+        "is_system": system,
+        # CVAT 的形状：`owner.username`。内置模型仍是 null（不虚构 system 账号），
+        # 弹窗里因而不显示 “Created by … / Added …”，与官方卡片一致。
+        "owner": {"username": owner_name} if owner_name else None,
         "created_date": model.created_at.isoformat() if model.created_at else None,
         "updated_date": model.updated_at.isoformat() if model.updated_at else None,
     }
@@ -135,7 +137,13 @@ async def list_functions(db: AsyncSession, user: User) -> list[dict]:
             asyncio.to_thread(_warm_sam, model.weights_ref)
         )
 
-    return [model_to_function(m) for m in ready]
+    owner_ids = {m.owner_id for m in ready if m.owner_id}
+    owners: dict[int, str] = {}
+    if owner_ids:
+        rows = await db.scalars(select(User).where(User.id.in_(owner_ids)))
+        owners = {u.id: u.username for u in rows}
+
+    return [model_to_function(m, owners.get(m.owner_id or 0, "")) for m in ready]
 
 
 _SAM_WARMED: set[str] = set()

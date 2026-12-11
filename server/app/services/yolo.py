@@ -48,7 +48,7 @@ from app.models import (
     Task,
     User,
 )
-from app.services import storage
+from app.services import storage, stratify
 
 FORMAT_EXT = "zip"
 
@@ -110,8 +110,10 @@ def resolve_format(name: str | None) -> DatasetFormat:
     return found
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
-# 每 5 帧抽 1 帧做验证集（≈20%），少于 5 帧时 val 复用 train
-VAL_EVERY = 5
+# 验证集默认占比。旧版是「每 5 帧取 1 帧」（≈20%），但等距抽帧会让验证集与训练集
+# 高度相关（视频相邻帧几乎一样），且稀有类可能一帧都没进验证集。现在默认仍取 20%，
+# 分配方式换成多标签分层（见 services/stratify.py），样本太少的项目自动不出验证集。
+DEFAULT_VAL_RATIO = 0.2
 
 # 类别配色（CVAT 默认色板，按类别序号循环）
 _PALETTE = [
@@ -488,6 +490,49 @@ _SCHEMES = {
     "obb": _yolo_obb_line,
 }
 
+# 「这个 shape 在这种格式下能写出标签吗」——只看几何，不需要图像宽高。
+# 用来算每帧的类别集合（分层抽验证集要用），口径必须与 _SCHEMES 一致，
+# 否则会出现「验证集里这一帧其实没有这个类」的假分布。
+_REPRESENTABLE = {
+    "detect": lambda shape: _box_from_shape(shape) is not None,
+    "segment": lambda shape: _shape_polygon(shape) is not None,
+    "obb": lambda shape: _rotated_corners(shape) is not None,
+}
+
+
+def _frame_classes(row: dict, label_index: dict[int, int], scheme: str) -> set[int]:
+    """这一帧实际会写出哪些类别（跳过的 shape 不算）。"""
+    represents = _REPRESENTABLE[scheme]
+    classes: set[int] = set()
+    for shape in row["shapes"]:
+        if shape.label_id not in label_index or shape.outside or shape.occluded:
+            continue
+        if not represents(shape):
+            continue
+        classes.add(label_index[shape.label_id])
+    return classes
+
+
+def _pick_val_indices(
+    rows: list[dict],
+    label_index: dict[int, int],
+    scheme: str,
+    val_ratio: float,
+) -> set[int]:
+    """按类别分布抽验证集的帧号集合（多标签分层，见 services/stratify.py）。
+
+    只在「有标注的帧」里抽：没有标注的帧进验证集只会让 ultralytics 报
+    「no labels found」，指标没有意义。
+    """
+    frame_classes = [_frame_classes(row, label_index, scheme) for row in rows]
+    labeled = [index for index, classes in enumerate(frame_classes) if classes]
+    test_count = stratify.val_count_for(len(labeled), val_ratio)
+    if test_count == 0:
+        return set()
+
+    flags = stratify.multilabel_split([frame_classes[index] for index in labeled], test_count)
+    return {labeled[position] for position, is_test in enumerate(flags) if is_test}
+
 
 
 async def export_dataset(
@@ -499,12 +544,16 @@ async def export_dataset(
     scheme: str = "detect",
     format_name: str | None = None,
     filename: str | None = None,
+    val_ratio: float = DEFAULT_VAL_RATIO,
 ) -> ExportResult:
     """导出数据集。
 
     `scheme` 决定标签怎么写（detect / segment / obb），`format_name` 只记进
     manifest 给用户看。两者分开是因为训练链路只知道任务类型，而接口知道用户
     点了哪个格式名。
+
+    `val_ratio` 是验证集占比（0 表示不要验证集，data.yaml 的 val 会指向 train），
+    分配方式是多标签分层抽样，见 services/stratify.py。
     """
     if scheme not in _SCHEMES:
         raise DatasetError(
@@ -536,15 +585,10 @@ async def export_dataset(
     split_count = {"train": 0, "val": 0}
     written: list[Path] = []
 
-    # 验证集要按「有标注的帧」分层抽：按帧号等距抽会让标注稀疏的项目抽出一个
-    # 全空的验证集（Ultralytics 会报 no labels found，指标全是 0）。
-    labeled_positions = [i for i, r in enumerate(rows) if r["shapes"]]
-    if len(labeled_positions) >= VAL_EVERY:
-        val_indices = {
-            pos for n, pos in enumerate(labeled_positions, start=1) if n % VAL_EVERY == 0
-        }
-    else:
-        val_indices = set()
+    # 验证集按「类别分布」分层抽（services/stratify.py）。旧实现是每 5 帧等距取 1 帧：
+    # 视频相邻帧几乎一样，验证集和训练集高度相关，指标虚高；类别不平衡时稀有类
+    # 还可能一帧都抽不到，验证指标全 0。
+    val_indices = _pick_val_indices(rows, label_index, scheme, val_ratio)
 
     for idx, row in enumerate(rows):
         asset: Asset = row["asset"]
@@ -674,6 +718,8 @@ async def export_dataset(
             "boxes": shape_count,
             "skipped_shapes": skipped_shapes,
             "split": split_count,
+            # 验证集占比与抽样方式，出问题时能一眼看出这份数据集是怎么分出来的
+            "val_ratio": val_ratio,
         },
         "warnings": (
             [translate("dataset.export_warning_shapes")]

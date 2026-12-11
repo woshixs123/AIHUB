@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import CurrentUser, DbSession
 from app.core.i18n import api_error, api_error_from, translate
-from app.models import Project, TrainingRun
+from app.models import Project, TrainingRun, User
 from app.services import base_models, training
 from app.services.access import get_visible_project
 
@@ -47,6 +47,9 @@ class TrainRequest(BaseModel):
     epochs: int = Field(default=50, ge=1, le=1000)
     imgsz: int = Field(default=640, ge=64, le=2048)
     batch: int = Field(default=8, ge=1, le=512)
+    # 验证集占比：按类别分布做多标签分层抽样（services/stratify.py）。
+    # 0 = 不划验证集（data.yaml 的 val 指向 train），0.9 = 只留 10% 训练，上限卡在 0.9。
+    val_split: float = Field(default=0.2, ge=0, le=0.9)
     # 保留这个字段只为兼容旧前端/旧脚本：服务端一律强制 GPU（device="0"），
     # 传 "" 或 "cpu" 都不会改变实际设备，见 app/services/gpu.py。
     device: str = Field(default="", max_length=32)
@@ -90,13 +93,19 @@ class TrainRequest(BaseModel):
         return {key: data[key] for key in ADVANCED_ARGS if data.get(key) is not None}
 
 
-def _run_json(run: TrainingRun, project_name: str | None = None) -> dict:
+def _run_json(
+    run: TrainingRun,
+    project_name: str | None = None,
+    owner_name: str | None = None,
+) -> dict:
     config = run.config or {}
     return {
         "id": run.id,
         "name": run.name,
         "project_id": run.project_id,
         "project_name": project_name,
+        # 列表卡片上「Started by <谁>」用；形状对齐 CVAT 的 `owner.username`
+        "owner": {"username": owner_name or ""},
         "status": run.status,
         "progress": run.progress,
         "message": run.message,
@@ -104,7 +113,10 @@ def _run_json(run: TrainingRun, project_name: str | None = None) -> dict:
         "metrics": run.metrics or {},
         "config": {
             k: config.get(k)
-            for k in ("epochs", "imgsz", "batch", "device", "classes", "frames", "task", "base_model")
+            for k in (
+                "epochs", "imgsz", "batch", "val_split", "device",
+                "classes", "frames", "task", "base_model",
+            )
         },
         # 训练时实际生效的高级参数（回显用；None 的键在写库时就被剔掉了）
         "train_args": config.get("train_args") or {},
@@ -219,9 +231,18 @@ async def list_trainings(
         rows = await db.scalars(select(Project).where(Project.id.in_(project_ids)))
         names = {p.id: p.name for p in rows}
 
+    owner_ids = {r.owner_id for r in runs if r.owner_id}
+    owners: dict[int, str] = {}
+    if owner_ids:
+        rows = await db.scalars(select(User).where(User.id.in_(owner_ids)))
+        owners = {u.id: u.username for u in rows}
+
     return {
         "count": total,
-        "results": [_run_json(r, names.get(r.project_id or 0)) for r in runs],
+        "results": [
+            _run_json(r, names.get(r.project_id or 0), owners.get(r.owner_id or 0))
+            for r in runs
+        ],
     }
 
 
@@ -240,12 +261,13 @@ async def create_training(payload: TrainRequest, db: DbSession, user: CurrentUse
                 batch=payload.batch,
                 device=payload.device,
                 name=payload.name,
+                val_split=payload.val_split,
                 train_args=payload.to_train_args(),
             ),
         )
     except training.TrainingError as exc:
         raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
-    return _run_json(run, project.name)
+    return _run_json(run, project.name, user.username)
 
 
 @router.get("/{run_id}")
@@ -253,7 +275,8 @@ async def get_training(run_id: int, db: DbSession, user: CurrentUser) -> dict:
     run = await _get_visible_run(db, user, run_id)
     await training.sync_run(db, run)
     project = await db.get(Project, run.project_id) if run.project_id else None
-    return _run_json(run, project.name if project else None)
+    owner = await db.get(User, run.owner_id) if run.owner_id else None
+    return _run_json(run, project.name if project else None, owner.username if owner else None)
 
 
 @router.post("/{run_id}/cancel")
