@@ -9,12 +9,18 @@
 #   # 2. 起全部服务（必须在仓库根执行，compose 才读得到根 .env）
 #   docker compose up -d --build
 #
-#   # 3. 访问 http://<本机IP>:${AIHUB_PUBLIC_PORT}（默认 8080）
+#   # 3. 建第一个管理员：系统里没有任何账号，这步不做就登录不了
+#   #    （照 CVAT：容器不会自动建号，账号由人当场决定名字、邮箱、口令）
+#   docker compose exec server aihub createsuperuser
 #
-# 有 NVIDIA 显卡、要用训练 / 自动标注 / SAM 交互分割时，多加一个覆盖文件
-# （同时做两件事：把 CUDA 版 torch 打进镜像 + 给容器 GPU）：
+#   # 4. 访问 http://<本机IP>:${AIHUB_PUBLIC_PORT}（默认 8080）
 #
-#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+# 前提：宿主必须有能用的 NVIDIA 显卡。训练 / 自动标注 / SAM 交互分割全部走 CUDA，
+# 没有 CPU 兜底，所以 GPU 预留直接写在 server 上、AI 依赖恒装进镜像。
+# 原来那个 docker-compose.gpu.yml 只做这两件事（开 INSTALL_TRAIN + 给 GPU），
+# 现在都固化了，文件已删除。没装 NVIDIA 驱动的机器在 create 阶段就会报
+#   could not select device driver "" with capabilities: [[gpu]]
+# 这是有意的，不是配置错误。
 #
 # 日常只改后端代码就只重建 server（ui 与 db 不动，依赖层全部命中缓存）：
 #   docker compose up -d --build server
@@ -26,7 +32,7 @@
 #   server  Dockerfile.server    （Python 3.12 + uv + FastAPI，监听 8091）
 #   ui      Dockerfile.ui        （node 构建 → nginx-unprivileged，内含 dist 与 nginx 配置）
 #
-# GPU 只在 server 上（见 docker-compose.gpu.yml）：db 与 ui 跟显卡毫无关系，
+# GPU 只在 server 上（见下面 server 的 deploy.resources）：db 与 ui 跟显卡毫无关系，
 # 让它们也挂 GPU 预留只会让无卡机器连数据库都起不来。
 #
 # 两个镜像的构建上下文都是仓库根（npm workspaces 与 deploy/nginx 都在根），
@@ -89,8 +95,8 @@ services:
       args:
         HTTP_PROXY: ${BUILD_HTTP_PROXY:-}
         HTTPS_PROXY: ${BUILD_HTTP_PROXY:-}
-        # 1 = 把训练能力打进镜像（torch + ultralytics，约 2–3 GB）
-        INSTALL_TRAIN: ${INSTALL_TRAIN:-0}
+        # 没有 INSTALL_TRAIN 了：AI 依赖（CUDA 版 torch 等约 4–5 GB）恒装，
+        # 见 Dockerfile.server 的说明——本系统只部署在有 NVIDIA 卡的机器上。
       extra_hosts:
         # 让构建阶段的 host.docker.internal 可解析（Linux 上默认没有）
         - "host.docker.internal:host-gateway"
@@ -104,15 +110,27 @@ services:
       JWT_SECRET: ${JWT_SECRET:?请在根 .env 里设置 JWT_SECRET}
       JWT_EXPIRES_MINUTES: ${JWT_EXPIRES_MINUTES:-10080}
       ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
-      # 首次启动由 `aihub init` 读取；用户名不给就用 admin，
-      # 密码不给则由 CLI 生成随机强口令并打印到容器日志一次（docker logs aihub-server）。
-      AIHUB_ADMIN_USERNAME: ${AIHUB_ADMIN_USERNAME:-admin}
-      AIHUB_ADMIN_PASSWORD: ${AIHUB_ADMIN_PASSWORD:-}
+      # 只给容器塞计算库，不塞图形栈（镜像里没有 X11/OpenGL，塞了也白搭）
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+      # 管理员账号**不在这里配**：照 CVAT，容器不自动建号，
+      # 由人执行 `docker compose exec server aihub createsuperuser` 当场输入
+      # 用户名 / 邮箱 / 口令；改口令用 `aihub changepassword`。
     volumes:
-      # 数据落地在仓库旁的 server/data，与 `docker compose down` 无关，备份=拷目录。
-      # 不用 named volume 是有意为之：用户能直接看到图片/导出/权重在哪。
-      - ./server/data:/app/data
-      - ./server/share:/app/share
+      # 数据落地在宿主目录（默认仓库旁的 server/data），与 `docker compose down` 无关，
+      # 备份 = 拷目录。换成绝对路径只需在 .env 里写 AIHUB_DATA_DIR（Linux 生产建议
+      # /srv/aihub/data）。不用 named volume 是有意为之：用户能直接看到图片/导出/权重。
+      - ${AIHUB_DATA_DIR:-./server/data}:/app/data
+      - ${AIHUB_SHARE_DIR:-./server/share}:/app/share
+    # GPU 预留写在这里，不再靠 -f docker-compose.gpu.yml 覆盖。
+    # compose 无法「有条件地」加预留，所以无卡机器会在 create 阶段失败——这是选择，
+    # 不是遗漏：没有卡的话训练、自动标注、SAM 交互分割全都用不了。
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
     depends_on:
       db:
         condition: service_healthy

@@ -38,6 +38,10 @@ server/share/
 server/logs/
 
 # 本地配置（密钥、数据库口令）；容器里走环境变量
+# 根 .env 也要排：不排的话它会被打进构建上下文（Dockerfile 没 COPY 它，
+# 但上下文里的密钥没有理由离开宿主）。
+.env
+.env.local
 server/.env
 server/.env.local
 

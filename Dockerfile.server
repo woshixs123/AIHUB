@@ -57,26 +57,26 @@ ENV UV_DEFAULT_INDEX=${UV_INDEX} \
 # 钉到与开发机相同的 0.11.21：uv 自身升级会改变 lock 的写法与解析结果。
 COPY --from=ghcr.io/astral-sh/uv:0.11.21 /uv /usr/local/bin/uv
 
-# 是否把 AI 依赖打进镜像（CUDA 版 torch + ultralytics + opencv + onnxruntime
-# + psutil，约 3–4 GB；CUDA 轮子比 CPU 版大得多）。
-# 默认 0：镜像轻、启动快，标注/导出/备份全可用；训练、自动标注、SAM 交互分割
-# 会提示缺依赖。
+# ---- AI 依赖（torch / ultralytics / opencv / onnxruntime / psutil）恒装 ----
 #
-# 名字叫 train，但它其实是「AI 能力包」，不是「训练专用」：
-#   ultralytics 同一个包里既有 predict 也有 train；
-#   opencv 是 sam.py 解图用的；onnxruntime 是加载用户上传的 .onnx 做自动标注用的；
-#   torch 是这三者共同的底座。
-# 所以「把训练环境拆成独立镜像」省不下任何体积 —— 推理已经需要同一套包，
-# 拆开只会让 5 GB 的依赖存两份。真要解耦，得连推理一起搬出 server 进程
-# （上游 CVAT 就是把它放在 Nuclio 的 serverless 函数里，cvat_server 镜像不含 torch）。
+# 为什么不设开关（原来有个 ARG INSTALL_TRAIN）：
+#   本系统的立场是「只部署在有 NVIDIA GPU 的服务器上」（训练、自动标注、SAM 交互分割
+#   都走 server/app/services/gpu.py::require_cuda，没有 CPU 兜底）。既然每次都用到，
+#   就没有「装不装」这个变量——留一个开关只会制造「装了一半」的镜像：
+#   torch 在、GPU 不在，或 GPU 在、torch 不在，两种都得现场排查。
 #
-# 打开方式：用 docker-compose.gpu.yml 覆盖文件，它同时装依赖 + 给容器 GPU。
-# 只设这个变量、不给 GPU，装进去的 torch 仍然是 torch.cuda.is_available() == False。
+# 为什么叫「AI 依赖」而不是「训练依赖」：
+#   ultralytics 同一个包里既有 predict 也有 train；opencv 是 sam.py 解图用的；
+#   onnxruntime 是加载用户上传的 .onnx 做自动标注用的；torch 是三者共同的底座。
+#   拆成独立镜像省不下体积，只会让同一套约 5 GB 的依赖存两份。
+#
+# 代价（写在这里，免得后来的人以为是配错了）：
+#   镜像约 4–5 GB；构建要拉 CUDA 版 torch（download.pytorch.org），首次 20–40 分钟。
+#   GPU 由 docker-compose.yml 的 deploy.resources 给，没装 NVIDIA 驱动的机器在
+#   create 阶段就会失败——这是有意的，不是缺陷。
 #
 # 注意：torch / torchvision 的来源由 server/pyproject.toml 末尾的 [[tool.uv.index]]
 # （pytorch-cu130，explicit）钉到 download.pytorch.org，不受下面 UV_INDEX 控制。
-# 所以开 INSTALL_TRAIN=1 时，这两个包一定从 PyTorch 官网拉，耗时远大于清华镜像。
-ARG INSTALL_TRAIN=0
 
 # 依赖层。
 # 注意不能加 --frozen：uv.lock 里记录的是 files.pythonhosted.org 的绝对 URL，
@@ -84,21 +84,13 @@ ARG INSTALL_TRAIN=0
 # 所以先在镜像内按镜像源重新锁定，再 frozen 安装——版本仍由 pyproject 的约束决定。
 # 上下文是仓库根，所以要带 server/ 前缀；落到 /app 下仍是 pyproject.toml 与 uv.lock。
 COPY server/pyproject.toml server/uv.lock ./
-RUN if [ "$INSTALL_TRAIN" = "1" ]; then \
-        uv lock && uv sync --frozen --no-dev --extra train --no-install-project; \
-    else \
-        uv lock && uv sync --frozen --no-dev --no-install-project; \
-    fi
+RUN uv lock && uv sync --frozen --no-dev --extra train --no-install-project
 
 # ---- 业务代码层 ----
 # 只拷后端目录（server/），镜像里不要前端、node_modules、docs。
 COPY server/ ./
 # 上一步的 uv.lock 已被新的 COPY 覆盖回公网版本，这里再锁一次
-RUN if [ "$INSTALL_TRAIN" = "1" ]; then \
-        uv lock && uv sync --frozen --no-dev --extra train --no-editable; \
-    else \
-        uv lock && uv sync --frozen --no-dev --no-editable; \
-    fi
+RUN uv lock && uv sync --frozen --no-dev --extra train --no-editable
 
 EXPOSE 8091
 
@@ -110,7 +102,8 @@ HEALTHCHECK --interval=15s --timeout=5s --start-period=40s --retries=5 \
 sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8091/api/health', timeout=4).status == 200 else 1)"
 
 # 入口语义 = 上游的 `init run server`：
-#   aihub init → 等数据库、建目录、迁移、确保首个管理员（凭据来自 AIHUB_ADMIN_*）
+#   aihub init → 等数据库、建目录、迁移（**不建管理员**，与 CVAT 的 cmd_init 一致）
 #   aihub run  → 启动 uvicorn
-# init 幂等：容器重启不会重复建号、不会改已有口令。
+# 首个管理员要人执行：docker compose exec server aihub createsuperuser
+# （等价上游的 python3 ~/manage.py createsuperuser，见 admin-account.md:30-45）
 CMD ["sh", "-c", "aihub init && exec aihub run"]
