@@ -31,12 +31,6 @@ interface Props {
 // 与 server/app/services/training.py::SUPPORTED_TASKS 保持一致
 const TRAINABLE_TASKS = new Set(['detect', 'segment', 'obb']);
 
-function formatSize(bytes: number | null): string {
-    if (!bytes) return '';
-    const mb = bytes / (1024 * 1024);
-    return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb.toFixed(0)} MB`;
-}
-
 export default function ModelSelect(props: Readonly<Props>): JSX.Element {
     const { value, onChange, disabled } = props;
     const { t } = useTranslation();
@@ -133,15 +127,17 @@ export default function ModelSelect(props: Readonly<Props>): JSX.Element {
                                     className='cvat-model-select-option-download'
                                     loading={downloading === item.name}
                                     icon={<DownloadOutlined />}
+                                    // 选项行只需一个下载图标，体积/“Download”字样会把这一行撑乱；
+                                    // 文字留给 title，鼠标悬停仍能知道含义。
+                                    title={t('Download')}
+                                    aria-label={t('Download')}
                                     // 阻止冒泡：点下载按钮不该顺带把这一项选上、也不该关掉下拉
                                     onClick={(event) => {
                                         event.stopPropagation();
                                         event.preventDefault();
                                         download(item.name);
                                     }}
-                                >
-                                    {formatSize(item.size_bytes) || t('Download')}
-                                </Button>
+                                />
                             ))
                         }
                     </div>
