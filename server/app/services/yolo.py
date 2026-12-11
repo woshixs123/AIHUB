@@ -22,6 +22,7 @@ YOLO txt 压缩包（images/ + labels/ + classes.txt 或 data.yaml）→ 新建�
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shutil
@@ -49,8 +50,64 @@ from app.models import (
 )
 from app.services import storage
 
-FORMAT_NAME = "YOLO 1.1"
 FORMAT_EXT = "zip"
+
+
+@dataclass(frozen=True)
+class DatasetFormat:
+    """一个导出格式 = 一个标签写法（scheme）。
+
+    名字对齐 CVAT 的 `Ultralytics YOLO *` 系列（见
+    `cvat-src/cvat/apps/dataset_manager/formats/yolo.py`），前端下拉直接用 name。
+
+    为什么只有三种：CVAT 还导出 Detection Track / Pose / Classification，
+    但我们这边没有对应的数据来源——`labeled_shapes` 没有 track 字段（视频本身也
+    拒收）、标签没有 skeleton 类型、也没有图级分类目录。硬导会得到「能读但语义错」
+    的标签，所以宁可不提供（详见 .workbuddy/tmp/plan-16.md）。
+    """
+
+    name: str  # 接口 format 参数的值，也是界面上的格式名
+    scheme: str  # detect | segment | obb
+    display_name: str
+    description_key: str
+
+
+FORMATS: tuple[DatasetFormat, ...] = (
+    DatasetFormat(
+        "Ultralytics YOLO Detection 1.0", "detect", "Detection",
+        "dataset.format_detection",
+    ),
+    DatasetFormat(
+        "Ultralytics YOLO Segmentation 1.0", "segment", "Segmentation",
+        "dataset.format_segmentation",
+    ),
+    DatasetFormat(
+        "Ultralytics YOLO Oriented Bounding Boxes 1.0", "obb", "Oriented boxes",
+        "dataset.format_obb",
+    ),
+)
+
+# 历史格式名：接口仍接受（旧前端、旧脚本、旧请求记录都可能是它），但不再列进下拉框。
+LEGACY_FORMAT = "YOLO 1.1"
+
+BY_NAME: dict[str, DatasetFormat] = {item.name: item for item in FORMATS}
+DEFAULT_FORMAT = FORMATS[0]
+
+
+def resolve_format(name: str | None) -> DatasetFormat:
+    """格式名 → 格式；空值给默认（检测），认不出就报 400 并列出可选项。"""
+    if not name or not name.strip():
+        return DEFAULT_FORMAT
+    if name == LEGACY_FORMAT:
+        return DEFAULT_FORMAT
+    found = BY_NAME.get(name)
+    if found is None:
+        raise DatasetError(
+            "dataset.format_unsupported",
+            format=name,
+            available=", ".join(item.name for item in FORMATS),
+        )
+    return found
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
 # 每 5 帧抽 1 帧做验证集（≈20%），少于 5 帧时 val 复用 train
@@ -302,15 +359,82 @@ def _yolo_seg_line(shape: LabeledShape, cls: int, w: int, h: int) -> str | None:
     return f"{cls} " + " ".join(coords)
 
 
+def _rotated_corners(shape: LabeledShape) -> list[tuple[float, float]] | None:
+    """矩形 + `rotation`（度）→ 四个角点的像素坐标。
+
+    CVAT 的 `rotation` 以框中心为原点、画面 y 轴向下，正角度在屏幕上是顺时针。
+    坐标系本身也是 y 向下的，所以直接用标准旋转公式即可，不需要翻符号。
+    非矩形（多边形等）返回 None：OBB 只认旋转矩形，拿外接框硬转是假数据。
+    """
+    if shape.type != "rectangle":
+        return None
+    box = _box_from_shape(shape)
+    if box is None:
+        return None
+    x1, y1, x2, y2 = box
+    angle = float(getattr(shape, "rotation", 0) or 0)
+    corners = [(x1, y1), (x2, y1), (x2, y2), (x1, y2)]
+    if not angle:
+        return corners
+    rad = math.radians(angle)
+    cos, sin = math.cos(rad), math.sin(rad)
+    cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+    return [
+        ((x - cx) * cos - (y - cy) * sin + cx, (x - cx) * sin + (y - cy) * cos + cy)
+        for x, y in corners
+    ]
+
+
+def _yolo_obb_line(shape: LabeledShape, cls: int, w: int, h: int) -> str | None:
+    """YOLO 旋转框标签：`cls x1 y1 x2 y2 x3 y3 x4 y4`（归一化，顺序即角点顺序）。"""
+    corners = _rotated_corners(shape)
+    if not corners or w <= 0 or h <= 0:
+        return None
+    coords = []
+    for x, y in corners:
+        x = min(max(x, 0.0), float(w))
+        y = min(max(y, 0.0), float(h))
+        coords.append(f"{x / w:.6f} {y / h:.6f}")
+    return f"{cls} " + " ".join(coords)
+
+
+def _detect_line(shape: LabeledShape, cls: int, w: int, h: int) -> str | None:
+    box = _box_from_shape(shape)
+    return _yolo_line(box, cls, w, h) if box is not None else None
+
+
+# scheme → 单个 shape 的标签行生成器。新增格式只动这里 + FORMATS。
+_SCHEMES = {
+    "detect": _detect_line,
+    "segment": _yolo_seg_line,
+    "obb": _yolo_obb_line,
+}
+
+
+
 async def export_dataset(
     db: AsyncSession,
     *,
     source_type: str,
     source_id: int,
     save_images: bool,
-    task: str = "detect",
+    scheme: str = "detect",
+    format_name: str | None = None,
     filename: str | None = None,
 ) -> ExportResult:
+    """导出数据集。
+
+    `scheme` 决定标签怎么写（detect / segment / obb），`format_name` 只记进
+    manifest 给用户看。两者分开是因为训练链路只知道任务类型，而接口知道用户
+    点了哪个格式名。
+    """
+    if scheme not in _SCHEMES:
+        raise DatasetError(
+            "dataset.format_unsupported",
+            format=scheme,
+            available=", ".join(sorted(_SCHEMES)),
+        )
+
     tasks, jobs, source_name = await _resolve_scope(db, source_type, source_id)
     rows = await _frame_rows(db, tasks, jobs)
     if not rows:
@@ -380,17 +504,13 @@ async def export_dataset(
                 continue
 
         lines: list[str] = []
+        line_for = _SCHEMES[scheme]
         for shape in row["shapes"]:
             if shape.label_id not in label_index or shape.outside or shape.occluded:
                 skipped_shapes += 1
                 continue
             cls = label_index[shape.label_id]
-            if task == "segment":
-                # 分割训练要的是多边形，不是框。标注本来就是 SAM2 出的多边形。
-                line = _yolo_seg_line(shape, cls, w, h)
-            else:
-                box = _box_from_shape(shape)
-                line = _yolo_line(box, cls, w, h) if box is not None else None
+            line = line_for(shape, cls, w, h)
             if line is None:
                 skipped_shapes += 1
                 continue
@@ -437,13 +557,39 @@ async def export_dataset(
     (export_dir / "classes.txt").write_text(
         "\n".join(classes) + ("\n" if classes else ""), encoding="utf-8", newline="\n"
     )
+    # 包里只有 txt 时，用户最容易卡在「图片在哪」。放一份短说明，比在几百行
+    # README 里找他该用哪个 data 参数靠谱。
+    (export_dir / "README.txt").write_text(
+        "\n".join(
+            [
+                "AIHUB dataset export",
+                "",
+                f"Format: {format_name or DEFAULT_FORMAT.name}",
+                f"Images: {image_count}  Labels: {shape_count}"
+                + (f"  Skipped: {skipped_shapes}" if skipped_shapes else ""),
+                "",
+                "This archive contains annotations only (data.yaml / classes.txt /",
+                "labels/** / manifest.json). The images are not packed: they live next",
+                "to this dataset on the machine that exported it (hard links into the",
+                "content-addressed store), so you can train directly with:",
+                "",
+                "  yolo train data=<absolute path of this folder>/data.yaml",
+                "",
+                "data.yaml uses relative paths (train: images/train), so it also works",
+                "if you unpack this archive next to an images/ folder.",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
 
     manifest = {
-        "format": FORMAT_NAME,
+        "format": format_name or DEFAULT_FORMAT.name,
+        "scheme": scheme,
         "source": {"type": source_type, "id": source_id, "name": source_name},
         "exported_at": datetime.now(UTC).isoformat(),
         "save_images": save_images,
-        "task": task,
         "classes": classes,
         "stats": {
             "images": image_count,

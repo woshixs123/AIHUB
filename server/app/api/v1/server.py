@@ -31,9 +31,9 @@ from app.core.i18n import api_error, translate
 from app.models import Request as LongTask
 from app.models import User
 from app.schemas.server import AboutOut, PluginsOut
-from app.services import audit, system_settings
+from app.services import audit, system_settings, yolo
 from app.services import share as share_service
-from app.services.yolo import FORMAT_EXT, FORMAT_NAME
+from app.services.yolo import FORMAT_EXT, LEGACY_FORMAT
 
 router = APIRouter(tags=["cvat-compat"])
 
@@ -272,13 +272,30 @@ async def reset_favicon(request: Request, admin: SuperUser, db: DbSession) -> No
 
 @router.get("/server/annotation/formats")
 async def annotation_formats() -> dict[str, list]:
-    """数据集导入导出格式：只保留 YOLO（AIHUB 专注 YOLO 检测/分割）。
+    """数据集导入导出格式：只保留 YOLO 家族（AIHUB 专注 YOLO 检测/分割/旋转框）。
 
     字段对齐 SerializedAnnotationImporter：name 是给用户看的格式名（也是接口
     format 参数的值），ext 是文件扩展名（导入时按它校验上传文件）。
+
+    导出列三种（见 services/yolo.py::FORMATS）。**刻意不列**上游的
+    Detection Track / Pose / Classification：我们没有 track、没有骨架标签、
+    也没有图级分类目录，导出来的是语义错的标签。
+    导入保持一条（就是检测/分割通用的 YOLO 包，按 labels 里有没有多边形自行判断）。
     """
-    yolo = {
-        "name": FORMAT_NAME,
+    exporters = [
+        {
+            "name": item.name,
+            "ext": FORMAT_EXT,
+            "version": "1.0",
+            "enabled": True,
+            "dimension": "2d",
+            "display_name": item.display_name,
+            "description": translate(item.description_key),
+        }
+        for item in yolo.FORMATS
+    ]
+    importer = {
+        "name": LEGACY_FORMAT,
         "ext": FORMAT_EXT,
         "version": "1.1",
         "enabled": True,
@@ -286,7 +303,7 @@ async def annotation_formats() -> dict[str, list]:
         "display_name": "YOLO",
         "description": translate("server.yolo_plugin_description"),
     }
-    return {"importers": [yolo], "exporters": [yolo]}
+    return {"importers": [importer], "exporters": exporters}
 
 
 @router.get("/server/plugins", response_model=PluginsOut)

@@ -34,17 +34,16 @@ router = APIRouter(tags=["datasets"])
 IMPORT_TMP = Path(settings.data_root) / "tmp" / "imports"
 
 
-def _check_format(fmt: str | None) -> None:
-    """只接受 YOLO。CVAT 传的是格式名（如 `YOLO 1.1`），不是扩展名。"""
-    if not fmt:
-        return
-    if fmt.strip().lower().startswith("yolo"):
-        return
-    raise api_error(
-        status.HTTP_400_BAD_REQUEST,
-        "dataset.format_unsupported",
-        format=fmt,
-    )
+def _check_format(fmt: str | None) -> yolo.DatasetFormat:
+    """校验并解析格式名（CVAT 传的是格式名，如 `Ultralytics YOLO Detection 1.0`）。
+
+    认不出的名字直接 400 并列出可选项，而不是静默按检测格式导出一份
+    用户以为「分割」的标签。
+    """
+    try:
+        return yolo.resolve_format(fmt)
+    except yolo.DatasetError as exc:
+        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
 
 
 async def _assert_visible(
@@ -93,7 +92,7 @@ async def _export(
     save_images: bool,
     filename: str | None,
 ) -> dict:
-    _check_format(fmt)
+    spec = _check_format(fmt)
     await _assert_visible(db, user, source_type, source_id)
 
     started = datetime.now(UTC)
@@ -103,6 +102,8 @@ async def _export(
             source_type=source_type,
             source_id=source_id,
             save_images=save_images,
+            scheme=spec.scheme,
+            format_name=spec.name,
             filename=filename,
         )
     except yolo.DatasetError as exc:

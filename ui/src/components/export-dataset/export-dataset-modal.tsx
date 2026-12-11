@@ -130,10 +130,13 @@ function ExportDatasetModal(props: Readonly<StateToProps>): JSX.Element {
             } else {
                 newInstanceType = 'job';
             }
+            // 默认选「Ultralytics YOLO Detection 1.0」：格式清单现在有三项
+            // （检测 / 分割 / 旋转框，见 server/app/services/yolo.py::FORMATS），
+            // 老名字 "YOLO 1.1" 服务端仍接受但已不列在清单里。
             if (instance.mode === 'interpolation' && instance.dimension === '2d') {
-                form.setFieldsValue({ selectedFormat: 'YOLO 1.1' });
+                form.setFieldsValue({ selectedFormat: 'Ultralytics YOLO Detection 1.0' });
             } else if (instance.mode === 'annotation' && instance.dimension === '2d') {
-                form.setFieldsValue({ selectedFormat: 'YOLO 1.1' });
+                form.setFieldsValue({ selectedFormat: 'Ultralytics YOLO Detection 1.0' });
             }
         }
         setNameTemplate(`dataset_${newInstanceType}_{{id}}`);
