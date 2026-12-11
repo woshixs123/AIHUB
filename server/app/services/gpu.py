@@ -13,6 +13,8 @@ TrainingError），接口层再统一转 400，用户能看到明确原因。
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 from app.core.i18n import LocalizedError
 
 
@@ -32,8 +34,15 @@ def require_cuda() -> str:
     return "cuda:0"
 
 
+@lru_cache(maxsize=1)
 def is_cuda_available() -> bool:
-    """只查询不抛异常，给「显示 GPU 名字」这类场景用。"""
+    """只查询不抛异常，给「显示 GPU 名字」这类场景用。
+
+    **必须缓存**：这里会 `import torch`，Windows 冷启动要几十秒（DLL 加载 + CUDA
+    context 初始化）。缓存之后进程内只探一次，第二次起是常数时间。
+    接口层还必须把它丢进线程池——否则第一次调用会把整个事件循环卡死，
+    nginx 60s 超时后回 504（训练页「加载训练列表失败」就是这么来的）。
+    """
     try:
         import torch
     except ImportError:
@@ -41,8 +50,19 @@ def is_cuda_available() -> bool:
     return bool(torch.cuda.is_available())
 
 
+@lru_cache(maxsize=1)
 def cuda_name() -> str:
-    """当前 GPU 名称；不可用时返回空串（不抛异常）。"""
+    """当前 GPU 名称；不可用时返回空串（不抛异常）。缓存原因同 is_cuda_available。"""
+    if not is_cuda_available():
+        return ""
+
     import torch
 
-    return torch.cuda.get_device_name(0) if torch.cuda.is_available() else ""
+    return torch.cuda.get_device_name(0)
+
+
+def device_hint() -> dict:
+    """一次性拿「有没有卡 + 卡名」，避免调用方各查一遍（每次都碰 torch）。"""
+    available = is_cuda_available()
+    return {"cuda": available, "device_name": cuda_name() if available else ""}
+

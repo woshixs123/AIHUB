@@ -142,11 +142,16 @@ async def presets(_: CurrentUser) -> dict:
 
     下拉框现在直接用 /base-models（含是否已下载），这里保留下来是为了让前端
     拿 CUDA 状态不用再开一个接口；base_models 只列「系统内置」的那几个。
+
+    GPU 探测**必须走线程池**：`import torch` 在 Windows 冷启动要几十秒，
+    直接在事件循环里调会把同一个 worker 上的其它请求（`GET /trainings` 就在
+    旁边并行发）一起卡住，nginx 60s 到点回 504。gpu.py 那边另有 lru_cache，
+    只有进程内第一次付这个成本。
     """
     items = [item for item in base_models.catalog_json() if item["builtin"]]
     return {
         "base_models": [{"name": item["name"], "label": item["label"]} for item in items],
-        "gpu": _gpu_hint(),
+        "gpu": await run_in_threadpool(_gpu_hint),
     }
 
 
@@ -175,10 +180,12 @@ def _gpu_hint() -> dict:
     本项目只允许 GPU（见 app/services/gpu.py），前端据 cuda 字段直接禁用
     「新建训练」按钮，而不是让用户提交后再吃一个 400。这里只查询不抛异常，
     否则页面上的训练列表也会打不开。
-    """
-    from app.services.gpu import cuda_name, is_cuda_available
 
-    return {"cuda": is_cuda_available(), "device_name": cuda_name()}
+    阻塞函数（会 `import torch`），调用方必须 `run_in_threadpool`。
+    """
+    from app.services.gpu import device_hint
+
+    return device_hint()
 
 
 @router.get("")
