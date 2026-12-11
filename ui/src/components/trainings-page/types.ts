@@ -23,6 +23,8 @@ export interface TrainingRun {
         frames?: number;
         task?: string;
         base_model?: string;
+        // 验证集占比（0~0.9）；阶段 17 之前的 run 没有这个键
+        val_split?: number;
     };
     train_args: Record<string, number | boolean | string>;
     base_model: string;

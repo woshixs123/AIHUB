@@ -130,6 +130,12 @@ export default function TrainingDetailModal(props: Readonly<Props>): JSX.Element
                         batch: run.config.batch ?? '?',
                     })}
                 </Descriptions.Item>
+                <Descriptions.Item label={t('Validation split')}>
+                    {/* 老 run 的 config 里没有这个键（阶段 17 之前的记录），显示 — 而不是 0% */}
+                    {typeof run.config.val_split === 'number'
+                        ? `${Math.round(run.config.val_split * 100)}%`
+                        : '—'}
+                </Descriptions.Item>
                 <Descriptions.Item label={t('Data')}>
                     {t('{{frames}} frames · {{classes}} classes', {
                         frames: run.config.frames ?? '?',
