@@ -16,7 +16,6 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import dayjs from 'dayjs';
 import Card from 'antd/lib/card';
-import Tag from 'antd/lib/tag';
 import Text from 'antd/lib/typography/Text';
 import Progress from 'antd/lib/progress';
 import Button from 'antd/lib/button';
@@ -29,12 +28,13 @@ import i18n from 'i18n';
 import { markKey } from 'i18n/mark-key';
 import { TrainingRun, TrainingStatus, isActive } from './types';
 
-// 渲染处是 t(meta.text)，参数非字面量 → 用 markKey 标记，门禁才校验得到。
-const STATUS_META: Record<TrainingStatus, { text: string; color: string }> = {
-    queued: { text: markKey('Queued'), color: 'default' },
-    running: { text: markKey('Training'), color: 'processing' },
-    finished: { text: markKey('Completed'), color: 'success' },
-    failed: { text: markKey('Failed'), color: 'error' },
+// 状态文案只在右栏消息为空时兜底（请求卡也是这样：状态靠 StatusMessage 表达，
+// 左栏不挂标签）。value 存 i18n key，渲染处 t()。
+const STATUS_TEXT: Record<TrainingStatus, string> = {
+    queued: markKey('Queued'),
+    running: markKey('Training'),
+    finished: markKey('Completed'),
+    failed: markKey('Failed'),
 };
 
 // 与训练任务类型一一对应（见 services/training.py::SUPPORTED_TASKS）
@@ -44,14 +44,15 @@ const TASK_LABEL: Record<string, string> = {
     obb: markKey('Oriented boxes'),
 };
 
-// 与请求卡相同的列宽：类型/项目那一列占左栏的四分之一
-const dimensions = {
-    xs: 6,
-    sm: 6,
-    md: 8,
-    lg: 8,
-    xl: 8,
-    xxl: 7,
+// 首列（训练名）宽度。请求卡首列是 8/24，但那边放的是「Export」这类短词，
+// 训练名由用户输入、通常更长，给到 10/24；项目链接紧随其后。
+const nameDimensions = {
+    xs: 12,
+    sm: 12,
+    md: 10,
+    lg: 10,
+    xl: 10,
+    xxl: 9,
 };
 
 export function formatDuration(seconds: number | null | undefined): string {
@@ -136,7 +137,7 @@ export default function TrainingItem(props: Readonly<Props>): JSX.Element {
     const { t } = useTranslation();
 
     const cancelled = run.status === 'failed' && run.cancelled;
-    const meta = cancelled ? { text: markKey('Cancelled'), color: 'default' } : STATUS_META[run.status];
+    const statusText = cancelled ? markKey('Cancelled') : STATUS_TEXT[run.status];
     const epoch = (run.metrics?.epoch as number | undefined) ?? 0;
     const totalEpochs = (run.metrics?.epochs as number | undefined) ?? run.config.epochs ?? 0;
     const map50 = run.metrics?.mAP50;
@@ -144,7 +145,6 @@ export default function TrainingItem(props: Readonly<Props>): JSX.Element {
     const percent = run.status === 'finished' ? 100 : Math.round((run.progress || 0) * 100);
     const percentProgress = (run.status === 'failed' || !percent) ? '' : `${percent.toFixed(2)}%`;
     const taskLabel = TASK_LABEL[run.config.task ?? 'detect'] ?? TASK_LABEL.detect;
-    const projectName = run.project_name || i18n.t('Project #{{id}}', { id: run.project_id });
 
     // 菜单项按状态裁剪：能点的才出现，不能点的写成 disabled 并留在原位，
     // 这样用户不会因为「按钮忽然消失」而以为卡了。
@@ -192,17 +192,18 @@ export default function TrainingItem(props: Readonly<Props>): JSX.Element {
             <Row justify='space-between'>
                 <Col span={12}>
                     <Row gutter={8}>
-                        <Col className='cvat-trainings-project' {...dimensions}>
-                            {run.project_id ? (
-                                <Link to={`/projects/${run.project_id}`}>{projectName}</Link>
-                            ) : renderEllipsisText(projectName)}
+                        {/* 训练名在前、项目链接在后（请求卡是「动作 + Project #7」，
+                            这里换成「训练名 + Project #7」，链接文字与请求卡一致） */}
+                        <Col className='cvat-trainings-name' {...nameDimensions}>
+                            <Text ellipsis={{ tooltip: run.name }}>{run.name}</Text>
                         </Col>
-                        <Col className='cvat-trainings-name'>
-                            <Text ellipsis={{ tooltip: run.name }} strong>{run.name}</Text>
-                        </Col>
-                        <Col className='cvat-trainings-status'>
-                            <Tag color={meta.color}>{t(meta.text)}</Tag>
-                        </Col>
+                        {run.project_id && (
+                            <Col className='cvat-trainings-project'>
+                                <Link to={`/projects/${run.project_id}`}>
+                                    {i18n.t('Project #{{id}}', { id: run.project_id })}
+                                </Link>
+                            </Col>
+                        )}
                     </Row>
                     {constructTimestamps(run)}
                 </Col>
@@ -213,7 +214,7 @@ export default function TrainingItem(props: Readonly<Props>): JSX.Element {
                             <Row />
                             <Row>
                                 <Text type='secondary' ellipsis={{ tooltip: run.message }}>
-                                    {run.message || t(meta.text)}
+                                    {run.message || t(statusText)}
                                 </Text>
                             </Row>
                             <Row>

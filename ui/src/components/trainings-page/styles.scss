@@ -102,6 +102,11 @@
     align-items: center;
 }
 
+// Text 的 ellipsis 需要 flex 子项可收缩，否则长训练名会把项目链接挤出去
+.cvat-trainings-name {
+    min-width: 0;
+}
+
 .cvat-trainings-percent {
     padding-left: $grid-unit-size * 2;
 }

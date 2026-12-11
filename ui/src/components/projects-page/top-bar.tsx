@@ -115,6 +115,9 @@ function TopBarComponent(props: Readonly<Props>): JSX.Element {
                     <Popover
                         destroyTooltipOnHide
                         trigger={['click']}
+                        // 上游靠 antd 默认 top + 自动翻转落到按钮下方；这里显式钉住，
+                        // 免得页面顶部留白变化时弹层忽然朝上开（训练/模型页同款）。
+                        placement='bottomRight'
                         overlayInnerStyle={{ padding: 0 }}
                         content={(
                             <div className='cvat-projects-page-control-buttons-wrapper'>

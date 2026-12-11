@@ -102,6 +102,10 @@ export default function TopBarComponent(props: Readonly<Props>): JSX.Element {
                         trigger={['click']}
                         open={createOpen}
                         onOpenChange={setCreateOpen}
+                        // 上游没写 placement，靠 antd 默认值 top 在上方空间不足时自动翻转；
+                        // 训练页顶栏下面还有 GPU 提示条，顶栏本身位置偏下，上方空间够 →
+                        // 弹层就朝上开了。这里显式钉在按钮下方右对齐，与项目页的实际观感一致。
+                        placement='bottomRight'
                         overlayInnerStyle={{ padding: 0 }}
                         content={(
                             <div className='cvat-trainings-page-control-buttons-wrapper'>
