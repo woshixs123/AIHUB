@@ -4,17 +4,21 @@
 ------------------
 CVAT 把部署动作放在 ``backend_entrypoint.sh``（bash）里，靠 ``cmd_init`` /
 ``cmd_run`` 两个子命令 + ``manage.py`` 完成；Windows 上既跑不了 bash，
-也没有 ``createsuperuser`` 的交互体验。本项目用 Python 重写同一组语义：
+也没有 ``createsuperuser`` / ``changepassword`` 的交互体验。本项目用 Python
+重写同一组语义：
 
     CVAT                                   AIHUB
-    backend_entrypoint.sh init       →     aihub init
+    backend_entrypoint.sh init       →     aihub init（只迁移，不建号）
     backend_entrypoint.sh run server →     aihub run
-    manage.py createsuperuser        →     aihub createsuperuser
-    （上游没有，靠 Django admin 改）   →     aihub reset-password
-    （上游没有）                        →     aihub doctor
+    manage.py createsuperuser        →     aihub createsuperuser（用户名 / 邮箱 / 口令）
+    manage.py changepassword <user>  →     aihub changepassword（reset-password 是别名）
+    （上游没有，靠 Django admin 改）   →     aihub doctor
 
-子命令语义对齐 ``cmd_init()``：等数据库就绪 → 迁移。本项目另加两步：
-建运行时目录、确保首个管理员存在（后者是 CVAT 要求人手工做的部分）。
+子命令语义严格对齐 ``cmd_init()``：等数据库就绪 → 迁移。本项目另加「建运行时目录」
+一步；**管理员不在这里建**——CVAT 的 init 同样不建，首个管理员由人执行
+``createsuperuser``（site/content/en/docs/administration/community/basics/
+admin-account.md:30-45）。这样「谁、用什么名字、绑什么邮箱」由人当场决定，
+不需要在 .env 里维护一套会被改乱的账号配置。
 
 所有交互都用 ``getpass``，密码不进 shell 历史、不回显。
 
@@ -33,7 +37,7 @@ import argparse
 import asyncio
 import getpass
 import os
-import secrets
+import re
 import socket
 import sys
 from collections.abc import AsyncIterator
@@ -48,10 +52,22 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app.core.config import PROJECT_ROOT, settings  # noqa: E402
+from app.core.i18n import LocalizedError  # noqa: E402
 from app.core.password import validate_password  # noqa: E402
 
-ADMIN_ENV_USER = "AIHUB_ADMIN_USERNAME"
-ADMIN_ENV_PASSWORD = "AIHUB_ADMIN_PASSWORD"
+# 对应 Django `createsuperuser --noinput` 读的那组环境变量（上游是 DJANGO_SUPERUSER_*）。
+# 只给 CI / 无人值守脚本用；常规部署（docker compose exec -it）走交互。
+SUPERUSER_ENV_USER = "AIHUB_SUPERUSER_USERNAME"
+SUPERUSER_ENV_EMAIL = "AIHUB_SUPERUSER_EMAIL"
+SUPERUSER_ENV_PASSWORD = "AIHUB_SUPERUSER_PASSWORD"
+
+# 用户名/邮箱长度上限，与 models/user.py 的列定义一致。
+USERNAME_MAX_LENGTH = 64
+EMAIL_MAX_LENGTH = 255
+# Django 的 createsuperuser 允许空邮箱；本项目 users.email 是 unique，所以空值必须
+# 落成 NULL（否则第二个空邮箱会撞唯一约束）。校验比 Django 的 EmailValidator 简，
+# 只拦「明显不是邮箱」的输入——管理员账号的邮箱不参与投递，过严没必要。
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 # --------------------------------------------------------------------------- 输出
@@ -183,74 +199,173 @@ def ensure_directories() -> None:
 
 
 # --------------------------------------------------------------------------- 管理员
+# 这一组函数照 Django 的 createsuperuser / changepassword 实现：
+#   https://docs.djangoproject.com/en/5.0/ref/django-admin/#createsuperuser
+# 差异只有两处，都因为本项目的模型更严：用户名/邮箱都查唯一（Django 的 email 不唯一），
+# 空邮箱落 NULL（Django 存空串）。
+def _read_line(prompt: str, *, secret: bool = False) -> str:
+    """读一行输入。
+
+    抽成独立函数是为了测试能替换掉真实的 stdin / getpass：用例把返回值排成队列，
+    就能复现「输错了重问」这条路径，不必伪造 TTY。
+    """
+    return getpass.getpass(prompt) if secret else input(prompt)
+
+
 def prompt_password(min_length: int) -> str:
-    if not sys.stdin.isatty():
-        # 非交互（管道/CI）：交给调用方决定用环境变量还是随机口令
-        return ""
+    """两次输入 + 强度校验（Django createsuperuser / changepassword 同款）。"""
     while True:
-        first = getpass.getpass("  密码（输入时不回显）：")
+        first = _read_line("  Password: ", secret=True)
         if not first:
-            print("  密码不能为空")
+            print("  口令不能为空")
             continue
-        second = getpass.getpass("  再输一次：")
+        second = _read_line("  Password (again): ", secret=True)
         if first != second:
             print("  两次输入不一致，请重新输入")
             continue
         try:
             validate_password(first, min_length)
-        except ValueError as exc:
+        except LocalizedError as exc:
+            # validate_password 抛的是 LocalizedError（继承 Exception，不是 ValueError）——
+            # 旧代码写 except ValueError，口令不达标时会直接甩 traceback。
             print(f"  不通过：{exc}")
             continue
         return first
 
 
-def resolve_credentials(
-    username: str | None, password: str | None, min_length: int
-) -> tuple[str, str, bool]:
-    """按 参数 > 环境变量 > 交互 > 随机 的优先级定出用户名与口令。
+def _check_password(value: str, min_length: int) -> None:
+    try:
+        validate_password(value, min_length)
+    except LocalizedError as exc:
+        fail(f"口令不符合要求：{exc}")
 
-    返回 (用户名, 口令, 是否随机生成)。随机生成时由调用方打印一次。
+
+async def _taken(*, username: str | None = None, email: str | None = None) -> bool:
+    """用户名或邮箱是否已被占用。
+
+    邮箱按小写比对：注册与登录都先 ``lower()``（见 api/v1/auth.py），库里可能存着
+    历史大小写不同的值，用 lower 比较才不会漏判。
     """
-    name = (username or os.environ.get(ADMIN_ENV_USER) or "").strip()
-    if not name:
-        default = "admin"
-        if sys.stdin.isatty():
-            raw = input(f"  管理员用户名 [{default}]：").strip()
-            name = raw or default
+    from sqlalchemy import func, select
+
+    from app.models import User
+
+    async with db_session() as session:
+        if username is not None:
+            hit = await session.scalar(select(User.id).where(User.username == username))
         else:
-            name = default
-
-    raw_pwd = password or os.environ.get(ADMIN_ENV_PASSWORD) or ""
-    if raw_pwd:
-        try:
-            validate_password(raw_pwd, min_length)
-        except ValueError as exc:
-            fail(f"管理员口令不符合要求：{exc}")
-        return name, raw_pwd, False
-
-    typed = prompt_password(min_length)
-    if typed:
-        return name, typed, False
-
-    # 无人值守且没给口令：生成一个，打印一次
-    return name, secrets.token_urlsafe(12), True
+            assert email is not None
+            hit = await session.scalar(
+                select(User.id).where(func.lower(User.email) == email.lower())
+            )
+    return hit is not None
 
 
-async def create_admin_record(username: str, password: str) -> bool:
-    """建号；用户名已存在时返回 False（不覆盖口令，与 CVAT 的幂等脚本一致）。"""
+async def prompt_unique_username(initial: str | None, *, interactive: bool = True) -> str:
+    """收用户名：空 / 超长 / 已占用就重问。
+
+    ``initial`` 非空（命令行给了 --username）时只查一次，占用直接失败——参数化的
+    调用不该被静默改成另一个名字。交互输入的才反复重问。
+    ``interactive=False``（--noinput 或非终端）时不再提问，缺值直接失败。
+    """
+    given = initial is not None
+    candidate = initial
+    while True:
+        if candidate is None:
+            if not interactive:
+                fail(f"非交互模式下必须提供用户名（--username 或 {SUPERUSER_ENV_USER}）")
+            candidate = _read_line("  Username: ").strip()
+            if not candidate:
+                print("  用户名不能为空")
+                continue
+            if len(candidate) > USERNAME_MAX_LENGTH:
+                print(f"  用户名最长 {USERNAME_MAX_LENGTH} 个字符")
+                continue
+        if not await _taken(username=candidate):
+            return candidate
+        if given:
+            fail(f"用户名 {candidate} 已被占用")
+        print(f"  用户名 {candidate} 已被占用，换一个")
+        candidate = None
+
+
+async def prompt_unique_email(initial: str | None, *, interactive: bool = True) -> str | None:
+    """收邮箱：可留空（落 NULL）、格式错或已占用就重问。
+
+    ``interactive=False`` 时缺值就是「明确留空」，返回 None（Django 的 --noinput
+    也是这个语义：没给 DJANGO_SUPERUSER_EMAIL 就当空邮箱）。
+    """
+    given = initial is not None
+    candidate = initial
+    while True:
+        if candidate is None:
+            if not interactive:
+                return None
+            candidate = _read_line("  Email address: ").strip()
+        if not candidate:
+            return None
+        if len(candidate) > EMAIL_MAX_LENGTH or not EMAIL_RE.match(candidate):
+            if given:
+                fail(f"邮箱格式不正确：{candidate}")
+            print("  邮箱格式不正确（示例：name@example.com），直接回车可留空")
+            candidate = None
+            continue
+        if not await _taken(email=candidate):
+            return candidate
+        if given:
+            fail(f"邮箱 {candidate} 已被占用")
+        print(f"  邮箱 {candidate} 已被占用，换一个")
+        candidate = None
+
+
+def resolve_password(
+    initial: str | None,
+    min_length: int,
+    *,
+    noinput: bool = False,
+    interactive: bool | None = None,
+) -> str:
+    """口令来源：--password > 环境变量（--noinput / 非终端）> 交互输入。
+
+    ``interactive`` 只给测试注入用，None 表示看 ``sys.stdin.isatty()``。
+    非交互又没给口令时**直接失败**——不做「随机生成并打印」，那段口令只会丢在日志里。
+    """
+    if initial:
+        _check_password(initial, min_length)
+        return initial
+
+    from_env = (os.environ.get(SUPERUSER_ENV_PASSWORD) or "").strip()
+    if noinput or not (sys.stdin.isatty() if interactive is None else interactive):
+        if not from_env:
+            fail(
+                "非交互模式下必须提供口令：--password，"
+                f"或环境变量 {SUPERUSER_ENV_PASSWORD}"
+            )
+        _check_password(from_env, min_length)
+        return from_env
+
+    return prompt_password(min_length)
+
+
+async def create_admin_record(username: str, email: str | None, password: str) -> None:
+    """建号。
+
+    用户名/邮箱在收集阶段已经查过；这里再查一次只为兜住并发（两个人同时建同名账号时，
+    前一查会同时通过）。Django 的 createsuperuser 遇到已存在的用户名是直接报错，
+    这里同语义。
+    """
     from sqlalchemy import select
 
     from app.core.security import hash_password
     from app.models import User
 
     async with db_session() as session:
-        exists = await session.scalar(select(User).where(User.username == username))
-        if exists is not None:
-            info(f"账号 {username} 已存在（role={exists.role}），跳过；口令保持不变")
-            return False
+        if await session.scalar(select(User.id).where(User.username == username)):
+            fail(f"用户名 {username} 已被占用")
         session.add(
             User(
                 username=username,
+                email=email,
                 password_hash=hash_password(password),
                 role="superuser",
                 is_active=True,
@@ -258,12 +373,14 @@ async def create_admin_record(username: str, password: str) -> bool:
             )
         )
         await session.commit()
-    info(f"已创建超级管理员 {username}")
-    return True
+    if email:
+        info(f"已创建超级管理员 {username}（{email}）")
+    else:
+        info(f"已创建超级管理员 {username}（未填邮箱）")
 
 
-async def reset_password(username: str, password: str | None) -> None:
-    """重置指定账号的口令。用于「初始管理员口令忘了」这一场景。"""
+async def change_password(username: str, password: str | None) -> None:
+    """改口令（等价 ``manage.py changepassword <username>``）。"""
     from sqlalchemy import select
 
     from app.core.security import hash_password
@@ -276,19 +393,17 @@ async def reset_password(username: str, password: str | None) -> None:
         if user is None:
             fail(f"账号 {username} 不存在。用 `aihub doctor` 查看现有账号")
 
-        new_password = password
-        if new_password:
-            try:
-                validate_password(new_password, min_length)
-            except ValueError as exc:
-                fail(f"新口令不符合要求：{exc}")
+        if password:
+            _check_password(password, min_length)
+            new_password = password
         else:
-            new_password = prompt_password(min_length)
-            if not new_password:
+            if not sys.stdin.isatty():
                 fail(
                     "当前不是交互终端，无法读取口令。\n"
                     "  请在交互式终端运行，或用 --stdin 从管道读取。"
                 )
+            info(f"修改账号 {username} 的口令")
+            new_password = prompt_password(min_length)
 
         user.password_hash = hash_password(new_password)
         await session.commit()
@@ -298,56 +413,65 @@ async def reset_password(username: str, password: str | None) -> None:
 
 # --------------------------------------------------------------------------- 子命令
 async def _prepare_async(args: argparse.Namespace) -> None:
-    step("1/4 检查依赖")
+    step("1/3 检查依赖")
     info(f"配置真源：{PROJECT_ROOT / '.env'}")
     await wait_for_db(args.timeout)
 
 
-async def _admin_async(args: argparse.Namespace) -> int:
+async def _create_superuser_async(
+    args: argparse.Namespace, *, interactive: bool | None = None
+) -> int:
+    """收集用户名 / 邮箱 / 口令并建号（顺序照 Django：Username → Email → Password）。"""
     min_length = await password_min_length()
-    username, password, generated = resolve_credentials(args.username, args.password, min_length)
-    created = await create_admin_record(username, password)
-    if created and generated:
-        print("\n  自动生成的口令（仅显示这一次，请立即保存）：")
-        print(f"    用户名：{username}")
-        print(f"    口令：  {password}\n")
-    elif created:
-        info("口令就是刚才输入的那个；忘记时用 `aihub reset-password <用户名>` 重置")
+
+    if args.noinput:
+        initial_user = (os.environ.get(SUPERUSER_ENV_USER) or "").strip() or None
+        initial_email = (os.environ.get(SUPERUSER_ENV_EMAIL) or "").strip() or None
+        if initial_user is None:
+            fail(f"--noinput 需要环境变量 {SUPERUSER_ENV_USER}")
+    else:
+        initial_user = (args.username or "").strip() or None
+        initial_email = (args.email or "").strip() or None
+
+    can_prompt = (sys.stdin.isatty() if interactive is None else interactive) and not args.noinput
+    username = await prompt_unique_username(initial_user, interactive=can_prompt)
+    email = await prompt_unique_email(initial_email, interactive=can_prompt)
+    password = resolve_password(
+        args.password, min_length, noinput=bool(args.noinput), interactive=interactive
+    )
+    await create_admin_record(username, email, password)
     return 0
 
 
 def cmd_init(args: argparse.Namespace) -> int:
-    # 第 1 段异步：等数据库
+    # 第 1 段异步：等数据库（内部打印 1/3）
     asyncio.run(_prepare_async(args))
 
     # 同步：目录与迁移（alembic 内部自己起 loop，必须在异步之外调用）
-    step("2/4 准备目录")
+    step("2/3 准备目录")
     ensure_directories()
 
-    step("3/4 应用迁移")
+    step("3/3 应用迁移")
     run_migrations()
 
-    step("4/4 首个管理员")
-    if args.no_admin:
-        info("已指定 --no-admin，跳过建号")
-        return 0
-    # 第 2 段异步：读密码策略 + 建号（独立 engine，不跨 loop 复用）
-    return asyncio.run(_admin_async(args))
+    # 不建管理员：与 CVAT 的 cmd_init() 一致（backend_entrypoint.sh:40-52）
+    info("初始化完成。首个管理员请执行：aihub createsuperuser")
+    return 0
 
 
 def cmd_createsuperuser(args: argparse.Namespace) -> int:
     step("创建超级管理员")
     asyncio.run(wait_for_db(args.timeout))
-    return asyncio.run(_admin_async(args))
+    return asyncio.run(_create_superuser_async(args))
 
 
-def cmd_reset_password(args: argparse.Namespace) -> int:
-    step(f"重置口令：{args.username}")
+def cmd_changepassword(args: argparse.Namespace) -> int:
+    step(f"修改口令：{args.username}")
     asyncio.run(wait_for_db(args.timeout))
     password = sys.stdin.readline().strip() if args.stdin else args.password
     if args.stdin and not password:
         fail("从标准输入没读到内容")
-    asyncio.run(reset_password(args.username, password))
+    asyncio.run(change_password(args.username, password))
     return 0
 
 
@@ -422,7 +546,7 @@ def cmd_doctor(_: argparse.Namespace) -> int:
         admins = [name for name, role in rows if role == "superuser"]
         print(f"  账号总数：{len(rows)}，超级管理员：{len(admins)} 个 {admins}")
         if not admins:
-            print("  [注意] 没有超级管理员，执行：aihub init")
+            print("  [注意] 没有超级管理员，执行：aihub createsuperuser")
     return 0
 
 
@@ -461,10 +585,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=settings.app_name)
     sub = parser.add_subparsers(dest="command", metavar="<命令>")
 
-    p_init = sub.add_parser("init", help="初始化：等数据库、建目录、迁移、创建首个管理员")
-    p_init.add_argument("--username", help="管理员用户名（默认取 AIHUB_ADMIN_USERNAME，否则交互询问）")
-    p_init.add_argument("--password", help="管理员口令（不推荐：会进 shell 历史；建议交互输入）")
-    p_init.add_argument("--no-admin", action="store_true", help="只迁移，不创建管理员")
+    p_init = sub.add_parser("init", help="初始化：等数据库、建目录、迁移（不建管理员）")
     p_init.add_argument("--timeout", type=float, default=60.0, help="等待数据库的秒数（默认 60）")
     p_init.set_defaults(func=cmd_init)
 
@@ -478,17 +599,32 @@ def build_parser() -> argparse.ArgumentParser:
     p_super = sub.add_parser(
         "createsuperuser", help="创建超级管理员（等价 manage.py createsuperuser）"
     )
-    p_super.add_argument("--username")
-    p_super.add_argument("--password")
+    p_super.add_argument("--username", help="用户名（不给则交互提问）")
+    p_super.add_argument("--email", help="邮箱（不给则交互提问；可直接留空）")
+    p_super.add_argument("--password", help="口令（不推荐：会进 shell 历史；建议留空走交互）")
+    p_super.add_argument(
+        "--noinput",
+        action="store_true",
+        help=(
+            "不交互，从环境变量读取（等价 Django 的 --noinput）："
+            f"{SUPERUSER_ENV_USER} / {SUPERUSER_ENV_EMAIL} / {SUPERUSER_ENV_PASSWORD}"
+        ),
+    )
     p_super.add_argument("--timeout", type=float, default=60.0)
     p_super.set_defaults(func=cmd_createsuperuser)
 
-    p_reset = sub.add_parser("reset-password", help="重置指定账号口令（忘记管理员口令时用）")
-    p_reset.add_argument("username", help="要重置的账号名")
-    p_reset.add_argument("--password", help="新口令（不推荐；建议留空走交互输入）")
-    p_reset.add_argument("--stdin", action="store_true", help="从标准输入读口令（脚本/容器用）")
-    p_reset.add_argument("--timeout", type=float, default=60.0)
-    p_reset.set_defaults(func=cmd_reset_password)
+    # changepassword 是 Django 的命令名；reset-password 是上一版的名字，
+    # 保留成别名，免得 README/脚本里的旧命令突然失效。
+    for name, help_text in (
+        ("changepassword", "修改账号口令（等价 manage.py changepassword）"),
+        ("reset-password", "重置账号口令（changepassword 的别名）"),
+    ):
+        p_change = sub.add_parser(name, help=help_text)
+        p_change.add_argument("username", help="要改口令的账号名")
+        p_change.add_argument("--password", help="新口令（不推荐；建议留空走交互输入）")
+        p_change.add_argument("--stdin", action="store_true", help="从标准输入读口令（脚本/容器用）")
+        p_change.add_argument("--timeout", type=float, default=60.0)
+        p_change.set_defaults(func=cmd_changepassword)
 
     p_doctor = sub.add_parser("doctor", help="环境自检：配置、连通性、目录、端口、账号")
     p_doctor.set_defaults(func=cmd_doctor)
