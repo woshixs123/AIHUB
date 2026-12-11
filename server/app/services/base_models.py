@@ -33,46 +33,74 @@ class BaseModel:
     name: str
     family: str  # 展示用族名，如 YOLO11
     scale: str  # n / s / m / l / x ...（v9 还有 t / c / e，v10 有 b）
-    task: str  # detect | segment
+    task: str  # detect | segment | pose | obb | classify
     builtin: bool = False
 
     @property
     def label(self) -> str:
-        suffix = "-seg" if self.task == "segment" else ""
+        suffix = f"-{_TASK_SUFFIX[self.task]}" if self.task in _TASK_SUFFIX else ""
         scale = self.scale.upper() if self.family == "YOLOv5" else self.scale
         return f"{self.family}{scale}{suffix}"
 
 
-def _build() -> tuple[BaseModel, ...]:
-    """按族生成目录。族人手写，比例尺与是否支持分割按上游资产实际情况给：
+# 任务 → 权重文件名后缀（detect 无后缀）
+_TASK_SUFFIX = {
+    "segment": "seg",
+    "pose": "pose",
+    "obb": "obb",
+    "classify": "cls",
+}
 
-    - YOLO11 / 12 / 26 / v8：n s m l x，且都有 -seg
-    - YOLO12 只有检测（上游没有发布 yolo12*-seg 权重）
-    - YOLOv10：n s m b l x，只有检测
-    - YOLOv9：t s m c e，其中只有 c/e 有 -seg
-    - YOLOv5：n s m l x，文件名带 u 后缀（Ultralytics 的 v5u 系列），只有检测
+# 四类任务：检测 / 分割 / 姿态 / 旋转框 / 分类。顺序即下拉框里的展示顺序。
+_ALL_TASKS = ("detect", "segment", "pose", "obb", "classify")
+
+# 每个家族在上游 v8.4.0 的 release 资产里真实发布过的组合。凭空造的组合（比如
+# yolo12n-seg、yolov10n-seg）会让用户点出一个 404，所以宁可目录小一点。
+_PLAN = (
+    # (族名, 文件名模板, 比例尺, 任务, 是否内置)
+    ("YOLO11", "yolo11{scale}", ("n", "s", "m", "l", "x"), _ALL_TASKS, True),
+    ("YOLO26", "yolo26{scale}", ("n", "s", "m", "l", "x"), _ALL_TASKS, False),
+    ("YOLO12", "yolo12{scale}", ("n", "s", "m", "l", "x"), ("detect",), False),
+    ("YOLOv10", "yolov10{scale}", ("n", "s", "m", "b", "l", "x"), ("detect",), False),
+    ("YOLOv9", "yolov9{scale}", ("t", "s", "m", "c", "e"), ("detect", "segment"), False),
+    ("YOLOv8", "yolov8{scale}", ("n", "s", "m", "l", "x"), _ALL_TASKS, False),
+    ("YOLOv5", "yolov5{scale}u", ("n", "s", "m", "l", "x"), ("detect",), False),
+)
+
+# 分割只发布了这几个比例尺的家族（v9 只有 c/e）
+_SEG_SCALES = {"YOLOv9": ("c", "e")}
+
+# 内置 = 随系统预热、开箱即绿勾的权重。只给 YOLO11 的检测 + 分割十个，
+# 其余（含同为 YOLO11 的 pose/obb/cls）都走按需下载。
+_BUILTIN_TASKS = {"YOLO11": ("detect", "segment")}
+
+
+def _build() -> tuple[BaseModel, ...]:
+    """按族 × 比例尺 × 任务生成目录，与上游 release 资产一一对应。
+
+    规模：YOLO11 25 + YOLO26 25 + YOLOv8 25 + YOLOv9 7 + YOLOv10 6 + YOLO12 5 +
+    YOLOv5 5 = 98 项（本机 `GITHUB_ASSETS_STEMS` 里属于这四类任务的就是这些；
+    剩下的 yoloe / world / depth / sem / text / reid / objv1 / nas / v3 不是这四类，
+    不进目录）。
+
+    刻意不收 yolov5*6u（P6 变体）：文件名与普通版只差一个 6，label 无法区分，
+    而它只是给超大输入分辨率用的同族权重，选它不会带来训练上的差别。
     """
     items: list[BaseModel] = []
-    plan = (
-        # (族名, 比例尺, 支持分割的比例尺, 文件名模板, 是否内置)
-        ("YOLO11", ("n", "s", "m", "l", "x"), ("n", "s", "m", "l", "x"), "yolo11{scale}", True),
-        ("YOLO26", ("n", "s", "m", "l", "x"), ("n", "s", "m", "l", "x"), "yolo26{scale}", False),
-        ("YOLO12", ("n", "s", "m", "l", "x"), (), "yolo12{scale}", False),
-        ("YOLOv10", ("n", "s", "m", "b", "l", "x"), (), "yolov10{scale}", False),
-        ("YOLOv9", ("t", "s", "m", "c", "e"), ("c", "e"), "yolov9{scale}", False),
-        ("YOLOv8", ("n", "s", "m", "l", "x"), ("n", "s", "m", "l", "x"), "yolov8{scale}", False),
-        ("YOLOv5", ("n", "s", "m", "l", "x"), (), "yolov5{scale}u", False),
-    )
-    for family, scales, seg_scales, pattern, builtin in plan:
+    for family, pattern, scales, tasks, builtin_family in _PLAN:
+        builtin_tasks = _BUILTIN_TASKS.get(family, ()) if builtin_family else ()
         for scale in scales:
-            items.append(
-                BaseModel(f"{pattern.format(scale=scale)}.pt", family, scale, "detect", builtin)
-            )
-        for scale in seg_scales:
-            items.append(
-                BaseModel(f"{pattern.format(scale=scale)}-seg.pt", family, scale, "segment", builtin)
-            )
+            for task in tasks:
+                seg_scales = _SEG_SCALES.get(family)
+                if task == "segment" and seg_scales and scale not in seg_scales:
+                    continue
+                suffix = f"-{_TASK_SUFFIX[task]}" if task in _TASK_SUFFIX else ""
+                name = f"{pattern.format(scale=scale)}{suffix}.pt"
+                items.append(
+                    BaseModel(name, family, scale, task, builtin=task in builtin_tasks)
+                )
     return tuple(items)
+
 
 
 CATALOG: tuple[BaseModel, ...] = _build()

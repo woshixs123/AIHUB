@@ -77,9 +77,33 @@ def _resolve_weights(name: str) -> Path:
     raise TrainingError("training.base_unknown", name=name)
 
 
+# 权重文件名后缀 → 训练任务类型。ultralytics 的任务名就是 detect/segment/pose/obb/classify。
+_TASK_BY_SUFFIX = {
+    "-seg": "segment",
+    "-pose": "pose",
+    "-obb": "obb",
+    "-cls": "classify",
+}
+
+# 现在能真正训起来的任务（= 有对应数据集导出格式）。
+# pose 缺骨架标签、classify 缺图级类别目录，等格式做完再加。
+SUPPORTED_TASKS = ("detect", "segment", "obb")
+
+
 def _task_of(weights: Path) -> str:
-    """权重名里的 `-seg` 就是任务类型：分割模型必须用多边形标签。"""
-    return "segment" if weights.stem.endswith("-seg") else "detect"
+    """从权重文件名推任务类型（`yolo11n-seg.pt` → segment）。
+
+    后缀决定标签怎么写：分割要多边形、OBB 要旋转四点、检测只要框。
+    目前只有 detect / segment 有数据集导出格式（见 services/yolo.py::SCHEMES），
+    pose / classify 会在导出阶段被拒——创建页已按这个把这两类置灰，
+    正常流程走不到这里。
+    """
+    stem = weights.stem.lower()
+    for suffix, task in _TASK_BY_SUFFIX.items():
+        if stem.endswith(suffix):
+            return task
+    return "detect"
+
 
 
 async def _prepare_dataset(
@@ -93,12 +117,13 @@ async def _prepare_dataset(
     用户那句「导出数据集只要 txt」落在这里：下载到的包里只有标签和数据清单。
     """
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    # 训练任务的 task 与导出 scheme 同名（detect / segment / obb），直接透传
     result = await yolo.export_dataset(
         db,
         source_type="project",
         source_id=project.id,
         save_images=False,
-        task=task,
+        scheme=task,
         filename=f"train_p{project.id}_{stamp}.zip",
     )
     dataset = Dataset(
@@ -169,6 +194,11 @@ async def create_run(
     # 放在建 run 之前：基座权重没下载 / 名字拼错，不该先白导出一遍数据集
     weights = _resolve_weights(params.base_model)
     task = _task_of(weights)
+    # 只有这三类任务有对应的数据集标签格式（见 services/yolo.py::SCHEMES）。
+    # pose 需要骨架标签、classify 需要图级类别目录，两者都还没做，
+    # 与其导出一份语义错的标签，不如在入口就拒绝（创建页已按同样口径置灰）。
+    if task not in SUPPORTED_TASKS:
+        raise TrainingError("training.task_unsupported", task=task)
 
     run = TrainingRun(
         name=params.name.strip() or f"{project.name}-train",
@@ -305,6 +335,9 @@ async def sync_run(db: AsyncSession, run: TrainingRun) -> TrainingRun:
                         status="ready",
                         metrics=run.metrics,
                         labels=(run.config or {}).get("classes") or [],
+                        # 型号标签：run.base_model 存的是基座权重名（yolo11n-seg 这类），
+                        # 卡片上直接显示它，比笼统的 "AIHUB" 有用
+                        family=Path(run.base_model or "").stem,
                         weights_ref=weights,
                         owner_id=run.owner_id,
                     )

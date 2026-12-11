@@ -41,26 +41,40 @@ def test_catalog_marks_yolo11_as_builtin():
     }
 
 
-def test_catalog_covers_seg_and_older_families():
+def test_catalog_covers_all_five_tasks():
     names = {item.name for item in base_models.CATALOG}
     # 分割模型：标注是多边形，分割训练要能选到
     assert {"yolo26n-seg.pt", "yolov8x-seg.pt", "yolov9c-seg.pt"} <= names
     # 老版本检测模型：按需下载
     assert {"yolov5nu.pt", "yolov10x.pt", "yolo12m.pt"} <= names
-    # 上游没有发过的组合不该凭空出现（yolo12 没有 seg、v10 没有 seg）
+    # 阶段 16：把姿态 / 旋转框 / 分类也补进目录（YOLO11 与 YOLO26 全系列都有）
+    assert {"yolo11n-pose.pt", "yolo11n-obb.pt", "yolo11n-cls.pt"} <= names
+    assert {"yolo26x-pose.pt", "yolo26x-obb.pt", "yolov8m-cls.pt"} <= names
+    # 上游没有发过的组合不该凭空出现（yolo12 没有 seg/pose/obb/cls、v10 只有检测）
     assert "yolo12n-seg.pt" not in names
     assert "yolov10n-seg.pt" not in names
+    assert "yolov10n-pose.pt" not in names
+    # v9 只有 c/e 有分割
+    assert "yolov9t-seg.pt" not in names
 
 
 def test_catalog_has_unique_names_and_valid_tasks():
     names = [item.name for item in base_models.CATALOG]
     assert len(names) == len(set(names))
-    assert {item.task for item in base_models.CATALOG} == {"detect", "segment"}
+    assert {item.task for item in base_models.CATALOG} == {
+        "detect", "segment", "pose", "obb", "classify",
+    }
+    # 98 项 = 各家族真实发布的四类任务组合，改目录必须同步改这里
+    assert len(base_models.CATALOG) == 98
+
 
 
 def test_label_formatting():
     assert base_models.BY_NAME["yolo11n.pt"].label == "YOLO11n"
     assert base_models.BY_NAME["yolo11n-seg.pt"].label == "YOLO11n-seg"
+    assert base_models.BY_NAME["yolo11n-pose.pt"].label == "YOLO11n-pose"
+    assert base_models.BY_NAME["yolo11n-obb.pt"].label == "YOLO11n-obb"
+    assert base_models.BY_NAME["yolo11n-cls.pt"].label == "YOLO11n-cls"
     assert base_models.BY_NAME["yolov5nu.pt"].label == "YOLOv5N"
     assert base_models.BY_NAME["yolov9t.pt"].label == "YOLOv9t"
 

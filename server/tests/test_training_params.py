@@ -86,6 +86,16 @@ def test_detect_line_still_uses_bbox():
 def test_task_follows_weight_name():
     assert training._task_of(Path("/models/yolo11n.pt")) == "detect"
     assert training._task_of(Path("/models/yolo11n-seg.pt")) == "segment"
+    assert training._task_of(Path("/models/yolo11n-obb.pt")) == "obb"
+    assert training._task_of(Path("/models/yolo11n-pose.pt")) == "pose"
+    assert training._task_of(Path("/models/yolov8s-cls.pt")) == "classify"
+    # 自定义文件名：没后缀就是检测
+    assert training._task_of(Path("/models/my-best.pt")) == "detect"
+
+
+def test_supported_tasks_exclude_pose_and_classify():
+    """只有 detect/segment/obb 有数据集格式；另外两类必须在入口被拒。"""
+    assert set(training.SUPPORTED_TASKS) == {"detect", "segment", "obb"}
 
 
 def test_resolve_weights_accepts_explicit_path(tmp_path):

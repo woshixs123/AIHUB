@@ -272,8 +272,26 @@ MESSAGES: dict[str, dict[str, str]] = {
         ),
     },
     "dataset.format_unsupported": {
-        "zh": "AIHUB 仅支持 YOLO 格式，收到: {format}",
-        "en": "AIHUB only supports the YOLO format, got: {format}",
+        "zh": "不支持的导出格式：{format}（可选：{available}）",
+        "en": "Unsupported export format: {format} (available: {available})",
+    },
+    "dataset.format_detection": {
+        "zh": "检测框：data.yaml + images/ + labels/，标签为 cls cx cy w h",
+        "en": "Bounding boxes: data.yaml + images/ + labels/, labels are cls cx cy w h",
+    },
+    "dataset.format_segmentation": {
+        "zh": "分割多边形：标签为 cls x1 y1 x2 y2 ...（矩形/椭圆用外接框四角）",
+        "en": (
+            "Segmentation polygons: labels are cls x1 y1 x2 y2 ... "
+            "(rectangles and ellipses use their bounding box corners)"
+        ),
+    },
+    "dataset.format_obb": {
+        "zh": "旋转框：标签为 cls x1 y1 x2 y2 x3 y3 x4 y4（只导出带旋转角的矩形）",
+        "en": (
+            "Oriented boxes: labels are cls x1 y1 x2 y2 x3 y3 x4 y4 "
+            "(only rotated rectangles are exported)"
+        ),
     },
     "dataset.no_file": {
         "zh": "请求里没有文件",
@@ -491,6 +509,13 @@ MESSAGES: dict[str, dict[str, str]] = {
             "click the download button in the model dropdown"
         ),
     },
+    "training.task_unsupported": {
+        "zh": "暂不支持 {task} 任务的训练（现在支持检测 / 分割 / 旋转框）",
+        "en": (
+            "{task} training is not supported yet "
+            "(detection, segmentation and oriented boxes are)"
+        ),
+    },
     "training.deps_missing": {
         "zh": "当前镜像没有安装训练依赖（INSTALL_TRAIN=0），无法下载或使用基座权重",
         "en": (
@@ -591,14 +616,6 @@ MESSAGES: dict[str, dict[str, str]] = {
             "The project has no annotated boxes yet, the result would be an empty model, "
             "annotate a few frames first"
         ),
-    },
-    "inference.local_yolo_model": {
-        "zh": "本地 YOLO 模型",
-        "en": "Local YOLO model",
-    },
-    "inference.local_yolo_model_named": {
-        "zh": "本地 YOLO 模型（{name}）",
-        "en": "Local YOLO model ({name})",
     },
     # 英文照 cvat-src 的 SAM2 托管模型描述（services/inference.py 原常量）
     "inference.interactor_description": {
