@@ -85,10 +85,18 @@
 
     .cvat-model-select-option-check {
         color: #52c41a;
+        // antd 的实心对勾在 12px 下只剩一个绿点，对勾本身看不见
+        font-size: 14px;
     }
 
     .cvat-model-select-option-download {
         padding: 0;
         height: auto;
     }
+}
+
+// 置灰项（pose / cls）文字要跟着淡下去：antd 的 disabled 只改自身颜色，
+// 选项内容是我们自己渲染的 Text，不改就看不出不可选。
+.ant-select-item-option-disabled .cvat-model-select-option-name {
+    opacity: 0.45;
 }

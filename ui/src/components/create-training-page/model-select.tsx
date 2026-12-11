@@ -121,25 +121,29 @@ export default function ModelSelect(props: Readonly<Props>): JSX.Element {
                             </Text>
                         )}
                         <span className='cvat-model-select-option-spacer' />
-                        {item.available ? (
-                            <CheckCircleFilled className='cvat-model-select-option-check' />
-                        ) : (
-                            <Button
-                                type='link'
-                                size='small'
-                                className='cvat-model-select-option-download'
-                                loading={downloading === item.name}
-                                icon={<DownloadOutlined />}
-                                // 阻止冒泡：点下载按钮不该顺带把这一项选上、也不该关掉下拉
-                                onClick={(event) => {
-                                    event.stopPropagation();
-                                    event.preventDefault();
-                                    download(item.name);
-                                }}
-                            >
-                                {formatSize(item.size_bytes) || t('Download')}
-                            </Button>
-                        )}
+                        {
+                            // 不可训练的任务（pose / cls）不给下载入口：下完也选不了，
+                            // 只会让人以为「下完就能训」
+                            trainable && (item.available ? (
+                                <CheckCircleFilled className='cvat-model-select-option-check' />
+                            ) : (
+                                <Button
+                                    type='link'
+                                    size='small'
+                                    className='cvat-model-select-option-download'
+                                    loading={downloading === item.name}
+                                    icon={<DownloadOutlined />}
+                                    // 阻止冒泡：点下载按钮不该顺带把这一项选上、也不该关掉下拉
+                                    onClick={(event) => {
+                                        event.stopPropagation();
+                                        event.preventDefault();
+                                        download(item.name);
+                                    }}
+                                >
+                                    {formatSize(item.size_bytes) || t('Download')}
+                                </Button>
+                            ))
+                        }
                     </div>
                 );
             }}

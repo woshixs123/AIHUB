@@ -493,7 +493,16 @@ uv sync --extra train
 类别名——Ultralytics 导出 ONNX 时会把 `names` 写进 metadata，所以映射表能直接用。
 卡片上的第一个标签显示模型家族（`models.family`），比如 `yolo11n-seg`；读不到就退回厂商名。
 导入后立刻出现在自动标注的模型下拉里，无需重启。
-导入后立刻出现在自动标注的模型下拉里，无需重启。
+
+`family` 这一列是后加的，升级上来的库里历史行是空串（标签会退回显示厂商名）。
+按训练记录回填一次即可：
+
+```sql
+UPDATE models m
+SET family = split_part(split_part(r.base_model, '/', -1), '.', 1)
+FROM training_runs r
+WHERE m.training_run_id = r.id AND m.family = '' AND r.base_model <> '';
+```
 
 命令行等价写法：
 

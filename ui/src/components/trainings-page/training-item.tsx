@@ -49,7 +49,9 @@ export function formatDuration(seconds: number | null | undefined): string {
 }
 
 function formatDate(value: string | null | undefined): string {
-    return value ? dayjs(value).format('MMM Do YY, H:mm') : '—';
+    // 不用 dayjs 的 'MMM Do YY'：中文 locale 下会拼成「12月 11日 26」，既不像日期
+    // 也不像时间。这里用无歧义的写法，中英文都读得通。
+    return value ? dayjs(value).format('YYYY-MM-DD HH:mm') : '—';
 }
 
 interface Props {
@@ -149,16 +151,18 @@ export default function TrainingItem(props: Readonly<Props>): JSX.Element {
                     </Row>
                 </Col>
 
-                <Col span={10} className='cvat-training-row-progress-wrapper'>
-                    <Row>
-                        <Col span={21}>
+                <Col span={12} className='cvat-training-row-progress-wrapper'>
+                    {/* 右栏用 flex 而不是 24 栅格：进度条要吃掉剩余宽度，三点按钮固定宽度，
+                        用栅格算 span 会在窄屏上把按钮顶到卡片边缘外 */}
+                    <Row gutter={16} align='middle' wrap={false}>
+                        <Col flex='auto' style={{ minWidth: 0 }}>
                             <Row>
                                 <Text type='secondary' ellipsis={{ tooltip: run.message }}>
                                     {run.message || t(meta.text)}
                                 </Text>
                             </Row>
-                            <Row className='cvat-training-row-progress'>
-                                <Col span={18}>
+                            <Row className='cvat-training-row-progress' align='middle' wrap={false}>
+                                <Col flex='auto' style={{ minWidth: 0 }}>
                                     <Progress
                                         percent={percent}
                                         strokeColor={{ from: '#108ee9', to: '#87d068' }}
@@ -168,7 +172,7 @@ export default function TrainingItem(props: Readonly<Props>): JSX.Element {
                                         status={active ? 'active' : 'normal'}
                                     />
                                 </Col>
-                                <Col span={2} className='cvat-training-row-percent'>
+                                <Col className='cvat-training-row-percent'>
                                     {`${percent}%`}
                                 </Col>
                             </Row>
@@ -187,7 +191,7 @@ export default function TrainingItem(props: Readonly<Props>): JSX.Element {
                                 </Text>
                             </Row>
                         </Col>
-                        <Col span={3} className='cvat-training-row-actions'>
+                        <Col flex='none' className='cvat-training-row-actions'>
                             <Dropdown
                                 trigger={['click']}
                                 menu={{ items: menuItems }}

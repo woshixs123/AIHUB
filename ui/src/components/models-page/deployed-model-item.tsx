@@ -73,7 +73,7 @@ function DeployedModelItem(props: Readonly<Props>): JSX.Element {
                 />
             )}
             tags={[
-                { key: 'provider', content: providerName },
+                { key: 'provider', content: familyTag },
                 { key: 'kind', content: t(model.displayKind) },
             ]}
             title={(
@@ -118,7 +118,7 @@ function DeployedModelItem(props: Readonly<Props>): JSX.Element {
                     />
                     <div className='cvat-model-info-hero-content'>
                         <div className='cvat-model-info-hero-tags'>
-                            <Tag>{providerName}</Tag>
+                            <Tag>{familyTag}</Tag>
                             <Tag>{t(model.displayKind)}</Tag>
                         </div>
                         <Title level={2}>
@@ -127,9 +127,13 @@ function DeployedModelItem(props: Readonly<Props>): JSX.Element {
                     </div>
                 </div>
                 <div className='cvat-model-info-content'>
-                    <Text className='cvat-model-info-description'>
-                        {model.description || t('No description is available for this model.')}
-                    </Text>
+                    {
+                        // 没描述就不渲染这一行：以前会兜一句「No description is available」，
+                        // 看着像提示词，用户明确要求去掉
+                        model.description ? (
+                            <Text className='cvat-model-info-description'>{model.description}</Text>
+                        ) : null
+                    }
                     {
                         // 只有真正挂着用户的第三方模型才显示这行；内置模型（含本项目的
                         // SAM2）owner 为空，弹窗里就只有描述和 Labels，和 app.cvat.ai 一致

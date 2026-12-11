@@ -69,6 +69,10 @@
     }
 
     .cvat-training-row-percent {
+        flex: none;
+        padding-left: $grid-unit-size;
+        text-align: right;
+
         span {
             white-space: nowrap;
         }
@@ -77,6 +81,7 @@
     .cvat-training-row-actions {
         display: flex;
         justify-content: end;
+        flex: none;
     }
 
     .cvat-training-row-actions-button {
