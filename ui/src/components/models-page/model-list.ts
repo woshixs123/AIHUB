@@ -9,7 +9,7 @@
 import _ from 'lodash';
 import jsonLogic from 'json-logic-js';
 
-import { MLModel, ModelProviders } from 'cvat-core-wrapper';
+import { MLModel } from 'cvat-core-wrapper';
 import { ModelsQuery } from 'reducers';
 
 interface ModelData {
@@ -44,9 +44,12 @@ function modelData(model: MLModel): ModelData {
 }
 
 function defaultOrder(models: MLModel[]): MLModel[] {
-    const builtInModels = models.filter((model) => model.provider === ModelProviders.CVAT);
+    // 上游按 provider === 'cvat' 分系统/第三方；本项目的 provider 已经被后端
+    // 换成「AIHUB / 上传者用户名」（见 models_api._model_json），不再有 'cvat'，
+    // 所以改用语义标记 is_system（source === 'builtin'）。
+    const builtInModels = models.filter((model) => model.isSystem);
     const externalModels = models
-        .filter((model) => model.provider !== ModelProviders.CVAT)
+        .filter((model) => !model.isSystem)
         .sort((left, right) => (
             new Date(left.createdDate || 0).valueOf() - new Date(right.createdDate || 0).valueOf()
         ));

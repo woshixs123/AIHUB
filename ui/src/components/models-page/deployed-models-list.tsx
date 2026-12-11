@@ -38,24 +38,34 @@ export default function DeployedModelsListComponent(props: Readonly<Props>): JSX
         [],
     );
 
+    const selectableModels = models.filter((model) => model.isSelectable);
     const modelIdToIndex = new Map<string | number, number>();
-    models.forEach((m, idx) => modelIdToIndex.set(m.id, idx));
+    selectableModels.forEach((model, index) => modelIdToIndex.set(model.id, index));
 
     return (
         <>
             <Row justify='center' align='top' className='cvat-resource-list-wrapper'>
-                <Col {...dimensions} className='cvat-models-list'>
+                {/* cvat-resource-card-list* 这三个类提供卡片网格的行距与列间距
+                    （见 components/common/resource-card.scss），漏掉它们卡片会紧贴在一起 */}
+                <Col {...dimensions} className='cvat-models-list cvat-resource-card-list'>
                     <BulkWrapper
-                        currentResourceIds={models.map((m) => m.id)}
+                        currentResourceIds={selectableModels.map((m) => m.id)}
                         resourceType={SelectedResourceType.MODELS}
                     >
                         {(selectProps) => {
                             const renderModelRow = (instances: MLModel[]): JSX.Element => (
-                                <Row key={instances[0].id} className='cvat-models-list-row'>
+                                <Row
+                                    key={instances[0].id}
+                                    className='cvat-models-list-row cvat-resource-card-list-row'
+                                >
                                     {instances.map((model: MLModel) => {
                                         const globalIdx = modelIdToIndex.get(model.id) ?? 0;
                                         return (
-                                            <Col span={6} key={model.id}>
+                                            <Col
+                                                span={6}
+                                                key={model.id}
+                                                className='cvat-models-list-column cvat-resource-card-list-column'
+                                            >
                                                 <DeployedModelItem
                                                     model={model}
                                                     {...selectProps(model.id, globalIdx)}

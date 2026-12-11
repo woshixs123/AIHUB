@@ -18,7 +18,7 @@ import { MenuProps } from 'antd/lib/menu';
 import Preview from 'components/common/preview';
 import ResourceCard from 'components/common/resource-card';
 import { useCardHeightHOC, useContextMenuClick } from 'utils/hooks';
-import { MLModel, ModelProviders } from 'cvat-core-wrapper';
+import { MLModel } from 'cvat-core-wrapper';
 import ModelActionsComponent from './actions-menu';
 
 const useCardHeight = useCardHeightHOC({
@@ -42,7 +42,7 @@ function DeployedModelItem(props: Readonly<Props>): JSX.Element {
     const height = useCardHeight();
     const { itemRef, handleContextMenuClick, handleContextMenuCapture } = useContextMenuClick<HTMLDivElement>();
 
-    const systemModel = model.provider === ModelProviders.CVAT;
+    const systemModel = model.isSystem;
     const onOpenModel = (event: React.MouseEvent): void => {
         const cancel = model.isSelectable && onClick(event);
         if (!cancel) {
@@ -54,10 +54,10 @@ function DeployedModelItem(props: Readonly<Props>): JSX.Element {
     };
 
     const created = dayjs(model.createdDate).fromNow();
-    // 型号标签优先（yolo11n-seg / sam2.1_t），拿不到才退回 provider。
-    // 用户原话：「上传的模型第一个标签不要 AIHUB，显示为具体比如 yolov11-seg」。
-    const providerName = systemModel ? 'CVAT' : model.provider;
-    const familyTag = model.family || providerName;
+    // 第一个标签直接显示 provider：后端已经按「系统自带 → AIHUB / 用户上传 → 用户名」
+    // 算好了（见 api/v1/models_api.py::_model_json）。不再显示 yolo 家族名——
+    // 多人共用一套部署时，「这份权重是谁传的」比「它是哪个系列」更有用。
+    const providerName = model.provider;
 
     const card = (menuItems: NonNullable<MenuProps['items']>): JSX.Element => (
         <ResourceCard
@@ -73,7 +73,7 @@ function DeployedModelItem(props: Readonly<Props>): JSX.Element {
                 />
             )}
             tags={[
-                { key: 'provider', content: familyTag },
+                { key: 'provider', content: providerName },
                 { key: 'kind', content: t(model.displayKind) },
             ]}
             title={(
@@ -118,7 +118,7 @@ function DeployedModelItem(props: Readonly<Props>): JSX.Element {
                     />
                     <div className='cvat-model-info-hero-content'>
                         <div className='cvat-model-info-hero-tags'>
-                            <Tag>{familyTag}</Tag>
+                            <Tag>{providerName}</Tag>
                             <Tag>{t(model.displayKind)}</Tag>
                         </div>
                         <Title level={2}>

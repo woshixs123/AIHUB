@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { Row, Col } from 'antd/lib/grid';
 import Input from 'antd/lib/input';
 import Button from 'antd/lib/button';
+import Popover from 'antd/lib/popover';
 import { PlusOutlined } from '@ant-design/icons';
 import {
     SortingComponent,
@@ -42,6 +43,8 @@ export default function TopBarComponent(props: Readonly<VisibleTopBarProps>): JS
     } = props;
     const { t } = useTranslation();
     const [visibility, setVisibility] = useState(defaultVisibility);
+    // 加号弹出的按钮列（照项目页），点里面的按钮后要自己收起
+    const [importOpen, setImportOpen] = useState(false);
     const plugins = usePlugins((state: CombinedState) => state.plugins.components.modelsPage.topBar.items, props);
     const controls = [];
     if (plugins.length) {
@@ -105,16 +108,38 @@ export default function TopBarComponent(props: Readonly<VisibleTopBarProps>): JS
                             )}
                             onApplyFilter={onApplyFilter}
                         />
-                        {/* 导入权重（.onnx / .pt）在模型页，不在训练页——上传模型
+                        {/* 与项目页一致：顶栏一个加号，点开是一列主按钮。
+                            导入权重（.onnx / .pt）在模型页，不在训练页——上传模型
                             和发起训练是两件事，混在一个顶栏里容易被当成同一条流程。 */}
-                        <Button
-                            className='cvat-import-model-button'
-                            type='primary'
-                            onClick={onImportModel}
-                            icon={<PlusOutlined />}
+                        <Popover
+                            destroyTooltipOnHide
+                            trigger={['click']}
+                            open={importOpen}
+                            onOpenChange={setImportOpen}
+                            overlayInnerStyle={{ padding: 0 }}
+                            content={(
+                                <div className='cvat-models-page-control-buttons-wrapper'>
+                                    <Button
+                                        id='cvat-import-model-button'
+                                        className='cvat-import-model-button'
+                                        type='primary'
+                                        onClick={() => {
+                                            setImportOpen(false);
+                                            onImportModel();
+                                        }}
+                                        icon={<PlusOutlined />}
+                                    >
+                                        {t('Import model')}
+                                    </Button>
+                                </div>
+                            )}
                         >
-                            {t('Import model')}
-                        </Button>
+                            <Button
+                                type='primary'
+                                className='cvat-import-model-dropdown'
+                                icon={<PlusOutlined />}
+                            />
+                        </Popover>
                     </div>
                 </div>
                 {controls}

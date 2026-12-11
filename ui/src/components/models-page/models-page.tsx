@@ -130,6 +130,17 @@ function ModelsPageComponent(): JSX.Element {
                     <Spin size='large' className='cvat-spinner' />
                 </div>
             ) : content }
+
+            {/* 弹窗必须挂在这里：上一版只 import 了组件、没渲染，点「导入模型」时
+                state 变了但页面上什么都没有，看起来就是「点了没反应」。 */}
+            <ImportModelModal
+                open={importOpen}
+                onClose={() => {
+                    setImportOpen(false);
+                    // 导入成功后刷新列表，新模型立刻出现在卡片里
+                    dispatch(getModelsAsync());
+                }}
+            />
         </div>
     );
 }

@@ -75,6 +75,24 @@
     }
 }
 
+// 加号弹出的一列按钮（逐条照 projects-page/styles.scss 的同名块）
+.cvat-models-page-control-buttons-wrapper {
+    display: flex;
+    flex-direction: column;
+    background: $background-color-1;
+    padding: $grid-unit-size;
+    border-radius: $border-radius-base;
+    box-shadow: $box-shadow-base;
+
+    > * {
+        &:not(:first-child) {
+            margin-top: $grid-unit-size;
+        }
+
+        width: 100%;
+    }
+}
+
 .cvat-models-item-card {
     height: 100%;
 

@@ -333,10 +333,6 @@
   "Filter": "筛选",
   "Finished": "已完成",
   "Finished on {{date}}": "于 {{date}} 完成",
-  "Started by {{date}}": "开始于 {{date}}",
-  "Created {{date}}": "创建于 {{date}}",
-  "{{project}} · {{model}} · {{task}}": "项目 {{project}} · 模型 {{model}} · {{task}}",
-  "{{epoch}} / {{epochs}} epochs · mAP50 {{map50}} · {{duration}}": "{{epoch}} / {{epochs}} 轮 · mAP50 {{map50}} · {{duration}}",
   "Oriented boxes": "旋转框",
   "Frame Count": "帧数",
   "Frame count:": "帧数：",
@@ -1787,5 +1783,11 @@
   "Box loss": "框损失",
   "Class loss": "分类损失",
   "DFL loss": "DFL 损失",
-  "Seg loss": "分割损失"
+  "Seg loss": "分割损失",
+  "View details": "查看详情",
+  "Validation split": "验证集划分",
+  "How much of the annotated images is used for validation.": "有多少张标注过的图片会被划进验证集。",
+  "The validation set is picked by class distribution (multilabel stratified sampling), not by frame order.": "验证集按类别分布抽取（多标签分层抽样），不按帧序等距切分。",
+  "0% means no validation set: data.yaml points val to the train split.": "0% 表示不划验证集：data.yaml 的 val 会指向训练集。",
+  "{{model}} · {{task}} · {{epoch}}/{{epochs}} · mAP50 {{map50}} · {{duration}}": "{{model}} · {{task}} · {{epoch}}/{{epochs}} 轮 · mAP50 {{map50}} · {{duration}}"
 }
