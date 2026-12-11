@@ -16,6 +16,9 @@ CREATE TABLE users (
 	password_hash VARCHAR(255) NOT NULL, 
 	role VARCHAR(16) DEFAULT 'user' NOT NULL, 
 	is_active BOOLEAN DEFAULT 'true' NOT NULL, 
+	is_email_verified BOOLEAN DEFAULT 'true' NOT NULL, 
+	last_name VARCHAR(64) DEFAULT '' NOT NULL, 
+	first_name VARCHAR(64) DEFAULT '' NOT NULL, 
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	PRIMARY KEY (id), 
@@ -39,8 +42,8 @@ CREATE TABLE projects (
 	FOREIGN KEY(owner_id) REFERENCES users (id) ON DELETE SET NULL, 
 	FOREIGN KEY(assignee_id) REFERENCES users (id) ON DELETE SET NULL
 );
-CREATE INDEX idx_projects_owner ON projects (owner_id);
 CREATE INDEX idx_projects_assignee ON projects (assignee_id);
+CREATE INDEX idx_projects_owner ON projects (owner_id);
 
 CREATE TABLE tasks (
 	id BIGSERIAL NOT NULL, 
@@ -111,10 +114,10 @@ CREATE TABLE labels (
 	FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE CASCADE, 
 	FOREIGN KEY(parent_id) REFERENCES labels (id) ON DELETE CASCADE
 );
-CREATE UNIQUE INDEX uq_labels_project_name_parent ON labels (project_id, name, parent_id) WHERE task_id IS NULL AND project_id IS NOT NULL;
-CREATE UNIQUE INDEX uq_labels_task_name ON labels (task_id, name) WHERE project_id IS NULL AND parent_id IS NULL AND task_id IS NOT NULL;
-CREATE UNIQUE INDEX uq_labels_task_name_parent ON labels (task_id, name, parent_id) WHERE project_id IS NULL AND task_id IS NOT NULL;
 CREATE UNIQUE INDEX uq_labels_project_name ON labels (project_id, name) WHERE task_id IS NULL AND parent_id IS NULL AND project_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_labels_project_name_parent ON labels (project_id, name, parent_id) WHERE task_id IS NULL AND project_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_labels_task_name_parent ON labels (task_id, name, parent_id) WHERE project_id IS NULL AND task_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_labels_task_name ON labels (task_id, name) WHERE project_id IS NULL AND parent_id IS NULL AND task_id IS NOT NULL;
 
 CREATE TABLE attribute_specs (
 	id BIGSERIAL NOT NULL, 
@@ -252,6 +255,7 @@ CREATE TABLE requests (
 	status VARCHAR(16) DEFAULT 'queued' NOT NULL, 
 	progress FLOAT DEFAULT '0' NOT NULL, 
 	message TEXT DEFAULT '' NOT NULL, 
+	output_path VARCHAR(1024) DEFAULT '' NOT NULL, 
 	started_at TIMESTAMP WITH TIME ZONE, 
 	ended_at TIMESTAMP WITH TIME ZONE, 
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
@@ -287,6 +291,7 @@ CREATE INDEX idx_datasets_source ON datasets (source_type, source_id);
 CREATE TABLE training_runs (
 	id BIGSERIAL NOT NULL, 
 	name VARCHAR(256) NOT NULL, 
+	project_id BIGINT, 
 	dataset_id BIGINT, 
 	base_model VARCHAR(128) DEFAULT '' NOT NULL, 
 	model_type VARCHAR(16) DEFAULT 'yolo' NOT NULL, 
@@ -296,32 +301,42 @@ CREATE TABLE training_runs (
 	metrics JSONB DEFAULT '{}' NOT NULL, 
 	weights_ref VARCHAR(1024) DEFAULT '' NOT NULL, 
 	output_dir VARCHAR(1024) DEFAULT '' NOT NULL, 
+	message TEXT DEFAULT '' NOT NULL, 
+	started_at TIMESTAMP WITH TIME ZONE, 
+	ended_at TIMESTAMP WITH TIME ZONE, 
 	owner_id BIGINT, 
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	PRIMARY KEY (id), 
 	CONSTRAINT ck_training_status CHECK (status IN ('queued', 'running', 'finished', 'failed')), 
+	FOREIGN KEY(project_id) REFERENCES projects (id) ON DELETE CASCADE, 
 	FOREIGN KEY(dataset_id) REFERENCES datasets (id) ON DELETE SET NULL, 
 	FOREIGN KEY(owner_id) REFERENCES users (id) ON DELETE SET NULL
 );
 CREATE INDEX idx_training_owner ON training_runs (owner_id);
 CREATE INDEX idx_training_dataset ON training_runs (dataset_id);
+CREATE INDEX idx_training_project ON training_runs (project_id);
 
 CREATE TABLE models (
 	id BIGSERIAL NOT NULL, 
 	name VARCHAR(128) NOT NULL, 
 	model_type VARCHAR(16) DEFAULT 'yolo' NOT NULL, 
 	version VARCHAR(32) DEFAULT '1.0.0' NOT NULL, 
+	kind VARCHAR(16) DEFAULT 'detector' NOT NULL, 
 	source VARCHAR(16) DEFAULT 'builtin' NOT NULL, 
 	training_run_id BIGINT, 
 	status VARCHAR(16) DEFAULT 'ready' NOT NULL, 
 	metrics JSONB DEFAULT '{}' NOT NULL, 
+	family VARCHAR(64) DEFAULT '' NOT NULL, 
+	labels JSONB DEFAULT '[]' NOT NULL, 
 	weights_ref VARCHAR(1024) DEFAULT '' NOT NULL, 
+	cover VARCHAR(1024) DEFAULT '' NOT NULL, 
 	owner_id BIGINT, 
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	PRIMARY KEY (id), 
-	CONSTRAINT ck_models_type CHECK (model_type IN ('yolo')), 
+	CONSTRAINT ck_models_type CHECK (model_type IN ('yolo', 'sam')), 
+	CONSTRAINT ck_models_kind CHECK (kind IN ('detector', 'interactor')), 
 	CONSTRAINT ck_models_source CHECK (source IN ('builtin', 'training', 'import')), 
 	CONSTRAINT ck_models_status CHECK (status IN ('ready', 'training', 'failed')), 
 	FOREIGN KEY(training_run_id) REFERENCES training_runs (id) ON DELETE SET NULL, 

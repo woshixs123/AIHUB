@@ -54,7 +54,10 @@ function DeployedModelItem(props: Readonly<Props>): JSX.Element {
     };
 
     const created = dayjs(model.createdDate).fromNow();
+    // 型号标签优先（yolo11n-seg / sam2.1_t），拿不到才退回 provider。
+    // 用户原话：「上传的模型第一个标签不要 AIHUB，显示为具体比如 yolov11-seg」。
     const providerName = systemModel ? 'CVAT' : model.provider;
+    const familyTag = model.family || providerName;
 
     const card = (menuItems: NonNullable<MenuProps['items']>): JSX.Element => (
         <ResourceCard

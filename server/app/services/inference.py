@@ -80,20 +80,13 @@ def model_to_function(model: Model) -> dict:
         "id": function_id(model),
         "name": model.name,
         "kind": kind,
-        "description": (
-            translate("inference.interactor_description")
-            if is_interactor
-            else (
-                translate(
-                    "inference.local_yolo_model_named",
-                    name=Path(model.weights_ref).name,
-                )
-                if model.weights_ref
-                else translate("inference.local_yolo_model")
-            )
-        ),
+        # 检测器不再编「本地 YOLO 模型（best.pt）」这种占位描述——那句既没用又把
+        # 文件名漏给了用户。模型详情页现在只显示名字、型号标签和 labels。
+        "description": translate("inference.interactor_description") if is_interactor else "",
         "version": 2 if is_interactor else 1,
         "labels_v2": [] if is_interactor else _labels_v2(model),
+        # 模型页卡片上的型号标签（yolo11n-seg / sam2.1_t）。空串时前端退回 provider。
+        "family": getattr(model, "family", "") or "",
         "supported_shape_types": ["mask"] if is_interactor else ["rectangle"],
         "help_message": (
             translate("inference.interactor_help")

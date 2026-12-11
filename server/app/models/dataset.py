@@ -140,6 +140,12 @@ class Model(Base, TimestampMixin):
         String(16), nullable=False, default="ready", server_default="ready"
     )
     metrics: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default="{}")
+    # 权重的「型号」标签，如 yolo11n-seg / sam2.1_t。卡片上那个 Tag 就显示它，
+    # 而不是笼统的 "AIHUB"——用户一眼能看出这是哪个模型。来源见 models_api._family_of：
+    # 训练产物取基座名，导入的读 ckpt 里的 train_args.model，内置的写死。
+    family: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="", server_default=""
+    )
     # 模型的类别名（训练时取自数据集 classes，导入 ONNX 时读元数据）；
     # 自动标注的「模型标签 → 任务标签」映射表靠它渲染
     labels: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")

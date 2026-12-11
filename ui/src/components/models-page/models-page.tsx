@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import './styles.scss';
-import React, { useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useHistory } from 'react-router';
 import { useDispatch, useSelector } from 'react-redux';
 import { shallowEqual } from 'utils/redux';
@@ -17,6 +17,7 @@ import { useResourceQuery } from 'utils/hooks';
 import { selectionActions } from 'actions/selection-actions';
 import { MLModel } from 'cvat-core-wrapper';
 import DeployedModelsList from './deployed-models-list';
+import ImportModelModal from './import-model-modal';
 import EmptyListComponent from './empty-list';
 import TopBar from './top-bar';
 import { filterModels } from './model-list';
@@ -45,6 +46,8 @@ function ModelsPageComponent(): JSX.Element {
     }), shallowEqual);
 
     const updatedQuery = useResourceQuery<ModelsQuery>(query, { pageSize: 12 });
+    // 「导入模型」弹窗的开关（上传 .onnx / .pt，见 import-model-modal.tsx）
+    const [importOpen, setImportOpen] = useState(false);
 
     // 与上游一致：数据一次取全，搜索/筛选/排序都在浏览器端算（见 model-list.ts）。
     // 原来的 setUpModelsList 只把内置模型排到前面、完全不看 query，所以禁用了整排控件。
@@ -120,6 +123,7 @@ function ModelsPageComponent(): JSX.Element {
                         page: 1,
                     });
                 }}
+                onImportModel={() => setImportOpen(true)}
             />
             { fetching && !bulkFetching ? (
                 <div className='cvat-empty-models-list'>

@@ -54,6 +54,8 @@ export interface SerializedModel {
     startswith_box_optional?: boolean;
     // AIHUB 扩展：是否系统自带模型（后端 source='builtin'），模型页据此隐藏「删除」入口
     is_system?: boolean;
+    // AIHUB 扩展：型号标签（yolo11n-seg / sam2.1_t），空则界面退回显示 provider
+    family?: string;
     created_date?: string;
     updated_date?: string;
 }

@@ -43,6 +43,11 @@ export default class MLModel {
         return this.serialized.description;
     }
 
+    /** 型号标签（如 yolo11n-seg）；老后端没有这个字段时返回空串。 */
+    public get family(): string {
+        return this.serialized.family || '';
+    }
+
     public get kind(): ModelKind {
         return this.serialized.kind;
     }

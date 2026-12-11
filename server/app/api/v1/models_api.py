@@ -75,6 +75,8 @@ def _model_json(model: Model) -> dict:
         "kind": getattr(model, "kind", None) or "detector",
         "version": model.version,
         "source": model.source,
+        # 卡片上的型号标签（yolo11n-seg / sam2.1_t）；空则前端退回 provider
+        "family": getattr(model, "family", "") or "",
         # 前端据此隐藏「删除」入口（后端另有 403 兜底，双重保护）
         "is_system": _is_system(model),
         "status": model.status,
@@ -157,17 +159,22 @@ async def _get_model(
     return model
 
 
-def _inspect_weights(path: str) -> tuple[str, str, list[str]]:
-    """认权重是检测器还是交互式分割器（SAM），顺带读类别名。
+def _inspect_weights(path: str) -> tuple[str, str, list[str], str]:
+    """认权重是检测器还是交互式分割器（SAM）、读类别名、并给出型号标签。
+
+    型号标签（`family`）取 ckpt 里的 `train_args.model`——Ultralytics 在那里记的是
+    训练用的 yaml 名，比如 `yolo11n-seg.yaml`，去掉扩展名正好是用户认得的
+    `yolo11n-seg`。ONNX 没有这个字段，退回文件名 stem（`best` 之类就只好留空）。
 
     SAM 权重没有类别概念，labels 留空；它走的是标注页「交互器」页签，
     不参与自动标注的标签映射。
     """
-    if _SAM_STEM.match(Path(path).stem.lower()):
+    stem = Path(path).stem
+    if _SAM_STEM.match(stem.lower()):
         from ultralytics import SAM
 
         SAM(path)  # 只验证能不能加载，加载不了就交给下面的异常处理
-        return "sam", "interactor", []
+        return "sam", "interactor", [], stem
 
     from ultralytics import YOLO
 
@@ -181,12 +188,32 @@ def _inspect_weights(path: str) -> tuple[str, str, list[str]]:
             SAM(path)
         except Exception:
             raise yolo_error from None
-        return "sam", "interactor", []
+        return "sam", "interactor", [], stem
 
+    family = _family_of(model, stem)
     names = model.names or {}
     if isinstance(names, dict):
-        return "yolo", "detector", [str(names[key]) for key in sorted(names)]
-    return "yolo", "detector", [str(name) for name in names]
+        return "yolo", "detector", [str(names[key]) for key in sorted(names)], family
+    return "yolo", "detector", [str(name) for name in names], family
+
+
+def _family_of(model: object, fallback_stem: str) -> str:
+    """从 YOLO 对象里抠出 `yolo11n-seg` 这种型号名。
+
+    优先 `ckpt['train_args']['model']`（训练时写进去的 yaml 名），
+    其次文件 stem。取不到就返回空串——界面上会退回显示 provider，不会显示错东西。
+    """
+    ckpt = getattr(model, "ckpt", None) or {}
+    args = ckpt.get("train_args") if isinstance(ckpt, dict) else None
+    model_arg = (args or {}).get("model") if isinstance(args, dict) else None
+    if isinstance(model_arg, str) and model_arg:
+        candidate = Path(model_arg).stem
+        if candidate and candidate.lower() not in {"best", "last", "model"}:
+            return candidate
+    if fallback_stem and fallback_stem.lower() not in {"best", "last", "model"}:
+        return fallback_stem
+    return ""
+
 
 
 @router.get("")
@@ -229,7 +256,7 @@ async def import_model(
     target.write_bytes(data)
 
     try:
-        model_type, kind, labels = await run_in_threadpool(_inspect_weights, str(target))
+        model_type, kind, labels, family = await run_in_threadpool(_inspect_weights, str(target))
     except Exception as exc:  # noqa: BLE001 权重坏了要给出可读的原因
         target.unlink(missing_ok=True)
         raise api_error(
@@ -240,6 +267,7 @@ async def import_model(
         name=(name.strip() or Path(filename).stem)[:128],
         model_type=model_type,
         kind=kind,
+        family=family,
         version="1.0.0",
         source="import",
         status="ready",

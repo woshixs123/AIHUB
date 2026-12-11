@@ -41,6 +41,11 @@ async def ensure_builtin_models(db: AsyncSession) -> list[str]:
         select(Model).where(Model.source == "builtin", Model.name == BUILTIN_SAM_NAME)
     )
     if exists is not None:
+        # 老库里这条记录是加 family 列之前建的（family=''），顺手补齐，
+        # 否则卡片上会退回显示 provider，与其他模型不一致
+        if not exists.family:
+            exists.family = weights.stem
+            await db.commit()
         return []
 
     db.add(
@@ -53,6 +58,8 @@ async def ensure_builtin_models(db: AsyncSession) -> list[str]:
             status="ready",
             labels=[],
             metrics={},
+            # 卡片上的型号标签：内置的就是 SAM 2.1 tiny（权重文件 sam2.1_t.pt）
+            family=weights.stem,
             weights_ref=str(weights),
             # 内置模型不属于任何人：CVAT 的官方卡片同样没有 owner，
             # 模型页因而不显示 “Created by … / Added …”（见 inference.model_to_function）

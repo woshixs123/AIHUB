@@ -6,6 +6,8 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Row, Col } from 'antd/lib/grid';
 import Input from 'antd/lib/input';
+import Button from 'antd/lib/button';
+import { PlusOutlined } from '@ant-design/icons';
 import {
     SortingComponent,
     ResourceFilterHOC,
@@ -30,11 +32,13 @@ interface VisibleTopBarProps {
     query: ModelsQuery;
     selectedCount: number;
     onSelectAll: () => void;
+    onImportModel: () => void;
 }
 
 export default function TopBarComponent(props: Readonly<VisibleTopBarProps>): JSX.Element {
     const {
         query, onApplyFilter, onApplySorting, onApplySearch, selectedCount, onSelectAll,
+        onImportModel,
     } = props;
     const { t } = useTranslation();
     const [visibility, setVisibility] = useState(defaultVisibility);
@@ -101,6 +105,16 @@ export default function TopBarComponent(props: Readonly<VisibleTopBarProps>): JS
                             )}
                             onApplyFilter={onApplyFilter}
                         />
+                        {/* 导入权重（.onnx / .pt）在模型页，不在训练页——上传模型
+                            和发起训练是两件事，混在一个顶栏里容易被当成同一条流程。 */}
+                        <Button
+                            className='cvat-import-model-button'
+                            type='primary'
+                            onClick={onImportModel}
+                            icon={<PlusOutlined />}
+                        >
+                            {t('Import model')}
+                        </Button>
                     </div>
                 </div>
                 {controls}
