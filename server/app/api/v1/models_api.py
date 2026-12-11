@@ -376,6 +376,7 @@ async def _model_in_use(db: DbSession, model: Model) -> str | None:
     三种引用关系，都对应本项目真实存在的数据：
 
     1. 模型是某次训练的产物，训练还排着/跑着 —— ``models.training_run_id``
+       （训练完成**不再自动注册模型**，这条只对历史数据与手工建的记录生效）
     2. 有训练把它的权重当预训练起点 —— ``training_runs.base_model``（可能是
        绝对路径，也可能只是文件名，两种都认）
     3. 有自动标注请求正在用它 —— ``requests.output_path`` 存的就是函数 id

@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.i18n import LocalizedError, get_locale, translate
-from app.models import Dataset, Model, Project, TrainingRun, User
+from app.models import Dataset, Project, TrainingRun, User
 from app.services import base_models, task_state, yolo
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -302,10 +302,14 @@ def read_state(run: TrainingRun) -> dict:
 
 
 async def sync_run(db: AsyncSession, run: TrainingRun) -> TrainingRun:
-    """把 state.json 同步到数据库；结束时注册模型。
+    """把 state.json 同步到数据库。
 
     已 finished 的直接跳过；failed 的仍会再读一次 state.json——因为看门狗可能在
     子进程写完成状态的前一刻把它误判成「进程已退出」，留一条自我纠正的路。
+
+    **训练完成不注册模型**：作业数量远多于「想部署的模型」，自动入库会把模型页
+    变成训练历史列表。要用训练结果做自动标注时，从训练页下载 best.pt，再到模型页
+    「导入模型」——多一步，但模型页里每一份权重都是人主动放进来的。
     """
     if run.status == "finished":
         return run
@@ -329,27 +333,8 @@ async def sync_run(db: AsyncSession, run: TrainingRun) -> TrainingRun:
         run.progress = 1.0
         weights = state.get("weights") or ""
         if weights and Path(weights).is_file():
+            # 只记下载路径（/api/trainings/{id}/weights 用它），不进 models 表
             run.weights_ref = weights
-            exists = await db.scalar(
-                select(Model).where(Model.training_run_id == run.id)
-            )
-            if exists is None:
-                db.add(
-                    Model(
-                        name=run.name,
-                        model_type="yolo",
-                        source="training",
-                        training_run_id=run.id,
-                        status="ready",
-                        metrics=run.metrics,
-                        labels=(run.config or {}).get("classes") or [],
-                        # 型号标签：run.base_model 存的是基座权重名（yolo11n-seg 这类），
-                        # 卡片上直接显示它，比笼统的 "AIHUB" 有用
-                        family=Path(run.base_model or "").stem,
-                        weights_ref=weights,
-                        owner_id=run.owner_id,
-                    )
-                )
     elif status == "failed":
         run.status = "failed"
         run.ended_at = datetime.now(UTC)
