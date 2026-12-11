@@ -5,14 +5,12 @@ import { useTranslation } from 'react-i18next';
 import { Row, Col } from 'antd/lib/grid';
 import Input from 'antd/lib/input';
 import Button from 'antd/lib/button';
-import Popover from 'antd/lib/popover';
-import { PlusOutlined, UploadOutlined } from '@ant-design/icons';
+import { PlusOutlined } from '@ant-design/icons';
 import {
     SortingComponent,
     ResourceFilterHOC,
     defaultVisibility,
 } from 'components/resource-sorting-filtering';
-import CvatDropdownMenuPaper from 'components/common/cvat-dropdown-menu-paper';
 import dimensions from 'utils/dimensions';
 import { TrainingsQuery } from 'reducers';
 import {
@@ -26,7 +24,6 @@ const FilteringComponent = ResourceFilterHOC(
 interface Props {
     query: TrainingsQuery;
     onCreateTraining: () => void;
-    onImportModel: () => void;
     onApplyFilter(filter: string | null): void;
     onApplySorting(sorting: string | null): void;
     onApplySearch(search: string | null): void;
@@ -34,7 +31,7 @@ interface Props {
 
 export default function TopBarComponent(props: Readonly<Props>): JSX.Element {
     const {
-        query, onCreateTraining, onImportModel, onApplyFilter, onApplySorting, onApplySearch,
+        query, onCreateTraining, onApplyFilter, onApplySorting, onApplySearch,
     } = props;
     const { t } = useTranslation();
     const [visibility, setVisibility] = useState(defaultVisibility);
@@ -94,33 +91,17 @@ export default function TopBarComponent(props: Readonly<Props>): JSX.Element {
                     </div>
                 </div>
                 <div>
-                    <Popover
-                        trigger={['click']}
-                        destroyTooltipOnHide
-                        overlayInnerStyle={{ padding: 0 }}
-                        content={(
-                            <CvatDropdownMenuPaper>
-                                <Button
-                                    className='cvat-create-training-button'
-                                    type='primary'
-                                    onClick={onCreateTraining}
-                                    icon={<PlusOutlined />}
-                                >
-                                    {t('Create a new training')}
-                                </Button>
-                                <Button
-                                    className='cvat-import-model-button'
-                                    type='primary'
-                                    onClick={onImportModel}
-                                    icon={<UploadOutlined />}
-                                >
-                                    {t('Import model')}
-                                </Button>
-                            </CvatDropdownMenuPaper>
-                        )}
+                    {/* 添加 = 直接进创建页。上游创建任务页的入口也是这样（顶栏一个
+                        「+」），而「导入模型」已经搬到模型页——那里才是模型的家，
+                        留在训练页会让人以为训练和上传模型是同一件事。 */}
+                    <Button
+                        className='cvat-create-training-button'
+                        type='primary'
+                        onClick={onCreateTraining}
+                        icon={<PlusOutlined />}
                     >
-                        <Button type='primary' className='cvat-create-training-dropdown' icon={<PlusOutlined />} />
-                    </Popover>
+                        {t('Create a new training')}
+                    </Button>
                 </div>
             </Col>
         </Row>

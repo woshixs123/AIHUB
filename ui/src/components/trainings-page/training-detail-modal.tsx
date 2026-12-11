@@ -195,7 +195,7 @@ export default function TrainingDetailModal(props: Readonly<Props>): JSX.Element
                             key: 'curves',
                             label: t('Curves'),
                             children: curves ?
-                                <TrainingCurvesComponent curves={curves} /> :
+                                <TrainingCurvesComponent curves={curves} active={activeTab === 'curves'} /> :
                                 <div className='cvat-training-curves-empty'><Text type='secondary'>{t('Loading…')}</Text></div>,
                         },
                         {

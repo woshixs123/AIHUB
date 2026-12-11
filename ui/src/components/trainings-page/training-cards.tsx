@@ -1,4 +1,7 @@
-// 训练卡片网格 + 分页。结构照 models-page/deployed-models-list.tsx。
+// 训练列表：竖排横条卡片 + 分页。结构照 requests-page/requests-list.tsx。
+//
+// 从四列网格改成单列横条的原因见 training-item.tsx 顶部注释：训练这条数据
+// 天生是「一行任务 + 一条进度」，横条比竖卡清楚，动作也能收进「...」里。
 
 import React from 'react';
 import { Row, Col } from 'antd/lib/grid';
@@ -28,31 +31,17 @@ export default function TrainingListComponent(props: Readonly<Props>): JSX.Eleme
     } = props;
     const { page, pageSize } = query;
 
-    const groups = runs.reduce<TrainingRun[][]>((acc, run, index) => {
-        if (index && index % 4) {
-            acc[acc.length - 1].push(run);
-        } else {
-            acc.push([run]);
-        }
-        return acc;
-    }, []);
-
     return (
         <>
             <Row justify='center' align='top' className='cvat-resource-list-wrapper'>
                 <Col {...dimensions} className='cvat-trainings-list'>
-                    {groups.map((group) => (
-                        <Row key={group[0].id} className='cvat-trainings-list-row'>
-                            {group.map((run) => (
-                                <Col span={6} key={run.id}>
-                                    <TrainingItem
-                                        run={run}
-                                        exporting={exportingId === run.id}
-                                        {...handlers}
-                                    />
-                                </Col>
-                            ))}
-                        </Row>
+                    {runs.map((run) => (
+                        <TrainingItem
+                            key={run.id}
+                            run={run}
+                            exporting={exportingId === run.id}
+                            {...handlers}
+                        />
                     ))}
                 </Col>
             </Row>
@@ -63,7 +52,7 @@ export default function TrainingListComponent(props: Readonly<Props>): JSX.Eleme
                     total={totalCount}
                     current={page}
                     pageSize={pageSize}
-                    pageSizeOptions={[12, 24, 48, 96]}
+                    pageSizeOptions={[10, 20, 50, 100]}
                     showQuickJumper
                     showSizeChanger
                 />
@@ -71,3 +60,4 @@ export default function TrainingListComponent(props: Readonly<Props>): JSX.Eleme
         </>
     );
 }
+

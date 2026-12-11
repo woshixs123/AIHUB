@@ -12,6 +12,12 @@ import { TrainingCurves } from './types';
 
 interface Props {
     curves: TrainingCurves;
+    /**
+     * 当前页签是不是这一页。chart.js 在**隐藏**的容器里创建时拿到的尺寸是 0，
+     * 于是画布只按创建那一刻的宽度铺开（表现为「曲线只画了一半 / 挤在一条窄带里」）。
+     * 所以切到曲线页时要调一次 resize()。
+     */
+    active?: boolean;
 }
 
 const METRIC_SERIES: Array<{ key: string; labelKey: string; color: string }> = [
@@ -29,12 +35,19 @@ const LOSS_SERIES: Array<{ key: string; labelKey: string; color: string }> = [
 ];
 
 export default function TrainingCurvesComponent(props: Readonly<Props>): JSX.Element {
-    const { curves } = props;
+    const { curves, active = true } = props;
     const { t } = useTranslation();
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const chartRef = useRef<Chart | null>(null);
 
     const hasData = curves.epochs.length > 0;
+
+    // 页签从隐藏变为可见时重新量一次尺寸（原因见 Props.active 的注释）
+    useEffect(() => {
+        if (active) {
+            chartRef.current?.resize();
+        }
+    }, [active]);
 
     useEffect(() => {
         if (!canvasRef.current || !hasData) {

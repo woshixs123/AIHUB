@@ -16,7 +16,6 @@ import { updateHistoryFromQuery } from 'components/resource-sorting-filtering';
 import { TrainingsQuery } from 'reducers';
 
 import EmptyListComponent from './empty-list';
-import ImportModelModal from './import-model-modal';
 import TopBar from './top-bar';
 import TrainingDetailModal from './training-detail-modal';
 import TrainingCards from './training-cards';
@@ -37,7 +36,7 @@ function TrainingsPage(): JSX.Element {
     const [fetching, setFetching] = useState(false);
     const [query, setQuery] = useState<TrainingsQuery>({
         page: 1,
-        pageSize: 12,
+        pageSize: 10,
         id: null,
         search: null,
         filter: null,
@@ -45,10 +44,9 @@ function TrainingsPage(): JSX.Element {
     });
     const [gpu, setGpu] = useState<GpuState>({ cuda: false, device_name: '' });
     const [detail, setDetail] = useState<{ id: number; tab: 'overview' | 'curves' | 'log' } | null>(null);
-    const [importOpen, setImportOpen] = useState(false);
     const [exportingId, setExportingId] = useState<number | null>(null);
 
-    const updatedQuery = useResourceQuery<TrainingsQuery>(query, { pageSize: 12 });
+    const updatedQuery = useResourceQuery<TrainingsQuery>(query, { pageSize: 10 });
     const filtered = filterTrainings(runs, updatedQuery);
     const pageRuns = filtered.slice(
         (updatedQuery.page - 1) * updatedQuery.pageSize,
@@ -201,7 +199,6 @@ function TrainingsPage(): JSX.Element {
             <TopBar
                 query={updatedQuery}
                 onCreateTraining={() => history.push('/trainings/create')}
-                onImportModel={() => setImportOpen(true)}
                 onApplySearch={(search: string | null) => setQueryAndHistory({
                     ...updatedQuery,
                     search: search?.trim() || null,
@@ -244,7 +241,6 @@ function TrainingsPage(): JSX.Element {
                 onExportOnnx={exportOnnx}
                 onDownloadWeights={(run) => downloadWeights(run.id)}
             />
-            <ImportModelModal open={importOpen} onClose={() => setImportOpen(false)} />
         </div>
     );
 }
