@@ -166,12 +166,16 @@ async def _get_model(
     return model
 
 
-def _inspect_weights(path: str) -> tuple[str, str, list[str], str]:
-    """认权重是检测器还是交互式分割器（SAM）、读类别名、并给出型号标签。
+def _inspect_weights(path: str) -> tuple[str, str, list[str], str, str]:
+    """认权重是检测器还是交互式分割器（SAM）、读类别名、型号标签与任务类型。
 
     型号标签（`family`）取 ckpt 里的 `train_args.model`——Ultralytics 在那里记的是
     训练用的 yaml 名，比如 `yolo11n-seg.yaml`，去掉扩展名正好是用户认得的
     `yolo11n-seg`。ONNX 没有这个字段，退回文件名 stem（`best` 之类就只好留空）。
+
+    第五项是 ultralytics 的 `task`（detect / segment / obb）：`labels_v2` 靠它
+    决定标签声明成 rectangle 还是 mask。必须显式存下来——onnx 导出件既没有
+    `train_args`、stem 又常常叫 `best`，只靠 family 猜不出是不是分割模型。
 
     SAM 权重没有类别概念，labels 留空；它走的是标注页「交互器」页签，
     不参与自动标注的标签映射。
@@ -181,12 +185,18 @@ def _inspect_weights(path: str) -> tuple[str, str, list[str], str]:
         from ultralytics import SAM
 
         SAM(path)  # 只验证能不能加载，加载不了就交给下面的异常处理
-        return "sam", "interactor", [], stem
+        return "sam", "interactor", [], stem, ""
 
     from ultralytics import YOLO
 
     try:
-        model = YOLO(path, task="detect")
+        # 不传 task：ultralytics 从 ckpt 的 task 字段推断 detect/segment/obb。
+        # 传死 task="detect" 会把分割权重当成检测器，family 虽能读出来，
+        # 后续推理却永远拿不到 masks（见 inference.predict_frame 的说明）。
+        try:
+            model = YOLO(path)
+        except Exception:  # noqa: BLE001 onnx / 老 ckpt 缺 task 元数据时退回 detect
+            model = YOLO(path, task="detect")
     except Exception as yolo_error:
         # 不是 YOLO 就再给 SAM 一次机会（文件名不规范时的兜底）
         from ultralytics import SAM
@@ -195,13 +205,14 @@ def _inspect_weights(path: str) -> tuple[str, str, list[str], str]:
             SAM(path)
         except Exception:
             raise yolo_error from None
-        return "sam", "interactor", [], stem
+        return "sam", "interactor", [], stem, ""
 
     family = _family_of(model, stem)
+    task = str(getattr(model, "task", "") or "detect")
     names = model.names or {}
     if isinstance(names, dict):
-        return "yolo", "detector", [str(names[key]) for key in sorted(names)], family
-    return "yolo", "detector", [str(name) for name in names], family
+        return "yolo", "detector", [str(names[key]) for key in sorted(names)], family, task
+    return "yolo", "detector", [str(name) for name in names], family, task
 
 
 def _family_of(model: object, fallback_stem: str) -> str:
@@ -273,7 +284,7 @@ async def import_model(
     target.write_bytes(data)
 
     try:
-        model_type, kind, labels, family = await run_in_threadpool(_inspect_weights, str(target))
+        model_type, kind, labels, family, task = await run_in_threadpool(_inspect_weights, str(target))
     except Exception as exc:  # noqa: BLE001 权重坏了要给出可读的原因
         target.unlink(missing_ok=True)
         raise api_error(
@@ -289,7 +300,10 @@ async def import_model(
         source="import",
         status="ready",
         labels=labels,
-        metrics={},
+        # task 留着给 inference._labels_v2 用（分割权重要声明 mask，
+        # 前端才显示「Convert masks to polygons」开关）。onnx 没有 train_args，
+        # family 猜不出来，只有这里记着才准。
+        metrics={"task": task} if task else {},
         weights_ref=str(target),
         owner_id=user.id,
     )

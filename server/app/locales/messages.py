@@ -809,10 +809,6 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "分割失败：{error}",
         "en": "Segmentation failed: {error}",
     },
-    "lambda.not_interactor": {
-        "zh": "这个模型不是交互式分割模型（kind=interactor）",
-        "en": "This model is not an interactive segmentation model (kind=interactor)",
-    },
     # ---------------------------------------------------------------- GPU（无 CPU 兜底，见 services/gpu.py）
     "gpu.torch_missing": {
         "zh": "没装 torch（{error}）。先执行 uv sync --extra train。",

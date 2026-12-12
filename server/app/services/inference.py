@@ -64,7 +64,22 @@ def parse_function_id(value: str) -> int | None:
 
 
 def _labels_v2(model: Model) -> list[dict]:
-    return [{"name": name, "type": "rectangle", "attributes": []} for name in (model.labels or [])]
+    """检测器标签的声明类型。
+
+    与上游 serverless function 的 `spec[].type` 对应：分割权重声明 mask，
+    前端 DetectorRunner 才会显示「Convert masks to polygons」开关
+    （`detector-runner.tsx` 里只在 returnType 为 any/mask 时渲染）。
+    detect 与 obb 仍声明 rectangle——obb 的旋转走每条 shape 的 rotation 字段。
+
+    任务类型优先取导入时存下的 `metrics['task']`（onnx 导出件没有
+    `train_args`，只靠 family 猜不出来），其次按 family 后缀判断。
+    """
+    task = (model.metrics or {}).get("task") if isinstance(model.metrics, dict) else None
+    if task not in {"detect", "segment", "obb"}:
+        family = model.family or ""
+        task = "segment" if family.endswith("-seg") else "detect"
+    label_type = "mask" if task == "segment" else "rectangle"
+    return [{"name": name, "type": label_type, "attributes": []} for name in (model.labels or [])]
 
 
 def model_to_function(model: Model, owner_name: str = "") -> dict:
@@ -184,8 +199,24 @@ def request_to_json(item: Request, task_id: int | None = None) -> dict:
     }
 
 
-def _predict_frame(model_path: str, image_path: str, conf: float) -> list[dict]:
-    """在线程池里跑：返回 [{class_name, confidence, x1..y2}]。"""
+def predict_frame(
+    model_path: str,
+    image_path: str,
+    conf: float,
+    conv_mask_to_poly: bool = True,
+) -> list[dict]:
+    """在线程池里跑：返回带形状类型的 detect / segment / obb 结果。
+
+    上游 serverless 函数按 `kind` 决定返回 rectangle / polygon / mask，
+    这里不再写死 `task="detect"`——由 ultralytics 从 ckpt 自身的 `task`
+    字段推断。写死 detect 会把分割权重按检测头解释，`result.masks` 永远
+    拿不到，分割能力静默丢失（本项目标注以多边形为主，这是硬伤）。
+
+    返回值：`{label_name, confidence, type, points, rotation}`
+      - detect   → type=rectangle, points=[x1,y1,x2,y2]
+      - segment  → type=polygon（conv_mask_to_poly）或 type=mask（RLE）
+      - obb      → type=polygon，points 为旋转框 4 点
+    """
     from ultralytics import YOLO
 
     from app.services.gpu import GpuUnavailable, require_cuda
@@ -199,13 +230,58 @@ def _predict_frame(model_path: str, image_path: str, conf: float) -> list[dict]:
 
     model = _MODEL_CACHE.get(model_path)
     if model is None:
-        model = YOLO(model_path, task="detect").to(device)
+        try:
+            # 先让 ultralytics 读 ckpt 里的 task（detect/segment/obb 都在 ckpt 里）
+            model = YOLO(model_path).to(device)
+        except Exception:  # noqa: BLE001 老 ckpt / onnx 缺 task 元数据时退回 detect
+            model = YOLO(model_path, task="detect").to(device)
         _MODEL_CACHE[model_path] = model
+
+    task = getattr(model, "task", "detect")
     results = model.predict(image_path, conf=conf, device=device, verbose=False)
     out: list[dict] = []
     for result in results:
         names = result.names or {}
         boxes = getattr(result, "boxes", None)
+        masks = getattr(result, "masks", None)
+        obb = getattr(result, "obb", None)
+
+        if task == "segment" and masks is not None and boxes is not None:
+            for xy, box, mask in zip(masks.xy, boxes, masks.data, strict=False):
+                cls_id = int(box.cls.item()) if box.cls is not None else -1
+                item = {
+                    "label_name": str(names.get(cls_id, cls_id)),
+                    "confidence": round(float(box.conf.item()), 4),
+                    "rotation": 0,
+                }
+                if conv_mask_to_poly:
+                    item.update(type="polygon", points=xy.flatten().tolist())
+                else:
+                    # 复用 SAM 的 RLE 编码，前端 rle2Mask 能解
+                    from app.services.sam import mask_to_cvat_rle
+
+                    item.update(
+                        type="mask",
+                        points=mask_to_cvat_rle(mask.cpu().numpy().astype(bool)),
+                    )
+                out.append(item)
+            continue
+
+        if task == "obb" and obb is not None:
+            for corners, cls, score in zip(obb.xyxyxyxy, obb.cls, obb.conf, strict=False):
+                cls_id = int(cls.item()) if cls is not None else -1
+                out.append(
+                    {
+                        "label_name": str(names.get(cls_id, cls_id)),
+                        "confidence": round(float(score.item()), 4),
+                        "type": "polygon",
+                        # [x1,y1,x2,y2,...] 四角点，CVAT polygon 直接可用
+                        "points": [v for point in corners.tolist() for v in point],
+                        "rotation": 0,
+                    }
+                )
+            continue
+
         if boxes is None:
             continue
         for box in boxes:
@@ -215,10 +291,9 @@ def _predict_frame(model_path: str, image_path: str, conf: float) -> list[dict]:
                 {
                     "label_name": str(names.get(cls_id, cls_id)),
                     "confidence": round(float(box.conf.item()), 4),
-                    "x1": coords[0],
-                    "y1": coords[1],
-                    "x2": coords[2],
-                    "y2": coords[3],
+                    "type": "rectangle",
+                    "points": coords,
+                    "rotation": 0,
                 }
             )
     return out
@@ -272,7 +347,7 @@ async def start_annotation(
     model = await resolve_function(db, fun_id)
 
     # 前置拦一道：没有 GPU 就别建请求行了，否则用户会看到「排队中 → 每帧推理失败」
-    # 这种半失败状态。真正的设备检查在 _predict_frame 里还会再做一次。
+    # 这种半失败状态。真正的设备检查在 predict_frame 里还会再做一次。
     from app.services.gpu import GpuUnavailable, require_cuda
 
     try:
@@ -365,7 +440,7 @@ async def _run_annotation(
                         continue
                     try:
                         detections = await asyncio.to_thread(
-                            _predict_frame, weights, str(path), threshold
+                            predict_frame, weights, str(path), threshold
                         )
                     except Exception as exc:  # noqa: BLE001 单帧失败不该整单崩
                         item.message = translate(
@@ -382,16 +457,18 @@ async def _run_annotation(
                             LabeledShape(
                                 job_id=row["job_id"],
                                 label_id=label_id,
-                                type="rectangle",
+                                # 形状类型由推理结果决定（rectangle/polygon/mask），
+                                # 不再一律写矩形——分割权重必须落多边形
+                                type=det["type"],
                                 frame=row["frame"],
                                 group_id=0,
                                 source="auto",
-                                points=[det["x1"], det["y1"], det["x2"], det["y2"]],
+                                points=det["points"],
                                 attributes=[],
                                 occluded=False,
                                 outside=False,
                                 z_order=0,
-                                rotation=0,
+                                rotation=det["rotation"],
                                 score=det["confidence"],
                             )
                         )

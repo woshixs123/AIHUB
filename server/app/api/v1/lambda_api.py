@@ -95,9 +95,80 @@ async def cancel_request(request_id: int, db: DbSession, user: CurrentUser) -> N
         await db.commit()
 
 
+async def _call_detector(db: DbSession, user: CurrentUser, model, payload: dict) -> dict:
+    """单帧检测 / 分割：对齐上游 detector 分支的返回结构。
+
+    上游 `FunctionViewSet.call`（cvat/apps/lambda_manager/views.py:1383）按
+    `kind` 分派：detector 用 `DetectionResultConverter` 把 serverless 返回的
+    annotations 转成 `{tags, shapes}`（views.py:635-668）；interactor 走 SAM。
+    本项目把这段收敛到 `predict_frame` + 下面这层映射，前端 DetectorRunner
+    不用改。
+    """
+    task_id = payload.get("task")
+    frame = payload.get("frame")
+    if not isinstance(task_id, int) or not isinstance(frame, int):
+        raise api_error(status.HTTP_400_BAD_REQUEST, "lambda.task_frame_required")
+
+    task = await get_visible_task(task_id, db, user)
+
+    asset = await db.scalar(
+        select(Asset).where(Asset.task_id == task_id, Asset.frame == frame)
+    )
+    if asset is None:
+        raise api_error(status.HTTP_404_NOT_FOUND, "lambda.frame_not_found", frame=frame)
+    image_path = storage.resolve_path(asset.rel_path)
+    if not image_path.is_file():
+        raise api_error(status.HTTP_404_NOT_FOUND, "lambda.image_missing")
+
+    label_ids = await inference._label_map(db, task, payload.get("mapping") or {}, model)
+    if not label_ids:
+        raise api_error(status.HTTP_400_BAD_REQUEST, "inference.no_label_match")
+
+    try:
+        detections = await asyncio.to_thread(
+            inference.predict_frame,
+            model.weights_ref,
+            str(image_path),
+            float(payload.get("threshold") or 0.5),
+            bool(payload.get("conv_mask_to_poly", True)),
+        )
+    except inference.InferenceError as exc:
+        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
+    except Exception as exc:  # noqa: BLE001 权重/显存问题要给出可读的原因
+        raise api_error(
+            status.HTTP_500_INTERNAL_SERVER_ERROR, "lambda.segment_failed", error=exc
+        ) from exc
+
+    shapes = []
+    for det in detections:
+        label_id = label_ids.get(det["label_name"])
+        if label_id is None:
+            continue
+        shapes.append(
+            {
+                "frame": frame,
+                "label_id": label_id,
+                "source": "auto",
+                "attributes": [],
+                "group": None,
+                "type": det["type"],
+                "occluded": False,
+                "outside": False,
+                "points": det["points"],
+                "z_order": 0,
+                "rotation": det["rotation"],
+            }
+        )
+    return {"tags": [], "shapes": shapes, "tracks": [], "version": 0}
+
+
 @router.post("/functions/{fun_id}")
 async def call_function(fun_id: str, payload: dict, db: DbSession, user: CurrentUser) -> dict:
-    """函数调用入口：交互式分割（SAM）。
+    """函数调用入口：按模型 `kind` 分派 detector / interactor。
+
+    前端魔法棒的 Auto-labeling（detector）与 Prompting（interactor）两个页签
+    都调这个端点，与上游 `FunctionViewSet.call` 一致。detector 返回单帧推理的
+    `{tags, shapes}`；interactor（SAM）回 mask RLE。
 
     SAM 的请求体是 CVAT 的 interactor 契约：
     `{task, job, frame, obj_bbox, pos_points, neg_points}`。
@@ -109,10 +180,9 @@ async def call_function(fun_id: str, payload: dict, db: DbSession, user: Current
     except inference.InferenceError as exc:
         raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
 
-    if (getattr(model, "kind", None) or "detector") != "interactor":
-        raise api_error(
-            status.HTTP_400_BAD_REQUEST, "lambda.not_interactor"
-        )
+    kind = getattr(model, "kind", None) or "detector"
+    if kind != "interactor":
+        return await _call_detector(db, user, model, payload)
 
     task_id = payload.get("task")
     frame = payload.get("frame")

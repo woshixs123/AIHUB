@@ -121,6 +121,15 @@ function DetectorRunner(props: Props): JSX.Element {
         }
     }, [labels, model]);
 
+    // 分割模型默认把 mask 转成多边形：本项目标注以多边形为主，与后端
+    // predict_frame 的 conv_mask_to_poly 默认值保持一致。只在切换模型时重置，
+    // 不跟 labels 变化重跑，否则用户手动关掉开关会被打回去。
+    useEffect(() => {
+        const selected = models.find((_model): boolean => _model.id === modelID);
+        setConvertMasksToPolygons(Boolean(selected && [LabelType.ANY, LabelType.MASK].includes(selected.returnType)));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [modelID]);
+
     return (
         <div className='cvat-run-model-content'>
             <Row align='middle'>
