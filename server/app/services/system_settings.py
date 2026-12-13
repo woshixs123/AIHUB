@@ -50,23 +50,10 @@ SCHEMA: dict[str, dict[str, Any]] = {
         "default": "AIHUB",
         "max": 64,
     },
-    "site_subtitle": {
-        "type": "str",
-        "group": "branding",
-        "label": {"zh": "副标题", "en": "Tagline"},
-        "default": "图片标注 · YOLO 训练 · 自动标注",
-        "max": 256,
-    },
-    "site_description": {
-        "type": "str",
-        "group": "branding",
-        "label": {"zh": "站点描述", "en": "Site description"},
-        "default": (
-            "AIHUB 是面向 YOLO 的图片标注与训练一体化平台，标注工作台移植自 CVAT"
-            "（MIT License），新增数据集导出、模型训练与自动标注闭环。"
-        ),
-        "max": 1024,
-    },
+    # site_subtitle / site_description 已移除：它们是给人读的散文，单值配置在
+    # 英文界面下只会显示中文。改为前端 i18n 固定文案（登录页与「关于」弹窗），
+    # /api/server/about 的两个字段由 core.i18n 按 X-Locale 返回（见 api/v1/server.py）。
+    # 库里遗留的旧行不会被读（load 只认 SCHEMA 内的键），也不影响启动。
     # ---- 邮件服务（对应 CVAT 的 EMAIL_* 系列）----
     #
     # 设计取舍：CVAT 的 SMTP 要填 host/port/security/username/password 五项，

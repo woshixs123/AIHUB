@@ -1,0 +1,52 @@
+# 更新日志
+
+本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)，格式参考
+[Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
+
+## [0.1.0] - 2026-12-13
+
+首个可用版本。标注工作台、数据模型与前端组件移植自
+[CVAT](https://www.cvat.ai)（MIT License，见 `license/LICENSE.md`），
+在其之上做了面向 YOLO 的深度二次开发。
+
+### 新增
+
+- **标注工作台**：从 CVAT 移植的标注界面，支持矩形、多边形、折线、点、椭圆、
+  旋转框与 mask；快捷键、撤销重做、属性面板、问题跟踪器（issue）齐备。
+- **AI 工具（魔法棒）**：`Prompting` 页签接 SAM 2.0 交互式分割，
+  `Auto-labeling` 页签接任意检测器模型做单帧推理。
+- **自动标注**：任务页可对整个任务批量跑检测器，落库形状随模型任务类型变化。
+- **数据集导出**：YOLO 1.0 三种格式（Detection / Segmentation / Oriented Bounding
+  Boxes），按标签自动生成 `data.yaml`、`classes.txt`、`labels/` 与 `manifest`。
+- **模型训练**：YOLO11 全家族基座（detect / segment / pose / obb / classify 共 98 项，
+  内置 detect + segment 十个常用权重），支持多标签迭代分层划分验证集、
+  训练曲线、日志、下载 `.pt`、导出 `.onnx`。
+- **模型管理**：导入 `.pt` / `.onnx` 权重自动识别任务类型与类别名；内置模型与
+  用户模型分开展示，支持封面替换。
+- **管理后台**（`/admin`，独立入口）：站点名称与 logo / favicon、邮件服务、
+  注册开关、用户与角色、审计日志、系统概览。
+- **界面中英双语**：全站 i18n，含资源页与标注页筛选器的查询构建器文案。
+
+### 变更
+
+- 部署统一为 Docker Compose 三容器（`db` + `server` + `ui`），GPU 与训练依赖
+  固化在主 compose，删除独立的 GPU 覆盖文件与 `INSTALL_TRAIN` 开关；
+  不提供 CPU 兜底，训练与推理都要求 NVIDIA 显卡。
+- 管理员账号改用命令行创建与改密：`aihub createsuperuser` / `aihub changepassword`，
+  `.env` 不再保存管理员口令。
+- 训练完成不再自动把权重注册到模型页，避免模型列表被训练产物灌满。
+- 登录页副标题与「关于」介绍改为固定文案随界面语言切换，后台不再提供
+  「副标题」「站点描述」两个编辑项；`/api/server/about` 的两个字段改为按
+  `X-Locale` 返回对应译文。
+- 顶栏隐藏仓库与指南图标，「关于」弹窗只保留 CVAT 官网链接。
+
+### 修复
+
+- 训练页首次打开 504：`import torch` 在事件循环线程里冷启动 20~90 秒，
+  改为线程池执行并放宽 nginx 超时。
+- 标注页 AI 工具选检测器时报「这个模型不是交互式分割模型」：单帧端点改为按
+  `kind` 分派 detector / interactor。
+- 分割权重被当作检测器：推理不再写死 `task="detect"`，改为按权重自身任务出形状，
+  批量自动标注也不再一律写矩形。
+- OBB 导出只认 `rectangle`，导致多边形标注导出 0 框；改为多边形最小面积旋转框。
+- 权限对齐上游 rego：问题跟踪器的可见与删除、指派对象的读写规则。

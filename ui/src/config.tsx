@@ -9,9 +9,9 @@ import { useTranslation } from 'react-i18next';
 
 const NO_BREAK_SPACE = '\u00a0';
 const UNDEFINED_ATTRIBUTE_VALUE = '__undefined__';
-const CHANGELOG_URL = 'https://github.com/cvat-ai/cvat/blob/develop/CHANGELOG.md';
-const LICENSE_URL = 'https://github.com/cvat-ai/cvat/blob/develop/LICENSE';
-const DISCORD_URL = 'https://discord.gg/fNR3eXfk6C';
+// 关于弹窗只暴露 CVAT 官网：本项目的许可与更新日志放在仓库里
+// （license/LICENSE.md、changelog/CHANGELOG.md），不再链上游的 CHANGELOG / LICENSE / Discord。
+const CVAT_URL = 'https://www.cvat.ai';
 const GITHUB_URL = 'https://github.com/cvat-ai/cvat';
 const GITHUB_IMAGE_URL = 'https://github.com/cvat-ai/cvat/raw/develop/site/content/en/images/cvat.jpg';
 const GUIDE_URL = 'https://docs.cvat.ai/docs';
@@ -175,9 +175,7 @@ const PAID_PLACEHOLDER_CONFIG = {
 export default {
     UNDEFINED_ATTRIBUTE_VALUE,
     NO_BREAK_SPACE,
-    CHANGELOG_URL,
-    LICENSE_URL,
-    DISCORD_URL,
+    CVAT_URL,
     GITHUB_URL,
     GITHUB_IMAGE_URL,
     GUIDE_URL,

@@ -14,8 +14,6 @@ import {
     InfoCircleOutlined,
     LoadingOutlined,
     LogoutOutlined,
-    GithubOutlined,
-    QuestionCircleOutlined,
     CaretDownOutlined,
     ControlOutlined,
     UserOutlined,
@@ -33,7 +31,6 @@ import { useTranslation } from 'react-i18next';
 import { TFunction } from 'i18next';
 import { getLanguage, setLanguage } from 'i18n';
 
-import CVATTooltip from 'components/common/cvat-tooltip';
 import CVATLogo from 'components/common/cvat-logo';
 import { switchSettingsModalVisible as switchSettingsModalVisibleAction } from 'actions/settings-actions';
 import { logoutAsync } from 'actions/auth-actions';
@@ -136,7 +133,7 @@ function HeaderComponent(props: Props): JSX.Element {
     const componentShortcuts = useMemo(() => getComponentShortcuts(t), [t]);
 
     const {
-        CHANGELOG_URL, LICENSE_URL, GITHUB_URL, GUIDE_URL, DISCORD_URL,
+        CVAT_URL,
     } = config;
 
     const history = useHistory();
@@ -157,40 +154,27 @@ function HeaderComponent(props: Props): JSX.Element {
         },
     };
 
+    // 关于弹窗只保留 CVAT 官网：顶栏的仓库/指南入口已隐藏，
+    // 上游 CVAT 的 CHANGELOG / LICENSE / Discord 链接与本项目无关
+    // （本项目许可见 license/LICENSE.md，更新日志见 changelog/CHANGELOG.md）。
     const aboutPlugins = usePlugins((state: CombinedState) => state.plugins.components.about.links.items, props);
-    const aboutLinks: [JSX.Element, number][] = [];
-    aboutLinks.push([(
-        <Col key='changelog'>
-            <a href={CHANGELOG_URL} target='_blank' rel='noopener noreferrer'>
-                {t("What's new?")}
-            </a>
-        </Col>
-    ), 0]);
-    aboutLinks.push([(
-        <Col key='license'>
-            <a href={LICENSE_URL} target='_blank' rel='noopener noreferrer'>
-                {t('MIT License')}
-            </a>
-        </Col>
-    ), 10]);
-    aboutLinks.push([(
-        <Col key='discord'>
-            <a href={DISCORD_URL} target='_blank' rel='noopener noreferrer'>
-                {t('Find us on Discord')}
-            </a>
-        </Col>
-    ), 20]);
-
-    aboutLinks.push(...aboutPlugins.map(({ component: Component, weight }, index: number) => (
-        [<Component key={index} targetProps={props} />, weight] as [JSX.Element, number]
-    )));
+    const aboutLinks: [JSX.Element, number][] = aboutPlugins
+        .map(({ component: Component, weight }, index: number): [JSX.Element, number] => (
+            [<Component key={index} targetProps={props} />, weight]
+        ));
 
     const showAboutModal = useCallback((): void => {
         Modal.info({
             title: `${about.server.name}`,
             content: (
                 <div>
-                    <p>{`${about.server.description}`}</p>
+                    {/* 介绍文案走 i18n（后台不再提供可编辑入口）：单值的 site_description
+                        在英文界面下会显示中文。CVAT 官网单独成链接，不塞进翻译文本。 */}
+                    <p>
+                        {t('AIHUB is a deep second-round development based on CVAT: the annotation workspace comes from CVAT, on top of which we added dataset export, model training and a closed-loop auto-labeling workflow.')}
+                        {' '}
+                        <a href={CVAT_URL} target='_blank' rel='noopener noreferrer'>cvat.ai</a>
+                    </p>
                     <p>
                         <Text strong>{t('Server version:')}</Text>
                         <Text type='secondary'>{` ${about.server.version}`}</Text>
@@ -390,32 +374,7 @@ function HeaderComponent(props: Props): JSX.Element {
                 </Button>
             </div>
             <div className='cvat-right-header'>
-                <CVATTooltip overlay={t('Click to open repository')}>
-                    <Button
-                        icon={<GithubOutlined />}
-                        size='large'
-                        className='cvat-open-repository-button cvat-header-button'
-                        type='link'
-                        href={GITHUB_URL}
-                        onClick={(event: React.MouseEvent): void => {
-                            event.preventDefault();
-                            window.open(GITHUB_URL, '_blank');
-                        }}
-                    />
-                </CVATTooltip>
-                <CVATTooltip overlay={t('Click to open guide')}>
-                    <Button
-                        icon={<QuestionCircleOutlined />}
-                        size='large'
-                        className='cvat-open-guide-button cvat-header-button'
-                        type='link'
-                        href={GUIDE_URL}
-                        onClick={(event: React.MouseEvent): void => {
-                            event.preventDefault();
-                            window.open(GUIDE_URL, '_blank');
-                        }}
-                    />
-                </CVATTooltip>
+                {/* 仓库与指南图标已隐藏（本项目不对公开仓库/上游文档）。 */}
                 <Dropdown
                     trigger={['click']}
                     destroyPopupOnHide

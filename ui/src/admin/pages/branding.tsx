@@ -58,8 +58,6 @@ export default function BrandingPage({ overview }: Props) {
     const [site, setSite] = useState({
         site_name: overview.app_name,
         site_short_name: '',
-        site_subtitle: '',
-        site_description: '',
     });
     const [branding, setBranding] = useState<AdminBranding | null>(null);
     const [saving, setSaving] = useState(false);
@@ -76,8 +74,6 @@ export default function BrandingPage({ overview }: Props) {
             setSite({
                 site_name: String(settings.values.site_name || ''),
                 site_short_name: String(settings.values.site_short_name || ''),
-                site_subtitle: String(settings.values.site_subtitle || ''),
-                site_description: String(settings.values.site_description || ''),
             });
             setBranding(data);
         } catch (err) {
@@ -219,17 +215,9 @@ export default function BrandingPage({ overview }: Props) {
                             onChange={(value) => setSite({ ...site, site_short_name: value })}
                         />
                     </div>
-                    <Field
-                        label={t('Subtitle')}
-                        value={site.site_subtitle}
-                        onChange={(value) => setSite({ ...site, site_subtitle: value })}
-                    />
-                    <Field
-                        label={t('Site description')}
-                        multiline
-                        value={site.site_description}
-                        onChange={(value) => setSite({ ...site, site_description: value })}
-                    />
+                    {/* 副标题与站点描述不再可编辑：它们是给人读的散文，
+                        单值配置在英文界面下只会显示中文。改为前端 i18n 固定文案
+                        （登录页 signing-layout.tsx、关于弹窗 header.tsx）。 */}
                     <div className='flex justify-end'>
                         <Button onClick={saveSite} disabled={saving}>
                             {saving ? t('Saving...') : t('Save site information')}

@@ -4,8 +4,6 @@
 
 import './styles.scss';
 import React from 'react';
-import { useSelector } from 'react-redux';
-import { CombinedState } from 'reducers';
 import Layout from 'antd/lib/layout';
 import Button from 'antd/lib/button';
 import { Col, Row } from 'antd/lib/grid';
@@ -56,8 +54,10 @@ export const formSizes: FormSizes = {
 function SignInLayout(props: SignInLayoutComponentProps): JSX.Element {
     const { children } = props;
     const { Content, Header } = Layout;
-    const subtitle = useSelector((state: CombinedState) => state.about.server.subtitle);
-    const { i18n } = useTranslation();
+    // 副标题不再走后台配置（site_subtitle 是单值，英文界面下会显示中文），
+    // 改为固定文案 + i18n：切语言即时生效，中英各自通顺。
+    // 上游 CVAT 同样是硬编码单值（settings.ABOUT_INFO["subtitle"]），这里只是换成翻译文件。
+    const { t, i18n } = useTranslation();
     // 登录页没有 header 用户菜单，语言入口只能放在这里；
     // 用 i18n.language 而不是 getLanguage()，切换后 useTranslation 会触发重渲染
     const language: Language = normalizeLanguage(i18n.language || getLanguage());
@@ -109,7 +109,7 @@ function SignInLayout(props: SignInLayoutComponentProps): JSX.Element {
                 <Content>
                     <Row justify='center' align='middle' style={{ height: '100%' }}>
                         <Col {...titleSizes} className='cvat-signing-title'>
-                            <Title>{subtitle}</Title>
+                            <Title>{t('Integrated Annotation & Training Platform')}</Title>
                         </Col>
                         {children}
                     </Row>

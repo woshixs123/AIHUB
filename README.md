@@ -355,7 +355,7 @@ CVAT 用 Django admin（`cvat/urls.py: path("admin/", admin.site.urls)`），入
 | 页面 | 内容 | 对应 CVAT |
 | --- | --- | --- |
 | 概览 | 版本 / Python / 数据库 / 磁盘 / 显卡、各表数量、后台任务心跳、SQL 与邮件状态 | Django admin 首页 + `CRON_JOBS` |
-| 品牌与站点 | 站点全称 / 短名 / 副标题 / 描述；替换导航栏 logo、浏览器标签页图标 | `views.py::about`（硬编码）+ `LOGO_FILENAME` |
+| 品牌与站点 | 站点全称 / 短名；替换导航栏 logo、浏览器标签页图标（副标题与介绍文案固定走 i18n，不在此配置） | `views.py::about`（硬编码）+ `LOGO_FILENAME` |
 | 邮件服务 | SMTP 主机 / 端口 / 加密 / 账号 / 密码 / 发件人、邮箱验证策略、测试发信 | `EMAIL_*`、`ACCOUNT_EMAIL_VERIFICATION` |
 | 账号与权限 | 用户增删改、批量启停、重置口令、注册开关、密码最小长度 | `iam/admin.py::CustomUserAdmin`、`ACCOUNT_*` |
 | 审计日志 | 后台写操作留痕（操作人 / 动作 / 内容 / IP） | Django admin `LogEntry` |
@@ -730,4 +730,15 @@ npm run api:check                              # 前端调用与后端 OpenAPI �
 | 训练卡不可点击，详情收在三点菜单 | 上游 CVAT 的资源卡点一下开详情；本项目按用户要求**统一由三点菜单进入**（`查看详情`），卡片本身只读。这样右键菜单/复制文本/拖选都不会误触弹窗，和请求页那张纯展示卡的行为一致。删除项在训练进行中是置灰的（后端也不允许删运行中的 run），所以那时 hover 不会变红——这是「不可操作」的正确表现 |
 | 管理员账号不写在 `.env`，容器不自动建号 | 照 CVAT（`backend_entrypoint.sh:40-52` 的 `cmd_init` 只迁移）：`aihub init` 不建号，首个管理员由人执行 `docker compose exec server aihub createsuperuser`，当场输入用户名 / 邮箱 / 口令（`admin-account.md:30-45`）。好处是不存在「改了 `.env` 却发现库里还是旧账号」这类问题；代价是首启后必须多执行一条命令，不做就登录不了 |
 | 只支持有 NVIDIA 显卡的机器 | 训练、自动标注、SAM 交互分割都走 `server/app/services/gpu.py::require_cuda`，没有 CPU 兜底，所以 GPU 预留（`deploy.resources`）与 CUDA 版 torch 都固化在 `docker-compose.yml` / `Dockerfile.server`：`docker-compose.gpu.yml` 与 `INSTALL_TRAIN` 都已删除。无卡机器在 `docker compose up` 的 create 阶段直接失败——留一个「有卡加速、无卡降级」的开关只会让人以为功能可用，实际全都报缺依赖 |
+| 副标题与「关于」介绍固定在语言文件里 | 原来是后台「品牌与站点」页的两个可编辑项（`site_subtitle` / `site_description`）。它们是**单值**，英文界面下只能显示中文，加双语又要在管理员只填一种语言时回落，且切语言还得重取 `about`、跨标签同步。故改为固定文案走 i18n：登录页副标题、关于弹窗介绍都写在 `ui/src/i18n/locales/zh.json`，`/api/server/about` 的同名字段由后端 `core/i18n` 按 `X-Locale` 返回（契约不变）。代价是改文案要发版，对一个内部平台的标语可以接受 |
+
+## 许可与致谢
+
+本项目以 MIT 许可发布，全文见 [`license/LICENSE.md`](license/LICENSE.md)。
+
+标注工作台的界面、数据模型与大部分前端组件移植自 [CVAT](https://www.cvat.ai)（MIT License），
+感谢 CVAT 团队。本项目在其之上做了面向 YOLO 的深度二次开发：数据集导出、模型训练、
+自动标注闭环，以及站点级的汉化、品牌配置与管理后台。
+
+版本变更见 [`changelog/CHANGELOG.md`](changelog/CHANGELOG.md)。
 

@@ -723,6 +723,24 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "Cannot read the class information from these weights: {error}",
     },
     # ---------------------------------------------------------------- 预览 / 品牌
+    # 站点副标题与描述不再是后台配置项（单值无法随界面语言切换），
+    # 但 /api/server/about 的上游契约要求这两个字段，所以按请求语言给一份固定文案。
+    # 与前端 locales/zh.json 里的同名 key 保持一致（界面实际渲染的是前端那份）。
+    "site.subtitle": {
+        "zh": "标注训练一体化平台",
+        "en": "Integrated Annotation & Training Platform",
+    },
+    "site.description": {
+        "zh": (
+            "AIHUB 基于 CVAT 深度二次开发：标注工作台来自 CVAT，"
+            "并在其之上增加了数据集导出、模型训练与自动标注闭环。"
+        ),
+        "en": (
+            "AIHUB is a deep second-round development based on CVAT: the annotation "
+            "workspace comes from CVAT, on top of which we added dataset export, "
+            "model training and a closed-loop auto-labeling workflow."
+        ),
+    },
     "preview.empty": {
         "zh": "暂无预览图",
         "en": "No preview image",

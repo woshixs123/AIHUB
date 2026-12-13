@@ -20,6 +20,7 @@ import { CombinedState } from 'reducers';
 import { Label } from 'cvat-core-wrapper';
 import { changeAnnotationsFilters, fetchAnnotationsAsync, showFilters } from 'actions/annotation-actions';
 import { useTranslation } from 'react-i18next';
+import { getQbLocale } from 'components/resource-sorting-filtering/qb-locale';
 
 const { FieldDropdown } = AntdWidgets;
 
@@ -92,8 +93,12 @@ function FiltersModalComponent(): JSX.Element {
     const [filters, setFilters] = useState([] as StoredFilter[]);
 
     useEffect(() => {
+        // 构建器外壳文案（Select field / Add rule / AND / Contains…）走 getQbLocale，
+        // 与资源页筛选器同源（见 resource-sorting-filtering/qb-locale.ts）。
+        const locale = getQbLocale(t);
         const initialConfig = {
             ...AntdConfig,
+            ...locale,
             fields: {
                 label: {
                     label: t('Label'),
@@ -184,7 +189,7 @@ function FiltersModalComponent(): JSX.Element {
                 },
             },
             settings: {
-                ...AntdConfig.settings,
+                ...locale.settings,
                 renderField: (_props) => (
                     <FieldDropdown {..._props} customProps={omit(_props.customProps, 'showSearch')} />
                 ),
@@ -194,6 +199,10 @@ function FiltersModalComponent(): JSX.Element {
         };
 
         setConfig(initialConfig);
+    }, [t, labels]);
+
+    // 筛选历史只在挂载时读一次：不能跟着 t 重跑，否则切语言会把历史刷回旧值。
+    useEffect(() => {
         const filtersHistory = window.localStorage.getItem(FILTERS_HISTORY)?.trim() || '[]';
         try {
             setFilters(JSON.parse(filtersHistory));
@@ -341,7 +350,7 @@ function FiltersModalComponent(): JSX.Element {
                         type='text'
                         className='cvat-filters-modal-recently-used-button'
                     >
-                        Recently used
+                        {t('Recently used')}
                         {' '}
                         <DownOutlined />
                     </Button>

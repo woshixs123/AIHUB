@@ -21,6 +21,7 @@ import { useTranslation } from 'react-i18next';
 import { TFunction } from 'i18next';
 import { CombinedState } from 'reducers';
 import { User } from 'cvat-core-wrapper';
+import { getQbLocale } from './qb-locale';
 
 interface ResourceFilterProps {
     predefinedVisible?: boolean;
@@ -134,9 +135,15 @@ export default function ResourceFilterHOC(
         } = props;
 
         const { t } = useTranslation();
-        // 语言变化时重新生成：字段 label、下拉选项标题都来自 t()
+        // 语言变化时重新生成：字段 label、下拉选项标题都来自 t()，
+        // 构建器外壳（Select field / Add rule / AND / Contains…）来自 getQbLocale。
+        // 顺序：先铺 i18n 外壳，再让业务 config 覆盖（允许个别页面特例）。
         const config = useMemo<Config>(
-            () => ({ ...AntdConfig, ...(typeof filtrationCfg === 'function' ? filtrationCfg(t) : filtrationCfg) }),
+            () => ({
+                ...AntdConfig,
+                ...getQbLocale(t),
+                ...(typeof filtrationCfg === 'function' ? filtrationCfg(t) : filtrationCfg),
+            }),
             [t],
         );
         const defaultTree = useMemo(() => QbUtils.checkTree(

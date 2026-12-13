@@ -68,15 +68,17 @@ async def about(request: Request, db: DbSession) -> AboutOut:
     # 即 http://<host>/static/logo.svg，前端 <img src> 直接加载（见 main.py 的 /static 挂载）。
     # 有管理后台上传的覆盖文件时改用 /branding/...，见本文件「品牌资源」段。
     #
-    # 站点名称/副标题/描述在 CVAT 里是硬编码（views.py::about），这里改为读运行时配置，
-    # 后台改完立刻生效；未配置时回落 system_settings 里声明的默认值。
+    # 站点名称在 CVAT 里是硬编码（views.py::about），这里改为读运行时配置，后台改完立刻生效。
+    # 副标题/描述则相反：它们是给人读的散文，配置单值无法随界面语言切换，
+    # 所以改成按请求语言取固定译文（与前端 locales/zh.json 同一份文案）。
+    # 字段本身保留 —— AboutOut 是上游契约，前端启动链路会读。
     cfg = await system_settings.load(db)
     return AboutOut(
         name=cfg["site_name"],
-        description=cfg["site_description"],
+        description=translate("site.description"),
         version=VERSION,
         logo_url=_branding_url(request, "logo"),
-        subtitle=cfg["site_subtitle"],
+        subtitle=translate("site.subtitle"),
     )
 
 
