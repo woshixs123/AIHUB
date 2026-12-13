@@ -24,7 +24,11 @@ $social-google-background: #4286f5;
     .ant-typography {
         color: $heading-color;
         margin: 0;
-        font-size: 68px;
+        // 上游固定 68px。副标题改成两行后，标题列只占 8/24 宽（xl 断点下约 427px），
+        // 1280 屏上第二行会被挤成三行，所以按视口给字号设上限：
+        // ≥2000px 仍是 68px，1280 屏收到约 43px，刚好一行放得下七个字。
+        font-size: clamp(40px, 3.4vw, 68px);
+        line-height: 1.15;
         font-family: $heading-font;
         font-weight: 400;
     }

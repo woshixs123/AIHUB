@@ -109,7 +109,13 @@ function SignInLayout(props: SignInLayoutComponentProps): JSX.Element {
                 <Content>
                     <Row justify='center' align='middle' style={{ height: '100%' }}>
                         <Col {...titleSizes} className='cvat-signing-title'>
-                            <Title>{t('Integrated Annotation & Training Platform')}</Title>
+                            {/* 副标题分两行：单行太长（68px 字号下会挤满整块区域），
+                                第二行比第一行略长，视觉上像一句完整的标语。 */}
+                            <Title>
+                                {t('Annotate & Train')}
+                                <br />
+                                {t('One Smart Platform')}
+                            </Title>
                         </Col>
                         {children}
                     </Row>

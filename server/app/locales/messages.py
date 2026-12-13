@@ -726,9 +726,11 @@ MESSAGES: dict[str, dict[str, str]] = {
     # 站点副标题与描述不再是后台配置项（单值无法随界面语言切换），
     # 但 /api/server/about 的上游契约要求这两个字段，所以按请求语言给一份固定文案。
     # 与前端 locales/zh.json 里的同名 key 保持一致（界面实际渲染的是前端那份）。
+    # 前端把这两句按行渲染（signing-layout.tsx 用 <br /> 分隔），
+    # 这里用 \n 保持同一份文案：单行太长，两行且第二行略长更好看。
     "site.subtitle": {
-        "zh": "标注训练一体化平台",
-        "en": "Integrated Annotation & Training Platform",
+        "zh": "标注与训练\n一体化智能平台",
+        "en": "Annotate & Train\nOne Smart Platform",
     },
     "site.description": {
         "zh": (
