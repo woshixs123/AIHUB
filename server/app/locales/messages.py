@@ -735,7 +735,7 @@ MESSAGES: dict[str, dict[str, str]] = {
             "AIHUB 是基于 CVAT 深度二次开发的一体化智能标注与训练平台，致力于将数据标注、"
             "模型训练与自动标注整合为统一工作流。系统内置 SAM 2 交互式半自动标注工具，"
             "支持矩形、多边形、折线、点、椭圆、旋转框与掩码等标注类型，并提供数据集导出、"
-            "YOLO 模型训练与批量自动标注能力，帮助团队高效构建高质量训练数据闭环。"
+            "模型训练与批量自动标注能力，帮助团队高效构建高质量训练数据闭环。"
         ),
         "en": (
             "AIHUB is an integrated intelligent annotation and training platform built "
@@ -743,7 +743,7 @@ MESSAGES: dict[str, dict[str, str]] = {
             "data annotation, model training and auto-labeling into a single workflow. "
             "The system ships with a built-in SAM 2 interactive semi-automatic annotation "
             "tool, supports rectangles, polygons, polylines, points, ellipses, rotated boxes "
-            "and masks, and provides dataset export, YOLO model training and batch "
+            "and masks, and provides dataset export, model training and batch "
             "auto-labeling capabilities."
         ),
     },

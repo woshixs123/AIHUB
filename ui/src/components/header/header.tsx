@@ -193,7 +193,7 @@ function HeaderComponent(props: Props): JSX.Element {
                     {/* 介绍文案走 i18n（后台不再提供可编辑入口）：单值的 site_description
                         在英文界面下会显示中文。外链统一放在下面的蓝色链接行。 */}
                     <p>
-                        {t('AIHUB is an integrated intelligent annotation and training platform built through deep secondary development on top of CVAT. It is dedicated to unifying data annotation, model training and auto-labeling into a single workflow. The system ships with a built-in SAM 2 interactive semi-automatic annotation tool, supports rectangles, polygons, polylines, points, ellipses, rotated boxes and masks, and provides dataset export, YOLO model training and batch auto-labeling capabilities.')}
+                        {t('AIHUB is an integrated intelligent annotation and training platform built through deep secondary development on top of CVAT. It is dedicated to unifying data annotation, model training and auto-labeling into a single workflow. The system ships with a built-in SAM 2 interactive semi-automatic annotation tool, supports rectangles, polygons, polylines, points, ellipses, rotated boxes and masks, and provides dataset export, model training and batch auto-labeling capabilities.')}
                     </p>
                     <p>
                         <Text strong>{t('Server version:')}</Text>
