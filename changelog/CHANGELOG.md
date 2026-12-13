@@ -3,7 +3,7 @@
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)，格式参考
 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
-## [0.1.0] - 2026-12-13
+## [0.0.1] - 2026-12-13
 
 首个可用版本。标注工作台、数据模型与前端组件移植自
 [CVAT](https://www.cvat.ai)（MIT License，见 `license/LICENSE.md`），

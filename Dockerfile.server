@@ -89,6 +89,9 @@ RUN uv lock && uv sync --frozen --no-dev --extra train --no-install-project
 # ---- 业务代码层 ----
 # 只拷后端目录（server/），镜像里不要前端、node_modules、docs。
 COPY server/ ./
+# 许可证原文：关于弹窗的「MIT 许可证」链接由后端 /api/server/license 直接读该文件，
+# 与仓库里的 license/LICENSE.md 是同一份，不在前端另存副本。
+COPY license/ /app/license/
 # 上一步的 uv.lock 已被新的 COPY 覆盖回公网版本，这里再锁一次
 RUN uv lock && uv sync --frozen --no-dev --extra train --no-editable
 

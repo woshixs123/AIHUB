@@ -37,7 +37,10 @@ from app.services.yolo import FORMAT_EXT, LEGACY_FORMAT
 
 router = APIRouter(tags=["cvat-compat"])
 
-VERSION = "2.64.0"
+# 对外暴露的是 AIHUB 自己的版本号（关于弹窗「服务器版本」、后台概览都读它）。
+# 上游 CVAT 的版本只在注释里标注对照基线（2.84.1-alpha @ e13066f），不对外显示 ——
+# 之前这里写 2.64.0 是为了对齐移植基线，但界面上会误导成「这是 CVAT 2.64.0」。
+VERSION = "0.0.1"
 
 
 def _page(results: list[Any], total: int | None = None) -> dict[str, Any]:
@@ -80,6 +83,34 @@ async def about(request: Request, db: DbSession) -> AboutOut:
         logo_url=_branding_url(request, "logo"),
         subtitle=translate("site.subtitle"),
     )
+
+
+def _license_file() -> Path | None:
+    """在仓库根（开发态）或镜像内 /app/license（生产）找到许可证原文。
+
+    从本文件逐级向上找 `license/LICENSE.md`：开发态命中仓库根，
+    容器里 `COPY license/ /app/license/` 命中 `/app`，两边同一份文件，
+    避免把许可全文再抄一遍到前端常量里。
+    """
+    for base in Path(__file__).resolve().parents:
+        candidate = base / "license" / "LICENSE.md"
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+@router.get("/server/license/", include_in_schema=False)
+@router.get("/server/license", include_in_schema=False)
+async def license_text() -> Response:
+    """许可证全文（关于弹窗「MIT 许可证」链接的落点）。
+
+    用 text/plain 而不是 FileResponse：md 的 media type 会让浏览器直接下载，
+    这里希望新标签页里能读，所以按纯文本返回原文。
+    """
+    path = _license_file()
+    if path is None:
+        raise api_error(status.HTTP_404_NOT_FOUND, "license.missing")
+    return Response(path.read_text(encoding="utf-8"), media_type="text/plain")
 
 
 # ---------------------------------------------------------------------------

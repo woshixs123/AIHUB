@@ -133,8 +133,11 @@ function HeaderComponent(props: Props): JSX.Element {
     const componentShortcuts = useMemo(() => getComponentShortcuts(t), [t]);
 
     const {
-        CVAT_URL,
+        GITHUB_URL,
     } = config;
+    // 许可证全文由后端读取仓库里的 license/LICENSE.md（见 server.py::license_text），
+    // 走相对路径以复用 nginx 的 /api 反代，开发态也由 vite proxy 覆盖。
+    const LICENSE_URL = '/api/server/license';
 
     const history = useHistory();
     const location = useLocation();
@@ -154,14 +157,33 @@ function HeaderComponent(props: Props): JSX.Element {
         },
     };
 
-    // 关于弹窗只保留 CVAT 官网：顶栏的仓库/指南入口已隐藏，
-    // 上游 CVAT 的 CHANGELOG / LICENSE / Discord 链接与本项目无关
-    // （本项目许可见 license/LICENSE.md，更新日志见 changelog/CHANGELOG.md）。
+    // 关于弹窗的蓝色链接行（严格对齐上游的位置）：上游放的是 What's new / MIT License /
+    // Discord 三个外链，本项目换成「CVAT 仓库地址」和「MIT 许可证」两个。
+    // 许可证指向后端 /api/server/license，直接读仓库里的 license/LICENSE.md
+    // （容器内由 Dockerfile.server 拷到 /app/license），不额外维护前端副本。
     const aboutPlugins = usePlugins((state: CombinedState) => state.plugins.components.about.links.items, props);
-    const aboutLinks: [JSX.Element, number][] = aboutPlugins
+    const aboutLinks: [JSX.Element, number][] = [
+        [(
+            <Col key='cvat-repository'>
+                <a href={GITHUB_URL} target='_blank' rel='noopener noreferrer'>
+                    {t('CVAT repository')}
+                </a>
+            </Col>
+        ), 0],
+        [(
+            <Col key='license'>
+                <a href={LICENSE_URL} target='_blank' rel='noopener noreferrer'>
+                    {t('MIT License')}
+                </a>
+            </Col>
+        ), 10],
+    ];
+
+    aboutLinks.push(...aboutPlugins
         .map(({ component: Component, weight }, index: number): [JSX.Element, number] => (
             [<Component key={index} targetProps={props} />, weight]
-        ));
+        )));
+
 
     const showAboutModal = useCallback((): void => {
         Modal.info({
@@ -169,11 +191,9 @@ function HeaderComponent(props: Props): JSX.Element {
             content: (
                 <div>
                     {/* 介绍文案走 i18n（后台不再提供可编辑入口）：单值的 site_description
-                        在英文界面下会显示中文。CVAT 官网单独成链接，不塞进翻译文本。 */}
+                        在英文界面下会显示中文。外链统一放在下面的蓝色链接行。 */}
                     <p>
-                        {t('AIHUB is a deep second-round development based on CVAT: the annotation workspace comes from CVAT, on top of which we added dataset export, model training and a closed-loop auto-labeling workflow.')}
-                        {' '}
-                        <a href={CVAT_URL} target='_blank' rel='noopener noreferrer'>cvat.ai</a>
+                        {t('AIHUB is an integrated intelligent annotation and training platform built through deep secondary development on top of CVAT. It is dedicated to unifying data annotation, model training and auto-labeling into a single workflow. The system ships with a built-in SAM 2 interactive semi-automatic annotation tool, supports rectangles, polygons, polylines, points, ellipses, rotated boxes and masks, and provides dataset export, YOLO model training and batch auto-labeling capabilities.')}
                     </p>
                     <p>
                         <Text strong>{t('Server version:')}</Text>
