@@ -13,7 +13,7 @@
 #   #    （照 CVAT：容器不会自动建号，账号由人当场决定名字、邮箱、口令）
 #   docker compose exec server aihub createsuperuser
 #
-#   # 4. 访问 http://<本机IP>:${AIHUB_PUBLIC_PORT}（默认 8080）
+#   # 4. 访问 http://<AIHUB_PUBLIC_IP>:${AIHUB_PUBLIC_PORT}（IP 写在根 .env）
 #
 # 前提：宿主必须有能用的 NVIDIA 显卡。训练 / 自动标注 / SAM 交互分割全部走 CUDA，
 # 没有 CPU 兜底，所以 GPU 预留直接写在 server 上、AI 依赖恒装进镜像。
@@ -98,6 +98,9 @@ services:
       args:
         HTTP_PROXY: ${BUILD_HTTP_PROXY:-}
         HTTPS_PROXY: ${BUILD_HTTP_PROXY:-}
+        # PyPI 源：Dockerfile.server 里默认就是清华；换阿里源改根 .env 的 UV_INDEX。
+        # torch / torchvision 不受它影响（见 server/pyproject.toml 的 explicit 索引）。
+        UV_INDEX: ${UV_INDEX:-https://pypi.tuna.tsinghua.edu.cn/simple}
         # 没有 INSTALL_TRAIN 了：AI 依赖（CUDA 版 torch 等约 4–5 GB）恒装，
         # 见 Dockerfile.server 的说明——本系统只部署在有 NVIDIA 卡的机器上。
       extra_hosts:
@@ -113,6 +116,10 @@ services:
       JWT_SECRET: ${JWT_SECRET:?请在根 .env 里设置 JWT_SECRET}
       JWT_EXPIRES_MINUTES: ${JWT_EXPIRES_MINUTES:-10080}
       ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
+      # 给 `aihub doctor` / 启动日志打印「用户该访问哪个地址」用：容器里后端监听
+      # 8091 不对外，真正入口是 ui(nginx) 在宿主发布的端口，必须由外面传进来。
+      AIHUB_PUBLIC_IP: ${AIHUB_PUBLIC_IP:-}
+      AIHUB_PUBLIC_PORT: ${AIHUB_PUBLIC_PORT:-8080}
       # 只给容器塞计算库，不塞图形栈（镜像里没有 X11/OpenGL，塞了也白搭）
       NVIDIA_DRIVER_CAPABILITIES: compute,utility
       # 管理员账号**不在这里配**：照 CVAT，容器不自动建号，

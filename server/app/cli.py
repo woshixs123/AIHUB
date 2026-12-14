@@ -158,6 +158,57 @@ def port_in_use(host: str, port: int) -> bool:
         return sock.connect_ex((probe_host, port)) == 0
 
 
+def in_container() -> bool:
+    """Docker 会给容器写入 /.dockerenv；本机裸跑没有这个文件。
+
+    用来区分「用户该访问哪个端口」：容器里后端监听 8091 但不对外，用户访问的是
+    ui(nginx) 在宿主发布的 AIHUB_PUBLIC_PORT；裸跑时直接就是后端自己的端口。
+    """
+    return Path("/.dockerenv").exists()
+
+
+def lan_ip() -> str:
+    """探测本机在局域网里的 IPv4（只用于打印地址，不参与绑定或鉴权）。
+
+    先解析本机主机名——Windows / 桌面 Linux 上它就指向主网卡地址；解析不到再让
+    内核按默认路由选出口地址（不真的发包）。后一种在有 WSL / Docker 虚拟网卡的
+    机器上可能选中虚拟网段，所以放在兜底位置。
+    """
+    try:
+        ip = socket.gethostbyname(socket.gethostname())
+        if not ip.startswith("127."):
+            return ip
+    except OSError:
+        pass
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("8.8.8.8", 53))
+            return sock.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+
+
+def access_url(port: int | None = None) -> str | None:
+    """用户实际该打开的地址；无法给出可信地址时返回 None。
+
+    Nginx 把 Host 为 localhost / 127.0.0.1 的请求直接回 404（邮件链接按请求 Host
+    拼接，允许回环会生成只有本机能打开的链接），所以打印局域网 IP，不回环地址。
+
+    容器里未配 AIHUB_PUBLIC_IP 时不做探测：容器看到的只有 compose 网段（172.x），
+    对用户没有意义，宁可提示去填，也不要打印一个连不上的地址。
+    """
+    ip = (settings.aihub_public_ip or "").strip()
+    if not ip:
+        if in_container():
+            return None
+        ip = lan_ip()
+    if port is not None:
+        return f"http://{ip}:{port}"
+    if in_container():
+        return f"http://{ip}:{settings.aihub_public_port or 8080}"
+    return f"http://{ip}:{settings.aihub_port}"
+
+
 # --------------------------------------------------------------------------- 迁移与目录
 def run_migrations() -> None:
     """应用 Alembic 迁移（等价 ``django-admin migrate``）。
@@ -502,6 +553,10 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     info(f"监听 http://{host}:{port}  workers={workers}  reload={reload}")
     info(f"OpenAPI 文档 http://{host}:{port}{settings.api_prefix}/docs")
+    # 容器里 8091 只在 compose 网络内，用户从 ui(nginx) 的对外端口进；裸跑就是本端口。
+    url = access_url(None if in_container() else port)
+    if url:
+        info(f"用户访问 {url}")
     print(flush=True)
 
     uvicorn.run(
@@ -525,6 +580,12 @@ def cmd_doctor(_: argparse.Namespace) -> int:
     info(f"数据库（已隐去口令）：{_mask_dsn(settings.database_url)}")
     info(f"监听：{settings.aihub_host}:{settings.aihub_port}  workers={settings.aihub_workers}")
     info(f"数据目录：{settings.data_root}")
+    # 用户实际打开的地址：容器里是 ui(nginx) 的对外端口，裸跑是后端自己的端口。
+    url = access_url()
+    if url:
+        info(f"用户访问：{url}（localhost / 127.0.0.1 被 Nginx 刻意拒绝）")
+    else:
+        info("用户访问：未填 AIHUB_PUBLIC_IP，容器内无法判断本机局域网 IP，请补上再查看")
 
     step("连通性")
     ok_db, db_detail = asyncio.run(_probe_db())

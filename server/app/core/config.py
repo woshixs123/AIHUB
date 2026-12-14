@@ -51,6 +51,15 @@ class Settings(BaseSettings):
     aihub_port: int = 8091
     aihub_workers: int = 1
 
+    # ---- 对外访问地址（只影响打印，不影响监听）----
+    # 用户真正打开浏览器用的端口不是 aihub_port：容器里后端监听 8091，由 ui(nginx)
+    # 反代并在宿主发布 AIHUB_PUBLIC_PORT。所以把「给用户看的地址」单独拿出来，
+    # 由 `aihub doctor` 与启动日志打印成一句可点开的 URL。
+    #   aihub_public_ip    本机局域网 IP（如 192.168.9.138）；留空则自动探测出口网卡
+    #   aihub_public_port  宿主对外端口；0 表示未配置，容器里按 8080 兜底
+    aihub_public_ip: str = ""
+    aihub_public_port: int = 0
+
     # ---- 数据库（PostgreSQL）----
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/aihub_dev"
 

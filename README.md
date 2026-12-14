@@ -30,13 +30,13 @@ docker run --rm --gpus all nvidia/cuda:12.4.0-base-ubuntu22.04 nvidia-smi
 cp .env.example .env      # Windows: Copy-Item .env.example .env
 ```
 
-至少替换 `JWT_SECRET`：
+`.env` 只需要六段：访问地址、数据库名、认证、数据目录、构建期源与代理、管理员命令备注。**必改的只有 `JWT_SECRET`**：
 
 ```bash
 python -c "import secrets;print(secrets.token_urlsafe(48))"
 ```
 
-`.env` 只需部署项：对外端口（`AIHUB_PUBLIC_PORT`，默认 8080）、数据库名、`JWT_SECRET`、注册开关、构建代理。本机裸跑用的连接串放 `server/.env`，不要写进根 `.env`——compose 会把 `BUILD_HTTP_PROXY` 当构建参数传进镜像。
+`AIHUB_PUBLIC_IP` 填本机局域网 IP（如 `192.168.9.138`），它只用来打印访问地址、不影响监听；留空则自动探测出口网卡。本机裸跑用的连接串放 `server/.env`，不写进根 `.env`——`BUILD_HTTP_PROXY` 会被 compose 当构建参数传进镜像。
 
 ### 3. 构建并启动
 
@@ -52,7 +52,7 @@ docker compose build ui
 docker compose up -d
 ```
 
-首次构建 20–40 分钟，镜像约 5.5 GB：
+首次构建 20–40 分钟，镜像约 22 GB（CUDA 运行库与 torch 占绝大部分）：
 
 | 阶段 | 内容 | 首次耗时 |
 |---|---|---|
@@ -80,12 +80,12 @@ docker compose exec server aihub createsuperuser
 
 ### 5. 访问与验证
 
-浏览器打开 `http://<局域网IP>:8080`。
+浏览器打开 `http://<AIHUB_PUBLIC_IP>:<AIHUB_PUBLIC_PORT>`（默认 8080）。不知道填什么 IP 时先看 `doctor` 打印的「用户访问」：
 
 ```bash
 docker compose ps                                        # 三个 Up，db/server 为 healthy
 curl -s localhost:8080/api/health                        # {"status":"ok"}
-docker compose exec server aihub doctor                  # 内置模型 11/11、目录、数据库、端口
+docker compose exec server aihub doctor                  # 访问地址、内置模型 11/11、目录、数据库、端口
 ```
 
 登录后应看到：模型页自带 **Segment Anything 2.0** 卡片，训练页基座模型下拉框中 YOLO11 十项为可用状态。
@@ -106,9 +106,11 @@ docker compose exec server aihub doctor                  # 内置模型 11/11、
 
 | 项 | 说明 |
 |---|---|
-| 数据目录 | `server/data` 以 bind mount 挂到容器 `/app/data`，默认 `./server/data`。备份即拷贝目录。改位置（生产建议 `/srv/aihub/data`）用 `AIHUB_DATA_DIR` / `AIHUB_SHARE_DIR` |
+| 访问地址 | `AIHUB_PUBLIC_IP`（本机局域网 IP，仅用于打印访问地址）+ `AIHUB_PUBLIC_PORT`（宿主对外端口，默认 8080）。两者都不影响服务监听 |
+| 数据目录 | 根 `.env` 里显式两行：`AIHUB_DATA_DIR=./server/data`、`AIHUB_SHARE_DIR=./server/share`，相对路径以仓库根为基准。备份即拷贝目录；生产建议改 `/srv/aihub/data` |
 | 数据库 | `db` 使用 `POSTGRES_HOST_AUTH_METHOD: trust`，不发布 5432、仅 compose 网络内可达，`.env` 无需 `POSTGRES_PASSWORD`。数据在 named volume `aihub-db-data`，`down -v` 会清库，备份用 `pg_dump`；若该 volume 曾以口令初始化，`pg_hba.conf` 不会自动转 trust，需 `down -v` 重建或进容器修改 |
 | 端口 | 对外仅 `AIHUB_PUBLIC_PORT`（默认 8080）。server 监听 8091，不发布到宿主，只有 `ui` 容器可连 |
+| 构建源 | `UV_INDEX`（默认清华，阿里源已在 `.env.example` 里注释备选）只作用于 `docker compose build`；torch / torchvision 不受它影响，由 `server/pyproject.toml` 的 `pytorch-cu130` 显式索引钉死 |
 | 迁移旧数据 | 全栈使用独立 postgres 容器，与宿主机数据库无关。搬运方式：宿主机 `pg_dump` → `docker compose exec -T db psql` |
 
 ## 内置模型
