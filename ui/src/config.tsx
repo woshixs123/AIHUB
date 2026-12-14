@@ -154,24 +154,6 @@ const BLACKLISTED_GO_BACK_PATHS = [
     /\/auth.+/,
 ];
 
-const PAID_PLACEHOLDER_CONFIG = {
-    url: 'https://www.cvat.ai/pricing/cloud',
-    features: {
-        // 这两段是传给 PaidFeaturePlaceholder 的 featureDescription，由渲染处 i18n.t() 翻译，
-        // 因此这里存英文原文（照 cvat-src/cvat-ui/src/config.tsx）。
-        qualityControl:
-        'The Quality Control feature enables effortless evaluation of annotation quality by creating' +
-        ' a Ground Truth job that works as benchmark. CVAT automatically compares all task-related jobs' +
-        ' to this benchmark, calculating annotation precision to ensure high-quality results.',
-        analyticsReport:
-        'The Analytics Report feature provides comprehensive insights into your resource, including key metrics like' +
-        ' object statistics, working time, and annotation speed. It allows you to filter data by time period,' +
-        ' subresource, or user, offering a clear view of performance trends. Additionally, it presents historical' +
-        ' job data within the resource, along with detailed charts to visualize the information.' +
-        ' This feature is perfect for those seeking in-depth analysis and better resource management.',
-    },
-};
-
 export default {
     UNDEFINED_ATTRIBUTE_VALUE,
     NO_BREAK_SPACE,
@@ -212,6 +194,5 @@ export default {
     LOCAL_STORAGE_LAST_FRAME_MEMORY_LIMIT,
     REQUEST_SUCCESS_NOTIFICATION_DURATION,
     BLACKLISTED_GO_BACK_PATHS,
-    PAID_PLACEHOLDER_CONFIG,
     MAXIMUM_NOTIFICATION_MESSAGE_LENGTH,
 };
