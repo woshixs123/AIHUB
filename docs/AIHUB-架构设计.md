@@ -76,7 +76,8 @@ AIHUB/
 │   │   ├── services/               #   业务逻辑（标注/导出/训练/存储）
 │   │   └── workers/                #   后台任务（训练/导入导出/自动标注）
 │   ├── scripts/                    #   gen_ddl.py / smoke_test.py
-│   ├── data/ share/                #   运行时数据（不入库）
+│   ├── data/ share/                #   运行时数据（不入库，随 AIHUB_DATA_DIR 映射到宿主）
+│   ├── builtin_models/             #   ★ 系统内置权重清单 + 出厂封面（*.pt 构建期下载，不入库）
 │   └── tests/
 ├── ui/                             # ★ 前端应用（Vite + React）
 │   ├── index.html / admin.html     #   主站 + 管理后台两个入口
@@ -106,6 +107,11 @@ AIHUB/
   - `images/` —— 图片单份存储
   - `datasets/` —— YOLO 导出（仅 txt）
   - `runs/` —— 训练产物（weights / 日志 / 指标）
+  - `models/` —— 用户导入的权重 + 按需下载的非内置基座权重
+  - `covers/` —— 模型封面（管理员可替换）
+- **系统内置权重不在 DATA_ROOT 下**：SAM2 与 YOLO11 十个由镜像构建期写到
+  `/app/builtin_models`（本机开发 `server/builtin_models`），运行时只读；解析顺序
+  「内置 → 数据目录」，所以清空数据卷不会让系统模型消失（`services/model_paths.py`）。
 
 ---
 

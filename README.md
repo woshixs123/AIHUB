@@ -24,7 +24,8 @@ cp .env.example .env          # Windows: Copy-Item .env.example .env
 docker compose up -d --build
 ```
 
-首次构建 20–40 分钟（CUDA 版 torch 等 AI 依赖约 4–5 GB），之后依赖层命中缓存。
+首次构建 20–40 分钟（CUDA 版 torch 等 AI 依赖约 4–5 GB，另加系统内置模型权重 536 MB），
+之后依赖层与内置权重层都命中缓存。
 
 **3. 建首个管理员**
 
@@ -40,31 +41,27 @@ docker compose exec server aihub createsuperuser
 
 > `localhost` / `127.0.0.1` 被 nginx 刻意挡成 404，本机自测也要用局域网 IP——邮件里的验证/重置链接按请求 Host 拼接，允许回环会发出"只有本机能打开"的链接。
 
-### 内置权重（两种行为不同）
+### 内置模型（烘在镜像里，不进数据卷）
 
-权重文件不进版本库（`.gitignore` 排除 `server/data/` 与 `*.pt`），全新 clone 后一个都没有：
-
-| 权重 | 是否自动 | 说明 |
-|---|---|---|
-| YOLO11 十个（n/s/m/l/x + seg） | ✅ 自动下载 | 容器启动 15 秒后后台从 GitHub release 拉到 `server/data/models/`；**需能访问 github.com**，拉不到只记日志、不阻塞启动，训练页下拉框显示"未下载" |
-| SAM2 `sam2.1_t.pt`（魔棒交互分割） | ❌ 不自动 | 全仓库没有代码会下载它。缺文件时模型页**连卡片都不显示**，魔棒不可用，必须手动补 |
-
-补 SAM2 权重（WSL 里从 Windows 拷现成的，约 75 MB）：
+系统自带 11 个权重——SAM2 `sam2.1_t.pt`（魔棒交互分割）+ YOLO11 十个（n/s/m/l/x 的
+detect 与 segment）——由**镜像构建期**下载到 `/app/builtin_models`，运行期只读：
 
 ```bash
-mkdir -p server/data/models
-cp /mnt/c/Users/<用户名>/Desktop/AIHUB/server/data/models/sam2.1_t.pt server/data/models/
-docker compose restart server       # 重启触发补种，模型页出现 "Segment Anything 2.0"
+server/builtin_models/manifest.txt   # 清单（唯一真源，含 SAM）
+server/builtin_models/*.pt           # 权重：镜像里 /app/builtin_models
+server/builtin_models/covers/*.webp  # 出厂封面
 ```
 
-本机没有的话，让容器自己下载到数据目录：
+| 行为 | 说明 |
+|---|---|
+| 构建 | `Dockerfile.server` 在依赖层之后逐个下载（与上游 CVAT 在 serverless 镜像里 `curl` 权重同构）。**需能访问 github.com**；拉不到就构建失败，不会产出"少一半模型"的镜像。改后端代码不会触发重下，只有清单变化才重跑这一层 |
+| 运行 | 不联网、不下载。启动只做一次 `stat` 体检，缺了打警告（`aihub doctor` 也能看到），不会偷偷写进 `AIHUB_DATA_DIR` |
+| 升级/清库 | `docker compose down -v`、换数据目录、删宿主 `server/data/` 都不会影响内置模型——它属于镜像层 |
+| 本机开发 | 裸跑（`uv run aihub run`）时执行一次 `aihub fetch-builtin`，把权重补到 `server/builtin_models/`（与镜像共用同一份清单和下载器；`*.pt` 均不入库） |
+| 体积 | 11 个权重约 536 MB，镜像相应变大（首次构建本来就要 20–40 分钟） |
 
-```bash
-docker compose exec server python -c "from ultralytics.utils.downloads import attempt_download_asset; attempt_download_asset('/app/data/models/sam2.1_t.pt', progress=False)"
-docker compose restart server
-```
-
-> 这条命令用 `attempt_download_asset` 并给绝对路径，权重才会落到 `/app/data/models`（= 宿主 `server/data/models`），不会丢到进程 cwd。
+> 其余基座权重（YOLO26 / 12 / v10 / v9 / v8 / v5）仍按需下载，落在 `server/data/models/`
+> （用户数据卷），训练页下拉框点「下载」才会拉。
 
 ### GPU 前置（缺一不可）
 

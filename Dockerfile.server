@@ -86,6 +86,29 @@ COPY --from=ghcr.io/astral-sh/uv:0.11.21 /uv /usr/local/bin/uv
 COPY server/pyproject.toml server/uv.lock ./
 RUN uv lock && uv sync --frozen --no-dev --extra train --no-install-project
 
+# ---- 系统内置模型权重（烘进镜像，不进数据卷）----
+#
+# 对齐上游：CVAT 的内置模型是 serverless 函数，权重在**函数镜像构建期**下载
+# （见 cvat-src/serverless/pytorch/facebookresearch/sam/nuclio/function.yaml:51-56
+# 的 curl，以及 model_handler.py 读 /opt/nuclio/sam/...）。本项目把 serverless
+# 并进主后端，等价做法就是在这里把 SAM2 + YOLO11 十个下到 /app/builtin_models。
+#
+# 为什么放在依赖层之后、代码层之前：
+#   `uv sync` 已装好 ultralytics/torch，够跑下载；只 COPY 下载脚本与清单，
+#   所以**改后端代码不会重下这 500 多 MB**，只有清单变化才重跑这一层。
+#   运行期的 aihub init / 启动只做只读体检（services/base_models.py::check_builtin）。
+#
+# 下载失败即构建失败：宁可构建报错，也不要一个「系统模型少一半」的镜像。
+# GitHub 拉不动时用 --build-arg HTTPS_PROXY=... 只作用于这一层。
+COPY server/app/services/builtin_fetch.py /tmp/builtin_fetch.py
+COPY server/builtin_models/manifest.txt /app/builtin_models/manifest.txt
+ARG HTTPS_PROXY=""
+RUN HTTPS_PROXY="${HTTPS_PROXY}" python /tmp/builtin_fetch.py \
+        --manifest /app/builtin_models/manifest.txt \
+        --target /app/builtin_models
+# 出厂封面（1 张 webp，几十 KB）：与权重分开，换封面不触发重下
+COPY server/builtin_models/covers/ /app/builtin_models/covers/
+
 # ---- 业务代码层 ----
 # 只拷后端目录（server/），镜像里不要前端、node_modules、docs。
 COPY server/ ./

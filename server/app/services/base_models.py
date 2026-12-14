@@ -9,8 +9,9 @@
   而且 `data/models/` 里已有的权重永远不被复用。现在统一解析到 `models_root`。
 
 「内置」的定义：YOLO11 全家（detect + segment 共 10 个）随本系统收录，
-部署时预热到 `models_root`；其余版本（YOLO26 / 12 / v10 / v9 / v8 / v5）只列出目录，
-用户在下拉框里点蓝色下载按钮才真正下载。
+**烘在镜像里**（`builtin_models_root`，见 services/model_paths.py），运行期不需要
+网络；其余版本（YOLO26 / 12 / v10 / v9 / v8 / v5）只列出目录，用户在下拉框里点
+蓝色下载按钮才真正下载，落到用户数据根 `models_root`。
 """
 
 from __future__ import annotations
@@ -20,8 +21,8 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.core.config import settings
 from app.core.i18n import LocalizedError
+from app.services import model_paths
 
 logger = logging.getLogger(__name__)
 
@@ -116,12 +117,17 @@ class BaseModelError(LocalizedError):
 
 
 def weights_path(name: str) -> Path:
-    return Path(settings.models_root) / name
+    """**用户数据根**下的同名路径：导入权重、按需下载都写这里。
+
+    内置权重不再走这个函数：它们在 `model_paths.builtin_weights()`（镜像层），
+    运行期任何写操作都不得落到那里。
+    """
+    return model_paths.user_weights(name)
 
 
 def is_available(name: str) -> bool:
-    path = weights_path(name)
-    return path.is_file() and path.stat().st_size > 0
+    """内置优先、再看用户数据根。"""
+    return model_paths.resolve_weights(name) is not None
 
 
 def resolve(name: str) -> Path:
@@ -129,17 +135,17 @@ def resolve(name: str) -> Path:
     item = BY_NAME.get(name)
     if item is None:
         raise BaseModelError("training.base_unknown", name=name)
-    path = weights_path(name)
-    if not (path.is_file() and path.stat().st_size > 0):
+    found = model_paths.resolve_weights(name)
+    if found is None:
         raise BaseModelError("training.base_missing", name=name)
-    return path.resolve()
+    return found.resolve()
 
 
 def _fetch(name: str, target: Path) -> None:
     """真正去下载。单独一个函数是为了测试能整体替换掉（用例不联网）。
 
     直接给绝对路径：`attempt_download_asset` 会把它原样交给 `safe_download`，
-    于是权重落在 `models_root` 而不是进程 cwd。`progress=False` 关掉控制台进度条，
+    于是权重落在目标目录而不是进程 cwd。`progress=False` 关掉控制台进度条，
     否则下载几十 MB 会往服务日志里刷上百行。
     """
     from ultralytics.utils.downloads import attempt_download_asset
@@ -153,20 +159,26 @@ def _lock_for(name: str) -> threading.Lock:
 
 
 def download(name: str) -> Path:
-    """下载（或复用）一个基座权重，返回绝对路径。阻塞调用，调用方放线程池。"""
+    """下载（或复用）一个基座权重，返回绝对路径。阻塞调用，调用方放线程池。
+
+    复用范围含内置模型：内置的已随镜像到位，这里直接返回它的路径，**不会**再往
+    用户数据目录拷一份。非内置的才真正下载到 `models_root`。
+    """
     if name not in BY_NAME:
         raise BaseModelError("training.base_unknown", name=name)
-    target = weights_path(name)
-    if target.is_file() and target.stat().st_size > 0:
-        return target.resolve()
+    found = model_paths.resolve_weights(name)
+    if found is not None:
+        return found.resolve()
 
+    target = weights_path(name)
     with _lock_for(name):
-        if target.is_file() and target.stat().st_size > 0:
-            return target.resolve()
+        found = model_paths.resolve_weights(name)
+        if found is not None:
+            return found.resolve()
         target.parent.mkdir(parents=True, exist_ok=True)
         try:
             _fetch(name, target)
-        except ImportError as exc:  # 镜像没装 train extra
+        except ImportError as exc:  # 镜像没装 AI 依赖
             raise BaseModelError("training.deps_missing") from exc
         except Exception as exc:  # noqa: BLE001 网络/校验/写盘失败都归成一类
             logger.warning("下载基座权重失败 %s：%s", name, exc)
@@ -177,11 +189,10 @@ def download(name: str) -> Path:
 
 
 def catalog_json() -> list[dict]:
-    """给下拉框用：目录 + 本地是否已存在 + 文件大小。"""
+    """给下拉框用：目录 + 本地是否已存在 + 文件大小（内置的也算已存在）。"""
     rows = []
     for item in CATALOG:
-        path = weights_path(item.name)
-        exists = path.is_file() and path.stat().st_size > 0
+        found = model_paths.resolve_weights(item.name)
         rows.append(
             {
                 "name": item.name,
@@ -190,27 +201,55 @@ def catalog_json() -> list[dict]:
                 "scale": item.scale,
                 "task": item.task,
                 "builtin": item.builtin,
-                "available": exists,
-                "size_bytes": path.stat().st_size if exists else None,
+                "available": found is not None,
+                "size_bytes": found.stat().st_size if found is not None else None,
             }
         )
     return rows
 
 
-def warm_builtin() -> None:
-    """把内置权重预热到 models_root（部署后第一次启动自动补齐）。
+def builtin_names() -> list[str]:
+    """内置基座权重名（= manifest.txt 里除 SAM 之外的十项）。"""
+    return [item.name for item in CATALOG if item.builtin]
 
-    没有网络时只是逐项失败并记日志，不影响启动；已经存在的直接跳过。
-    顺序下载（而不是并发）是刻意的：几十 MB 的权重并发拉容易触发限流。
+
+def check_builtin() -> list[str]:
+    """启动体检：内置权重应当随镜像到位，缺了只告警，**不在运行期下载**。
+
+    改造前这里会往 data/models 补下载十个权重：装到一半、断网、或宿主目录被清掉
+    就会「系统模型变用户数据」，所以现在把补齐动作前移到镜像构建期
+    （Dockerfile.server + `aihub fetch-builtin`），运行期只做只读检查。
     """
-    if not CATALOG:
-        return
-    for item in CATALOG:
-        if not item.builtin or is_available(item.name):
-            continue
-        try:
-            download(item.name)
-            logger.info("已预热内置基座权重 %s", item.name)
-        except BaseModelError as exc:
-            logger.warning("预热内置基座权重失败 %s：%s", item.name, exc.key)
-            return  # 一条失败通常意味着整个网络不通，后面的不再白试
+    missing = [name for name in builtin_names() if not is_available(name)]
+    if model_paths.builtin_root().resolve() == model_paths.user_root().resolve():
+        # 配置写错时两者会重新混在一起，等于绕过了这次拆分，必须吵一声
+        logger.warning(
+            "内置模型目录与用户模型目录被配成同一个：%s（应分别指向镜像层与数据卷）",
+            model_paths.builtin_root(),
+        )
+    if missing:
+        logger.warning(
+            "镜像缺少 %d 个内置基座权重：%s（执行 aihub fetch-builtin 补齐，见 README）",
+            len(missing),
+            "、".join(missing),
+        )
+    return missing
+
+
+def fetch_builtin(force: bool = False) -> list[str]:
+    """补齐内置权重到镜像层目录（本机开发用；镜像里由构建期执行）。
+
+    清单以 `builtin_models/manifest.txt` 为真源（含 SAM2，它不在训练目录表里），
+    下载实现与 Dockerfile 共用 services/builtin_fetch.py。
+    """
+    from app.services.builtin_fetch import fetch, read_manifest
+
+    manifest = model_paths.builtin_manifest()
+    if not manifest.is_file():
+        raise BaseModelError("builtin.manifest_missing", path=str(manifest))
+    return fetch(
+        read_manifest(manifest),
+        model_paths.builtin_root(),
+        force=force,
+        log=logger.info,
+    )

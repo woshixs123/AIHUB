@@ -197,6 +197,14 @@ def ensure_directories() -> None:
             fail(f"无法创建{label}目录 {path}：{exc}")
         info(f"{label}：{path}")
 
+    # 内置权重目录由镜像提供，这里**不创建**：空目录会把「镜像没烘好」掩盖成
+    # 「模型下载失败」，而这正是这次改造要暴露的问题。
+    builtin = Path(settings.builtin_models_root)
+    if builtin.is_dir():
+        info(f"内置模型：{builtin}")
+    else:
+        info(f"内置模型目录不存在：{builtin}（本机执行 aihub fetch-builtin 补齐）")
+
 
 # --------------------------------------------------------------------------- 管理员
 # 这一组函数照 Django 的 createsuperuser / changepassword 实现：
@@ -540,6 +548,30 @@ def cmd_doctor(_: argparse.Namespace) -> int:
     if busy:
         print("         若是本服务在跑，属正常；否则用 --port 换一个")
 
+    step("内置模型（镜像层）")
+    # 只读检查：内置权重应由镜像构建期写好；本机开发用 aihub fetch-builtin 补。
+    # 这里不自动下载——运行期往数据卷写系统权重正是这次改造要消除的行为。
+    from app.services import model_paths
+    from app.services.builtin_fetch import read_manifest
+
+    root = model_paths.builtin_root()
+    manifest = model_paths.builtin_manifest()
+    names = read_manifest(manifest) if manifest.is_file() else []
+    missing = [n for n in names if model_paths.resolve_weights(n) is None]
+    total = sum(
+        p.stat().st_size
+        for n in names
+        if (p := model_paths.builtin_weights(n)).is_file()
+    )
+    print(
+        f"  目录：{root}（清单 {len(names)} 个，已就位 {len(names) - len(missing)} 个，"
+        f"{total / 1048576:.0f} MB）"
+    )
+    for name in missing:
+        print(f"  [缺失] {name}")
+    if missing or not names:
+        print("         补齐：aihub fetch-builtin（本机）／重建镜像（容器）")
+
     if ok_db:
         step("账号")
         rows = asyncio.run(_account_summary())
@@ -577,6 +609,30 @@ async def _account_summary() -> list[tuple[str, str]]:
 
 
 # --------------------------------------------------------------------------- 入口
+def cmd_fetch_builtin(args: argparse.Namespace) -> int:
+    """把内置权重补齐到镜像层目录（本机开发用）。
+
+    容器里不需要这条：Dockerfile.server 在依赖层之后用同一个下载器
+    （services/builtin_fetch.py）把权重写进 /app/builtin_models。所以「开发机一套、
+    镜像另一套」的分叉不存在——共用清单与下载实现。
+    """
+    from app.services import base_models, model_paths
+
+    step("内置模型")
+    info(f"清单：{model_paths.builtin_manifest()}")
+    info(f"目标目录：{model_paths.builtin_root()}")
+    try:
+        done = base_models.fetch_builtin(force=args.force)
+    except base_models.BaseModelError as exc:
+        fail(f"{exc.key}：{exc.params}")
+        return 1
+    except RuntimeError as exc:  # 网络/校验失败
+        fail(str(exc))
+        return 1
+    info(f"完成：本次新下载 {len(done)} 个")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="aihub",
@@ -628,6 +684,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_doctor = sub.add_parser("doctor", help="环境自检：配置、连通性、目录、端口、账号")
     p_doctor.set_defaults(func=cmd_doctor)
+
+    # 内置权重（SAM2 + YOLO11 十个）在容器里由镜像构建期烘入；本机开发跑这一条补齐。
+    # 与 Dockerfile 共用 services/builtin_fetch.py 与 builtin_models/manifest.txt，
+    # 不存在「开发机一套、镜像另一套」的分叉。
+    p_fetch = sub.add_parser(
+        "fetch-builtin", help="补齐系统内置模型权重（本机开发用；容器里由镜像提供）"
+    )
+    p_fetch.add_argument("--force", action="store_true", help="已存在的也重新下载")
+    p_fetch.set_defaults(func=cmd_fetch_builtin)
     return parser
 
 

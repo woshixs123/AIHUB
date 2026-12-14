@@ -81,6 +81,9 @@ def test_label_formatting():
 
 def test_resolve_rejects_unknown_and_missing(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "models_root", str(tmp_path), raising=False)
+    # 内置目录也要隔离：开发机 server/builtin_models 里真有 yolo11n.pt，
+    # 否则「内置都没有 → base_missing」这条断言会因为本机权重而失效
+    monkeypatch.setattr(settings, "builtin_models_root", str(tmp_path / "builtin"), raising=False)
     with pytest.raises(base_models.BaseModelError) as unknown:
         base_models.resolve("yolo11n.pt")
     assert unknown.value.key == "training.base_missing"
@@ -102,10 +105,17 @@ class Harness:
     session: AsyncSession
     user: User
     models_root: Path
+    builtin_root: Path
 
     def put_weight(self, name: str, size: int = 4096) -> Path:
         path = self.models_root / name
         path.write_bytes(b"x" * size)
+        return path
+
+    def put_builtin(self, name: str, size: int = 8192) -> Path:
+        path = self.builtin_root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"b" * size)
         return path
 
     async def as_user(self, user: User) -> None:
@@ -118,8 +128,13 @@ class Harness:
 @pytest.fixture
 async def harness(tmp_path, monkeypatch, db_session: AsyncSession) -> AsyncIterator[Harness]:
     models_root = tmp_path / "models"
+    builtin_root = tmp_path / "builtin_models"
     models_root.mkdir()
+    builtin_root.mkdir()
     monkeypatch.setattr(settings, "models_root", str(models_root), raising=False)
+    # 内置权重根必须隔离：开发机 server/builtin_models 里真有 yolo11n 等文件，
+    # 不隔离的话「未下载」类断言会被本机权重弄假
+    monkeypatch.setattr(settings, "builtin_models_root", str(builtin_root), raising=False)
 
     user = User(username=f"trainer-{uuid.uuid4().hex[:8]}", password_hash="x", role="user")
     db_session.add(user)
@@ -139,6 +154,7 @@ async def harness(tmp_path, monkeypatch, db_session: AsyncSession) -> AsyncItera
         session=db_session,
         user=user,
         models_root=models_root,
+        builtin_root=builtin_root,
     )
     await harness.as_user(user)
     try:
@@ -213,3 +229,58 @@ async def test_download_writes_into_models_root(harness: Harness, monkeypatch):
 
     assert response.status_code == 200
     assert (harness.models_root / "yolov8n.pt").stat().st_size == 2048
+
+
+# --------------------------------------------------------------------------- #
+# 内置 vs 用户数据：两条根目录的边界（阶段 23）
+# --------------------------------------------------------------------------- #
+
+
+def test_builtin_root_wins_over_models_root(harness: Harness):
+    """同名时用镜像里那份；用户目录里残留的同名文件不能顶替内置模型。"""
+    builtin = harness.put_builtin("yolo11n.pt")
+    harness.put_weight("yolo11n.pt")
+
+    assert base_models.resolve("yolo11n.pt") == builtin.resolve()
+    assert base_models.is_available("yolo11n.pt") is True
+
+
+async def test_download_returns_builtin_without_copying(harness: Harness, monkeypatch):
+    """内置权重已随镜像到位：下载接口直接返回它，不往数据卷拷第二份、不联网。"""
+    builtin = harness.put_builtin("yolo11n.pt")
+
+    def _fail(name: str, target: Path) -> None:
+        raise AssertionError("内置权重已在镜像里，不该触发下载")
+
+    monkeypatch.setattr(base_models, "_fetch", _fail)
+
+    response = await harness.client.post("/trainings/base-models/yolo11n.pt/download")
+
+    assert response.status_code == 200
+    assert response.json()["size_bytes"] == builtin.stat().st_size
+    assert not (harness.models_root / "yolo11n.pt").exists()
+
+
+async def test_catalog_reports_builtin_available_without_user_copy(harness: Harness):
+    harness.put_builtin("yolo11x-seg.pt", size=12345)
+
+    response = await harness.client.get("/trainings/base-models")
+
+    items = {item["name"]: item for item in response.json()["items"]}
+    assert items["yolo11x-seg.pt"]["available"] is True
+    assert items["yolo11x-seg.pt"]["size_bytes"] == 12345
+    assert items["yolo11x.pt"]["available"] is False
+
+
+def test_check_builtin_only_reports_never_downloads(harness: Harness, monkeypatch):
+    """启动体检纯只读：缺内置权重只告警，不往 models_root 下载。"""
+
+    def _fail(name: str, target: Path) -> None:
+        raise AssertionError("运行期不允许下载内置权重")
+
+    monkeypatch.setattr(base_models, "_fetch", _fail)
+
+    missing = base_models.check_builtin()
+
+    assert "yolo11n.pt" in missing
+    assert list(harness.models_root.iterdir()) == []

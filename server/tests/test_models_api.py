@@ -95,10 +95,15 @@ class Harness:
 async def harness(tmp_path, monkeypatch, db_session: AsyncSession) -> AsyncIterator[Harness]:
     models_root = tmp_path / "models"
     covers_root = tmp_path / "covers"
+    builtin_root = tmp_path / "builtin_models"
     models_root.mkdir()
     covers_root.mkdir()
+    builtin_root.mkdir()
     monkeypatch.setattr(settings, "models_root", str(models_root), raising=False)
     monkeypatch.setattr(settings, "covers_root", str(covers_root), raising=False)
+    # 内置目录必须指到空的临时目录：开发机上 server/builtin_models 里真有
+    # sam2.1_t.webp，不隔离会污染「没有封面 → 204」这类断言
+    monkeypatch.setattr(settings, "builtin_models_root", str(builtin_root), raising=False)
     session = db_session
 
     owner = User(username=f"owner-{uuid.uuid4().hex[:8]}", password_hash="x", role="user")

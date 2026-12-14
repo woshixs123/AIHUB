@@ -16,19 +16,6 @@ from app.core.i18n import LocaleMiddleware
 from app.db.base import async_session_factory
 from app.services import base_models, builtin_models, cache_cleanup, request_cleanup, training
 
-# 内置权重预热前的静默期（秒）：先让首页请求把列表/GPU 提示拉完，
-# 别让 import ultralytics 抢在前面把事件循环饿死（详见 lifespan 里的注释）。
-WARM_DELAY_SECONDS = 15
-
-
-async def _warm_builtin_later() -> None:
-    """延迟启动内置权重预热；取消时直接退出（进程在关）。"""
-    try:
-        await asyncio.sleep(WARM_DELAY_SECONDS)
-    except asyncio.CancelledError:
-        raise
-    await asyncio.to_thread(base_models.warm_builtin)
-
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -47,18 +34,15 @@ async def lifespan(_: FastAPI):
     cleanup_task = asyncio.create_task(request_cleanup.watch_loop())
     # 导出缓存清理：等价 CVAT 的 cron "0 0,12 * * *"（见 services/cache_cleanup）。
     cache_task = asyncio.create_task(cache_cleanup.schedule_loop())
-    # 内置基座权重预热：YOLO11 全家属于「系统内置」，第一次启动时补到 data/models。
-    # 丢进线程池是为了不卡启动（几十 MB），失败只记日志——离线环境照样能打开页面，
-    # 只是下拉框里那些项显示成「未下载」。见 services/base_models.py::warm_builtin。
-    #
-    # 刻意晚 15 秒再开始：预热第一步是 `import ultralytics`（连带 import torch），
-    # 冷启动在 Windows 上要几十秒且吃满 CPU，抢在首页请求前面会把事件循环饿死
-    # （nginx 60s 超时 → 训练页报 504）。先让页面把列表和 GPU 提示拉完再干活。
-    warm_task = asyncio.create_task(_warm_builtin_later())
+    # 内置权重**不再在运行期下载**：SAM2 与 YOLO11 十个由镜像构建期烘进
+    # /app/builtin_models（Dockerfile.server），这里只做一次只读体检（纯 stat，
+    # 不 import torch，因此不必再延迟 15 秒或丢线程池）。缺失时告警提示
+    # `aihub fetch-builtin`，不影响启动。见 services/base_models.py::check_builtin。
+    base_models.check_builtin()
     try:
         yield
     finally:
-        for task in (training_task, cleanup_task, cache_task, warm_task):
+        for task in (training_task, cleanup_task, cache_task):
             task.cancel()
             try:
                 await task

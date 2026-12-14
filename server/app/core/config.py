@@ -72,8 +72,19 @@ class Settings(BaseSettings):
     # ---- 数据集 / 训练产物 ----
     datasets_root: str = str(BACKEND_DIR / "data" / "datasets")  # YOLO 导出（仅 txt）
     training_root: str = str(BACKEND_DIR / "data" / "runs")  # 训练产物（weights/日志）
-    models_root: str = str(BACKEND_DIR / "data" / "models")  # 导入的 ONNX / 预置权重
-    covers_root: str = str(BACKEND_DIR / "data" / "covers")  # 模型卡片封面图
+    # 用户数据：导入的权重（ONNX / pt）与按需下载的非内置基座权重都落这里，
+    # 它会随 compose 的数据卷映射到宿主机（AIHUB_DATA_DIR）。
+    models_root: str = str(BACKEND_DIR / "data" / "models")
+    covers_root: str = str(BACKEND_DIR / "data" / "covers")  # 模型卡片封面图（可被管理员替换）
+
+    # 系统自带权重（SAM2 + YOLO11 十个）：**烘在镜像里**，不随用户数据卷走。
+    # 对齐上游 CVAT：内置模型在 serverless 镜像构建期就把权重下到 /opt/nuclio 下
+    # （cvat-src/serverless/pytorch/facebookresearch/sam/nuclio/function.yaml:51-56），
+    # 运行时只读，与用户上传的权重物理隔离——否则 `down -v` / 换机器 / 清宿主目录
+    # 会把系统模型一起弄丢，开发机上也没法区分「系统权重」和「我在测的模型」。
+    # 镜像里由 Dockerfile.server 在依赖层之后执行 builtin_fetch 写好；
+    # 本机开发执行 `aihub fetch-builtin` 补到 server/builtin_models（同样 gitignore）。
+    builtin_models_root: str = str(BACKEND_DIR / "builtin_models")
 
     # ---- 标注指南资源（对齐 CVAT 的 ASSETS_ROOT 与 ASSET_* 系列配置）----
     # CVAT: settings/base.py ASSETS_ROOT = DATA_ROOT / "assets"；
@@ -127,6 +138,7 @@ class Settings(BaseSettings):
         "training_root",
         "models_root",
         "covers_root",
+        "builtin_models_root",
         "branding_root",
         "guides_root",
     )
@@ -144,6 +156,15 @@ class Settings(BaseSettings):
     @property
     def images_root(self) -> Path:
         return Path(self.data_root) / "images"
+
+    @property
+    def builtin_covers_root(self) -> Path:
+        """内置模型封面目录（镜像层）。
+
+        不单开配置项：它是 `builtin_models_root` 的子目录，跟权重一起由镜像提供，
+        分开配只会多一个能被改坏的开关。
+        """
+        return Path(self.builtin_models_root) / "covers"
 
     @property
     def asset_allowed_mimes(self) -> set[str]:

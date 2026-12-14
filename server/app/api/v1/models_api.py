@@ -29,6 +29,7 @@ from app.api.deps import CurrentUser, DbSession
 from app.core.config import settings
 from app.core.i18n import api_error, translate
 from app.models import Model, Request, TrainingRun, User
+from app.services import model_paths
 
 logger = logging.getLogger(__name__)
 
@@ -105,12 +106,12 @@ def _covers_root() -> Path:
 
 
 def _cover_path(cover: str) -> Path | None:
-    """cover 字段只存文件名，落盘位置固定在 covers_root，杜绝目录穿越。"""
-    if not cover:
-        return None
-    name = Path(cover).name
-    path = _covers_root() / name
-    return path if path.is_file() else None
+    """cover 字段只存文件名，按「用户数据 → 镜像内置」两级查找，杜绝目录穿越。
+
+    用户那份在前：管理后台上传的新封面写 `covers_root`，能盖掉镜像里的出厂封面；
+    内置模型不传封面时就用镜像自带那张（`builtin_models_root/covers`）。
+    """
+    return model_paths.find_cover(cover)
 
 
 async def _store_cover(model_id: int, cover: UploadFile) -> str:
@@ -277,6 +278,8 @@ async def import_model(
     if len(data) > MAX_BYTES:
         raise api_error(status.HTTP_400_BAD_REQUEST, "model.file_too_large")
 
+    # 只写**用户数据根**（随数据卷映射到宿主机），绝不写镜像层的内置目录：
+    # 内置权重只由镜像构建期提供，运行期改它等于把系统模型变成用户数据。
     root = Path(settings.models_root)
     root.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")

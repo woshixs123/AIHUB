@@ -3,6 +3,17 @@
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)，格式参考
 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [未发布]
+
+### 变更
+
+- 系统内置模型（SAM2 `sam2.1_t.pt` + YOLO11 十个权重与出厂封面）改为**镜像构建期**
+  写入 `/app/builtin_models`，与用户数据卷分离：`docker compose down -v`、换数据
+  目录、清空宿主 `server/data/` 不再丢系统模型，开发机上系统权重与自测模型也不再
+  混在同一目录。运行期不再下载内置权重，只做只读体检；本机裸跑用
+  `aihub fetch-builtin` 补齐。新增清单 `server/builtin_models/manifest.txt` 为唯一
+  真源，镜像与本机共用同一个下载器。
+
 ## [0.0.1] - 2026-12-13
 
 首个可用版本。标注工作台、数据模型与前端组件移植自

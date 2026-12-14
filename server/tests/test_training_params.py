@@ -110,6 +110,13 @@ def test_resolve_weights_reports_missing_catalog_entry(monkeypatch, tmp_path):
     # 用例不该被那类残留影响
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("app.core.config.settings.models_root", str(tmp_path / "models"), raising=False)
+    # 内置权重根同样要隔离：开发机上 server/builtin_models 里真有 yolo11n.pt，
+    # 不隔离的话这条「缺失」断言永远不成立
+    monkeypatch.setattr(
+        "app.core.config.settings.builtin_models_root",
+        str(tmp_path / "builtin_models"),
+        raising=False,
+    )
 
     with pytest.raises(training.TrainingError) as exc:
         training._resolve_weights("yolo11n.pt")

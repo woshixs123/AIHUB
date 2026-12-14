@@ -1,0 +1,20 @@
+# 系统内置模型的权重清单（镜像构建期下载到 /app/builtin_models）
+#
+# 谁在读：
+#   - Dockerfile.server：依赖层之后 `python /tmp/builtin_fetch.py`（只有本文件变了才重下）
+#   - `aihub fetch-builtin`：本机开发补装，落到 server/builtin_models
+#   - 单测 `tests/test_builtin_manifest.py`：断言本清单 == 目录表里 builtin=True 的项 + SAM
+#
+# 一行一个文件名，别写路径。增删内置模型时：改这里 + services/base_models.py 的
+# _BUILTIN_TASKS / services/builtin_models.py，两侧不一致会被单测拦下。
+sam2.1_t.pt
+yolo11n.pt
+yolo11n-seg.pt
+yolo11s.pt
+yolo11s-seg.pt
+yolo11m.pt
+yolo11m-seg.pt
+yolo11l.pt
+yolo11l-seg.pt
+yolo11x.pt
+yolo11x-seg.pt
