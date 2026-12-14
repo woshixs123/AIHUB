@@ -571,6 +571,16 @@ def cmd_doctor(_: argparse.Namespace) -> int:
         print(f"  [缺失] {name}")
     if missing or not names:
         print("         补齐：aihub fetch-builtin（本机）／重建镜像（容器）")
+    # 老部署的用户数据目录里会留一份同名权重（改造前写进去的），已不再被使用：
+    # 只是提示，不自动删——那是宿主机上别人的文件
+    stale = [
+        n
+        for n in names
+        if (model_paths.user_weights(n)).is_file()
+        and model_paths.builtin_weights(n).is_file()
+    ]
+    if stale:
+        print(f"  [提示] 用户数据目录里有 {len(stale)} 个与内置同名的旧权重，已不再使用，可删除")
 
     if ok_db:
         step("账号")
