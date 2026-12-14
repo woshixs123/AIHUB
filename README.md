@@ -40,6 +40,32 @@ docker compose exec server aihub createsuperuser
 
 > `localhost` / `127.0.0.1` 被 nginx 刻意挡成 404，本机自测也要用局域网 IP——邮件里的验证/重置链接按请求 Host 拼接，允许回环会发出"只有本机能打开"的链接。
 
+### 内置权重（两种行为不同）
+
+权重文件不进版本库（`.gitignore` 排除 `server/data/` 与 `*.pt`），全新 clone 后一个都没有：
+
+| 权重 | 是否自动 | 说明 |
+|---|---|---|
+| YOLO11 十个（n/s/m/l/x + seg） | ✅ 自动下载 | 容器启动 15 秒后后台从 GitHub release 拉到 `server/data/models/`；**需能访问 github.com**，拉不到只记日志、不阻塞启动，训练页下拉框显示"未下载" |
+| SAM2 `sam2.1_t.pt`（魔棒交互分割） | ❌ 不自动 | 全仓库没有代码会下载它。缺文件时模型页**连卡片都不显示**，魔棒不可用，必须手动补 |
+
+补 SAM2 权重（WSL 里从 Windows 拷现成的，约 75 MB）：
+
+```bash
+mkdir -p server/data/models
+cp /mnt/c/Users/<用户名>/Desktop/AIHUB/server/data/models/sam2.1_t.pt server/data/models/
+docker compose restart server       # 重启触发补种，模型页出现 "Segment Anything 2.0"
+```
+
+本机没有的话，让容器自己下载到数据目录：
+
+```bash
+docker compose exec server python -c "from ultralytics.utils.downloads import attempt_download_asset; attempt_download_asset('/app/data/models/sam2.1_t.pt', progress=False)"
+docker compose restart server
+```
+
+> 这条命令用 `attempt_download_asset` 并给绝对路径，权重才会落到 `/app/data/models`（= 宿主 `server/data/models`），不会丢到进程 cwd。
+
 ### GPU 前置（缺一不可）
 
 | 平台 | 要做什么 |
