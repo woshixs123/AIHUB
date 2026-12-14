@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Literal
 
@@ -12,10 +13,13 @@ from sqlalchemy import func, select
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import CurrentUser, DbSession
+from app.core.config import settings
 from app.core.i18n import api_error, api_error_from, translate
 from app.models import Project, TrainingRun, User
-from app.services import base_models, training
+from app.services import base_models, reclaim, training
 from app.services.access import get_visible_project
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/trainings", tags=["trainings"])
 
@@ -350,6 +354,16 @@ async def download_onnx(run_id: int, db: DbSession, user: CurrentUser) -> FileRe
 async def delete_training(run_id: int, db: DbSession, user: CurrentUser) -> None:
     run = await _get_visible_run(db, user, run_id)
     if run.status in ("queued", "running"):
-        raise api_error(status.HTTP_400_BAD_REQUEST, "training.in_progress")
+        # 409 而不是 400：请求本身没毛病，是对象当前状态不允许删（训练还在写 run_<id>/）
+        raise api_error(status.HTTP_409_CONFLICT, "training.in_progress")
+    # 先删行再删目录：行是「有这条训练」的唯一真源，目录删失败只留孤儿，
+    # 由 aihub prune / 定时兜底按 TTL 收掉；反过来会让「行没了但目录还在」变成常态。
+    pid = (run.config or {}).get("pid")
     await db.delete(run)
     await db.commit()
+    if pid and reclaim._process_alive(int(pid)):  # noqa: SLF001 - 同一包内的既有实现
+        logger.warning("训练 %s 的进程 %s 仍在运行，暂不删运行目录", run_id, pid)
+        return
+    removed = reclaim.remove_dir(training.run_dir(run_id), Path(settings.training_root))
+    if removed is not None:
+        logger.info("删除训练 %s 的运行目录（%d 个文件）", run_id, removed[0])

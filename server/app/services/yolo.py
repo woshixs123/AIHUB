@@ -22,6 +22,7 @@ YOLO txt 压缩包（images/ + labels/ + classes.txt 或 data.yaml）→ 新建�
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import re
@@ -49,6 +50,8 @@ from app.models import (
     User,
 )
 from app.services import storage, stratify
+
+logger = logging.getLogger(__name__)
 
 FORMAT_EXT = "zip"
 
@@ -161,17 +164,56 @@ def _safe_name(name: str, fallback: str = "dataset") -> str:
     return stem or fallback
 
 
-def _link_or_copy(src: Path, dst: Path) -> bool:
-    """优先硬链接（同一份字节、两个名字），失败则复制。"""
+@dataclass
+class _LinkStats:
+    """一次导出里「硬链接退化为复制」的统计。
+
+    为什么要统计而不是逐条 warning：导出几千帧时，跨盘会让每一张都走复制分支，
+    逐条打印会把日志刷爆，运维反而看不到重点。这里只在**首次回退**打一条带
+    src/dst/errno 的明细，导出结束再打一条汇总。
+    """
+
+    copied_files: int = 0
+    copied_bytes: int = 0
+    first_error: str = ""
+    warned: bool = False
+
+    def note(self, src: Path, dst: Path, exc: OSError) -> None:
+        self.copied_files += 1
+        try:
+            self.copied_bytes += dst.stat().st_size
+        except OSError:
+            pass
+        if self.warned:
+            return
+        self.warned = True
+        self.first_error = f"{type(exc).__name__} errno={exc.errno}（{exc}）"
+        logger.warning(
+            "硬链接失败，改为复制：%s -> %s [%s]。同一轮导出后续同类不再逐条告警",
+            src,
+            dst,
+            self.first_error,
+        )
+
+
+def _link_or_copy(src: Path, dst: Path, stats: _LinkStats | None = None) -> bool:
+    """优先硬链接（同一份字节、两个名字），失败则复制。
+
+    跨文件系统时 ``os.link`` 会抛 ``OSError``（Linux 是 EXDEV，Windows 是
+    类似「不支持跨卷」的错误），此时退化为 ``copy2``：行为正确，但每训练一次
+    就多占一份图片空间。``stats`` 用来把这件「静默退化」变得可见。
+    """
     dst.parent.mkdir(parents=True, exist_ok=True)
     if dst.exists():
         return True
     try:
         os.link(src, dst)
         return True
-    except OSError:
+    except OSError as exc:
         try:
             shutil.copy2(src, dst)
+            if stats is not None:
+                stats.note(src, dst, exc)
             return True
         except OSError:
             return False
@@ -579,6 +621,7 @@ async def export_dataset(
 
     multi_task = source_type == "project" and len({r["task_id"] for r in rows}) > 1
     used_paths: set[str] = set()
+    link_stats = _LinkStats()
     manifest_frames: list[dict] = []
     shape_count = 0
     skipped_shapes = 0
@@ -612,7 +655,7 @@ async def export_dataset(
         lbl_rel = Path(*[p for p in (rel_dir, split, f"{Path(rel_name).stem}.txt") if p])
         img_dst = export_dir / "images" / img_rel
         lbl_dst = export_dir / "labels" / lbl_rel
-        if not _link_or_copy(src, img_dst):
+        if not _link_or_copy(src, img_dst, link_stats):
             continue
         written.append(img_dst)
 
@@ -691,9 +734,14 @@ async def export_dataset(
                 + (f"  Skipped: {skipped_shapes}" if skipped_shapes else ""),
                 "",
                 "This archive contains annotations only (data.yaml / classes.txt /",
-                "labels/** / manifest.json). The images are not packed: they live next",
-                "to this dataset on the machine that exported it (hard links into the",
-                "content-addressed store), so you can train directly with:",
+                "labels/** / manifest.json). The images are not packed: they stay in",
+                "AIHUB's content-addressed store, hard-linked from the dataset folder",
+                "on the server that produced it.",
+                "",
+                "Note: a *training* run re-exports this same layout and deletes the",
+                "folder as soon as the run reaches a final state (weights and logs stay",
+                "in runs/run_<id>/). Only a manual dataset export keeps its folder; for",
+                "that case you can train from it directly:",
                 "",
                 "  yolo train data=<absolute path of this folder>/data.yaml",
                 "",
@@ -745,6 +793,18 @@ async def export_dataset(
                 continue
             compress = zipfile.ZIP_STORED if file.suffix.lower() in IMAGE_EXTS else zipfile.ZIP_DEFLATED
             zf.write(file, rel.as_posix(), compress_type=compress)
+
+    if link_stats.copied_files:
+        # 汇总一条：跨盘时每张图都退化，逐条告警没意义，运维只需要知道规模与根因
+        logger.warning(
+            "导出 %s：%d/%d 张图片是复制而非硬链接，约 %.1f MB；"
+            "空间会随训练次数线性增长。首次失败原因：%s",
+            slug,
+            link_stats.copied_files,
+            image_count,
+            link_stats.copied_bytes / 1048576,
+            link_stats.first_error,
+        )
 
     return ExportResult(
         name=zip_name,

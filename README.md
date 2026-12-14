@@ -110,6 +110,7 @@ docker compose exec server aihub doctor                  # 访问地址、内置
 | 数据目录 | 根 `.env` 里显式两行：`AIHUB_DATA_DIR=./server/data`、`AIHUB_SHARE_DIR=./server/share`，相对路径以仓库根为基准。备份即拷贝目录；生产建议改 `/srv/aihub/data` |
 | 数据库 | `db` 使用 `POSTGRES_HOST_AUTH_METHOD: trust`，不发布 5432、仅 compose 网络内可达，`.env` 无需 `POSTGRES_PASSWORD`。数据在 named volume `aihub-db-data`，`down -v` 会清库，备份用 `pg_dump`；若该 volume 曾以口令初始化，`pg_hba.conf` 不会自动转 trust，需 `down -v` 重建或进容器修改 |
 | 端口 | 对外仅 `AIHUB_PUBLIC_PORT`（默认 8080）。server 监听 8091，不发布到宿主，只有 `ui` 容器可连 |
+| 磁盘回收 | 训练进入终态后自动删掉该次训练的导出目录（数据集 `manifest.json` 留一份到 `runs/run_<id>/`），图片按引用回收；兜底每 0/12 点跑一次。阈值 `STORAGE_ORPHAN_TTL_HOURS`（默认 24）与 `STORAGE_GC_GRACE_SECONDS`（默认 3600），手动执行 `aihub prune`（默认只预览，`--apply` 才删） |
 | 构建源 | `UV_INDEX`（默认清华，阿里源已在 `.env.example` 里注释备选）只作用于 `docker compose build`；torch / torchvision 不受它影响，由 `server/pyproject.toml` 的 `pytorch-cu130` 显式索引钉死 |
 | 迁移旧数据 | 全栈使用独立 postgres 容器，与宿主机数据库无关。搬运方式：宿主机 `pg_dump` → `docker compose exec -T db psql` |
 
@@ -140,6 +141,15 @@ docker compose up -d --build ui        # 只改前端
 docker compose down                    # 停止；数据在宿主目录与 db 卷中
 docker compose down -v                 # 停止并清空数据库（数据目录不受影响）
 ```
+
+磁盘占用主要来自训练产物与数据集导出目录，回收有两层：
+
+```bash
+docker compose exec server aihub prune           # 预览：会删什么、能释放多少（dry-run）
+docker compose exec server aihub prune --apply   # 真正删除
+```
+
+训练结束后导出目录由后端自动清理（`runs/run_<id>/` 保留权重与日志）；`prune` 用来收历史遗留与孤儿，顺序是「导出目录 → 孤儿 run → 孤儿图片」——导出目录里是图片的硬链接，不先删它，图片的空间释放不出来。
 
 ## 功能
 

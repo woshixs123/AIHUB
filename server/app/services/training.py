@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.i18n import LocalizedError, get_locale, translate
 from app.models import Dataset, Project, TrainingRun, User
-from app.services import base_models, task_state, yolo
+from app.services import base_models, reclaim, task_state, yolo
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
@@ -339,6 +339,10 @@ async def sync_run(db: AsyncSession, run: TrainingRun) -> TrainingRun:
         run.status = "failed"
         run.ended_at = datetime.now(UTC)
     await db.commit()
+    if run.status in ("finished", "failed"):
+        # 终态一到就回收导出目录（图片是硬链接，先删它才谈得上释放空间）。
+        # 这一步不抛异常、也不改终态：清理失败只是留下孤儿目录，兜底任务会再扫。
+        await reclaim.cleanup_run_export(db, run)
     return run
 
 
@@ -365,6 +369,9 @@ async def cancel_run(db: AsyncSession, run: TrainingRun) -> TrainingRun:
     run.ended_at = datetime.now(UTC)
     await db.commit()
     await db.refresh(run)
+    # 取消是「人点了按钮」，等子进程真正退出再删导出目录（最多 10s）：
+    # ultralytics 收尾时还在写 labels/*.cache，抢删会让它打一堆无意义的报错。
+    await reclaim.cleanup_run_export(db, run, wait_seconds=10.0)
     return run
 
 
@@ -541,6 +548,8 @@ async def watch_loop() -> None:
                             run.message = translate("training.process_gone")
                             run.ended_at = datetime.now(UTC)
                             await session.commit()
+                            # 进程已经没了，导出目录不会再有写入者：直接回收
+                            await reclaim.cleanup_run_export(session, run)
             task_state.mark("training_watch")
         except asyncio.CancelledError:
             raise

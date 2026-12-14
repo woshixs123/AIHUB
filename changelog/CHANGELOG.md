@@ -7,6 +7,18 @@
 
 ### 变更
 
+- 磁盘回收补齐三条线（`services/reclaim.py`，定时任务与 `aihub prune` 共用）：
+  训练进入终态后删除该次训练的导出目录并删掉 `datasets` 行（`manifest.json` 留一份到
+  `runs/run_<id>/`，权重、日志、曲线不动）；孤儿导出目录与孤儿 `run_<id>/` 按 TTL
+  兜底清理；`data/images` 下无 `assets` 引用的图片按宽限期回收。顺序固定为
+  「导出目录 → 孤儿 run → 图片」，因为导出目录里的 `images/` 是图片的硬链接，
+  不先删它，图片占的空间释放不出来。新增 `aihub prune`（默认 dry-run，`--apply` 才删）。
+- `DELETE /trainings/{id}` 改为同时删除 `runs/run_<id>/`；训练仍在跑时返回 409。
+- 硬链接跨盘退化不再静默：`_link_or_copy` 首次回退打一条带 src/dst/errno 的 warning，
+  导出结束再打一条「N 张图复制、约 X MB」的汇总；`aihub doctor` 新增「磁盘布局」，
+  比较数据目录与导出目录的 `st_dev`，不同则提示空间会随训练次数线性增长。
+- `storage.save_image` 去重命中时刷新文件 mtime，避免「老文件被重新引用」时被图片
+  GC 抢在 `assets` 行落库之前删掉。
 - 根 `.env` 收敛为六段（访问地址 / 数据库 / 认证 / 数据目录 / 构建期源与代理 /
   管理员命令备注），必改项只剩 `JWT_SECRET`。新增 `AIHUB_PUBLIC_IP` 与
   `AIHUB_PUBLIC_PORT`：`aihub doctor` 与启动日志打印可直接点开的访问地址，

@@ -86,6 +86,15 @@ class Settings(BaseSettings):
     models_root: str = str(BACKEND_DIR / "data" / "models")
     covers_root: str = str(BACKEND_DIR / "data" / "covers")  # 模型卡片封面图（可被管理员替换）
 
+    # ---- 磁盘回收（services/reclaim.py；定时任务与 aihub prune 共用）----
+    # storage_orphan_ttl_hours：孤儿导出目录 / 孤儿 run 目录「多久没被碰过才删」。
+    #   留 24h 是给「训练刚结束、子进程还在收尾」「有人手工进去看文件」留缓冲。
+    # storage_gc_grace_seconds：图片文件 mtime 距今不足这么多秒就不动。
+    #   覆盖的是「文件已落盘、assets 行还没提交」那段窗口——宁可少删，不能删错。
+    # 两者都可以用同名大写环境变量覆盖（STORAGE_ORPHAN_TTL_HOURS / STORAGE_GC_GRACE_SECONDS）。
+    storage_orphan_ttl_hours: int = 24
+    storage_gc_grace_seconds: int = 3600
+
     # 系统自带权重（SAM2 + YOLO11 十个）：**烘在镜像里**，不随用户数据卷走。
     # 对齐上游 CVAT：内置模型在 serverless 镜像构建期就把权重下到 /opt/nuclio 下
     # （cvat-src/serverless/pytorch/facebookresearch/sam/nuclio/function.yaml:51-56），

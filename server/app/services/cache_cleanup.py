@@ -174,7 +174,7 @@ def _seconds_until_next_run(now: datetime | None = None) -> float:
 
 async def schedule_loop() -> None:
     """按 ``"0 0,12 * * *"`` 定时触发导出缓存清理（CVAT 由 cron 进程调起）。"""
-    from app.services import task_state
+    from app.services import reclaim, task_state
 
     while True:
         try:
@@ -187,3 +187,14 @@ async def schedule_loop() -> None:
         except Exception as exc:
             logger.exception("导出缓存清理失败")
             task_state.mark("export_cache_cleanup", ok=False, detail=str(exc))
+
+        # 磁盘回收（导出目录 / 孤儿 run / 孤儿图片，见 services/reclaim.py）与
+        # zip 清理同一时刻跑，但状态分开记：zip 清理失败不该让回收被跳过，反之亦然。
+        try:
+            summary = await reclaim.run_reclaim(apply=True)
+            task_state.mark("storage_reclaim", detail=summary.brief())
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.exception("磁盘回收失败")
+            task_state.mark("storage_reclaim", ok=False, detail=str(exc))

@@ -609,6 +609,10 @@ def cmd_doctor(_: argparse.Namespace) -> int:
     if busy:
         print("         若是本服务在跑，属正常；否则用 --port 换一个")
 
+    step("磁盘布局")
+    for level, message in disk_layout_notes():
+        print(f"  [{level}] {message}")
+
     step("内置模型（镜像层）")
     # 只读检查：内置权重应由镜像构建期写好；本机开发用 aihub fetch-builtin 补。
     # 这里不自动下载——运行期往数据卷写系统权重正是这次改造要消除的行为。
@@ -704,6 +708,107 @@ def cmd_fetch_builtin(args: argparse.Namespace) -> int:
     return 0
 
 
+def disk_layout_notes() -> list[tuple[str, str]]:
+    """磁盘布局体检结果，返回 [(级别, 文案)]。
+
+    导出目录里的图片是**硬链接**（services/yolo.py::_link_or_copy）。跨文件系统时
+    ``os.link`` 会失败并静默退化为 ``copy2``：功能正常，但每训练一次就多一份图片，
+    空间随训练次数线性增长，而且删掉导出目录也释放不回来。所以这里比较两个目录的
+    ``st_dev``：同一个设备号才说明硬链接真的生效。
+
+    级别沿用 doctor 现有约定：``[ok]`` / ``[失败]`` / ``[占用]`` / ``[提示]``；
+    跨盘是「能跑但会浪费空间」，用 ``[注意]``（= 警告）。
+    """
+    notes: list[tuple[str, str]] = []
+    for label, root in (
+        ("数据目录", settings.data_root),
+        ("导出目录", settings.datasets_root),
+    ):
+        if not Path(root).is_dir():
+            notes.append(("缺失", f"{label}：{root}（执行 aihub init 建目录）"))
+    try:
+        data_dev = os.stat(settings.data_root).st_dev
+        datasets_dev = os.stat(settings.datasets_root).st_dev
+    except OSError:
+        notes.append(("注意", "目录不可读，跳过同文件系统检查"))
+        return notes
+    if data_dev == datasets_dev:
+        notes.append(("ok", "数据与导出在同一文件系统：导出走硬链接，不额外占空间"))
+    else:
+        notes.append(
+            (
+                "注意",
+                "数据与导出不在同一文件系统"
+                f"（dev {data_dev} ≠ {datasets_dev}）："
+                "硬链接会退化为复制，空间会随训练次数线性增长",
+            )
+        )
+        notes.append(
+            ("注意", "修法：让导出目录与数据目录同盘（容器里两者都在 /app/data 下，无需处理）")
+        )
+    return notes
+
+
+def cmd_prune(args: argparse.Namespace) -> int:
+    """回收磁盘：历史导出目录 → 孤儿 run 目录 → 孤儿图片（默认 dry-run）。
+
+    与定时任务（services/cache_cleanup.py 每天 0/12 点）共用
+    ``services/reclaim.py::run_reclaim``，所以「命令行看到会删什么」就是
+    「定时任务会删什么」。
+    """
+    from app.services import reclaim
+
+    apply = bool(getattr(args, "apply", False))
+    step("磁盘回收" + ("（apply，真正删除）" if apply else "（dry-run，不删任何文件）"))
+    info(f"导出目录：{settings.datasets_root}")
+    info(f"训练产物：{settings.training_root}")
+    info(f"图片目录：{Path(settings.data_root) / 'images'}")
+    info(
+        f"阈值：孤儿目录 {settings.storage_orphan_ttl_hours} 小时未变动才删、"
+        f"图片宽限期 {settings.storage_gc_grace_seconds} 秒"
+    )
+    try:
+        summary = asyncio.run(reclaim.run_reclaim(apply=apply))
+    except Exception as exc:  # noqa: BLE001 - 数据库不可用等，直接报错退出
+        fail(f"回收失败（未删除任何文件）：{type(exc).__name__}: {exc}")
+        return 1
+
+    if summary.error:
+        # 图片 GC 在 DB 查询失败时整轮放弃：其它两类仍按规则执行，这里如实说明
+        print(f"  [注意] 图片回收已跳过：{summary.error}")
+    for label, items in (
+        ("历史导出目录", summary.export_dirs),
+        ("孤儿 run 目录", summary.run_dirs),
+        ("孤儿图片", summary.images),
+    ):
+        print(f"  {label}：{len(items)} 个，{_human_bytes(sum(i.size for i in items))}")
+        for item in items[:20]:
+            note = f"（{item.note}）" if item.note else ""
+            print(f"    {item.path}{note}  {_human_bytes(item.size)}")
+        if len(items) > 20:
+            print(f"    … 其余 {len(items) - 20} 个省略")
+    print(
+        f"  合计：{summary.total_count} 项，"
+        f"{_human_bytes(summary.total_bytes)}"
+        + ("（已删除）" if apply else "（预计可释放）")
+    )
+    if not apply:
+        info("以上是预计值：硬链接只有 link count 归零才真正释放，导出目录会先删，图片随后才算。")
+        info("确认后执行 aihub prune --apply")
+    elif summary.total_count == 0:
+        info("没有可回收的内容")
+    return 0
+
+
+def _human_bytes(size: int) -> str:
+    value = float(max(0, size))
+    for unit in ("B", "KB", "MB", "GB"):
+        if value < 1024 or unit == "GB":
+            return f"{value:.0f} B" if unit == "B" else f"{value:.1f} {unit}"
+        value /= 1024
+    return f"{value:.1f} GB"
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="aihub",
@@ -764,6 +869,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_fetch.add_argument("--force", action="store_true", help="已存在的也重新下载")
     p_fetch.set_defaults(func=cmd_fetch_builtin)
+
+    # 磁盘回收：默认 dry-run，只有显式 --apply 才删（误删不可回滚，宁可多点一步）
+    p_prune = sub.add_parser(
+        "prune", help="回收磁盘：历史导出目录、孤儿 run 目录、孤儿图片（默认只预览）"
+    )
+    p_prune.add_argument("--apply", action="store_true", help="真正删除（不加则只打印计划）")
+    p_prune.set_defaults(func=cmd_prune)
     return parser
 
 
