@@ -72,7 +72,10 @@ services:
       # 改成 trust 不会生效，需要 `docker compose down -v` 重建（会清库）或进容器改 pg_hba。
       POSTGRES_HOST_AUTH_METHOD: trust
     volumes:
-      - aihub-db-data:/var/lib/postgresql/data
+      # PostgreSQL 18 起官方镜像改了数据目录约定：挂载点必须是 /var/lib/postgresql，
+      # 数据由镜像自己落到其下的 <大版本>/docker 子目录。挂到 /var/lib/postgresql/data
+      # 会被判定为「旧版本残留」而直接拒绝启动（docker-library/postgres#1259）。
+      - aihub-db-data:/var/lib/postgresql
     healthcheck:
       # $$ 是 compose 的转义：把 $ 原样交给容器里的 shell，读容器自身环境变量
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
@@ -156,7 +159,9 @@ services:
       server:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O- http://127.0.0.1:8080/ >/dev/null 2>&1 || exit 1"]
+      # 站点配置刻意把 Host 为 127.0.0.1 / localhost 的请求回 404（防止邮件链接指向本机），
+      # 容器内探活必须带 Host 头绕过这条规则，否则永远 unhealthy。
+      test: ["CMD-SHELL", "wget -q --header='Host: aihub.local' -O- http://127.0.0.1:8080/ >/dev/null 2>&1 || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 5
