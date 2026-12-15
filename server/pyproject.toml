@@ -83,6 +83,23 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 
+# ---------------------------------------------------------------- 依赖覆盖
+#
+# ultralytics 硬依赖 opencv-python（GUI 版），本项目自己声明的是
+# opencv-python-headless。两者是不同的 PyPI 包，但共用导入名 cv2、解包到同一个
+# site-packages/cv2/，谁后写入谁生效，构建结果不确定；GUI 版还依赖 libGL.so.1 /
+# libxcb.so.1 等系统库，而 Dockerfile.server 基于 python:slim、全程没有 apt-get，
+# 一旦它生效就会在构建期 import cv2 时报
+#   libxcb.so.1: cannot open shared object file
+#
+# uv 没有"排除传递依赖"的能力（override-dependencies 只能覆盖同名包），所以给
+# opencv-python 挂一个永假的 marker（python_version < '0'）：ultralytics 的请求
+# 在解析阶段就被判定为不适用，cv2 由 headless 独家提供。效果等价于 CVAT 只保留
+# 一个 cv2 提供者，且不引入任何系统库依赖。
+# 若将来 uv 提供官方的依赖排除写法，可替换为官方语法。
+[tool.uv]
+override-dependencies = ["opencv-python-headless", "opencv-python; python_version < '0'"]
+
 # ---------------------------------------------------------------- 训练依赖的源
 #
 # PyPI 上的 torch 在 Windows 是 CPU-only 轮子（Linux 才是 CUDA 版）。也就是说
