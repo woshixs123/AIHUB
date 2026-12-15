@@ -29,7 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.v1 import trainings
 from app.cli import disk_layout_notes as cli_layout_probe
 from app.core.config import settings
-from app.models import Asset, Dataset, Task, TrainingRun, User
+from app.models import Asset, Dataset, Project, Task, TrainingRun, User
 from app.services import reclaim, storage, training, yolo
 
 # --------------------------------------------------------------------------- #
@@ -468,9 +468,17 @@ async def test_sweep_skips_fresh_running_and_library_entities(
     db_session.add(
         TrainingRun(name="r", status="running", dataset_id=dataset.id, config={})
     )
-    # 数据集库实体：有 datasets 行但没有任何训练引用它
+    # 数据集库实体：有 datasets 行、来源项目仍在，但没有任何训练引用它
+    library_project = Project(name="library-project")
+    db_session.add(library_project)
+    await db_session.flush()
     db_session.add(
-        Dataset(name="lib.zip", source_type="project", source_id=3, export_dir=str(library))
+        Dataset(
+            name="lib.zip",
+            source_type="project",
+            source_id=library_project.id,
+            export_dir=str(library),
+        )
     )
     await db_session.commit()
 

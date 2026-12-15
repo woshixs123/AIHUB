@@ -31,15 +31,16 @@ import re
 import shutil
 import stat
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.models import Asset, Dataset, TrainingRun
+from app.models import Asset, Dataset, Project, Task, TrainingRun
 
 logger = logging.getLogger(__name__)
 
@@ -69,12 +70,33 @@ class PruneItem:
 
 
 @dataclass
+class DatasetPruneItem:
+    """一条孤儿 datasets 行（来源项目/任务已不存在）及其导出目录。
+
+    ``size`` 沿用回收账本的「实际可释放」口径（硬链接可能让删除目录本身释放不多）；
+    ``actual_size`` / ``files`` 是目录里文件的总大小与个数，供人工确认报表展示。
+    """
+
+    dataset_id: int
+    name: str
+    source_type: str
+    source_id: int
+    path: Path | None
+    size: int = 0
+    actual_size: int = 0
+    files: int = 0
+    note: str = ""
+    deleted: bool = False
+
+
+@dataclass
 class PruneSummary:
     """一轮回收的完整结果，供 CLI 打印与日志使用。"""
 
     applied: bool = False
     export_dirs: list[PruneItem] = field(default_factory=list)
     run_dirs: list[PruneItem] = field(default_factory=list)
+    datasets: list[DatasetPruneItem] = field(default_factory=list)
     images: list[PruneItem] = field(default_factory=list)
     error: str = ""
 
@@ -84,19 +106,26 @@ class PruneSummary:
 
     @property
     def total_count(self) -> int:
-        return len(self.export_dirs) + len(self.run_dirs) + len(self.images)
+        return (
+            len(self.export_dirs)
+            + len(self.run_dirs)
+            + len(self.datasets)
+            + len(self.images)
+        )
 
     @property
     def total_bytes(self) -> int:
         return sum(
-            i.size for i in (*self.export_dirs, *self.run_dirs, *self.images)
+            i.size
+            for i in (*self.export_dirs, *self.run_dirs, *self.datasets, *self.images)
         )
 
     def brief(self) -> str:
         """一行摘要，写进 task_state / 日志。"""
         return (
             f"导出目录 {len(self.export_dirs)} 个、run 目录 {len(self.run_dirs)} 个、"
-            f"图片 {len(self.images)} 个，释放 {_human(self.total_bytes)}"
+            f"孤儿数据集 {len(self.datasets)} 条、图片 {len(self.images)} 个，"
+            f"释放 {_human(self.total_bytes)}"
         )
 
 
@@ -353,6 +382,59 @@ async def cleanup_run_export(
             pass
 
 
+# --------------------------------------------------------------------------- 数据集联动清理
+async def cleanup_datasets_for_sources(
+    db: AsyncSession, source_type: str, source_ids: Sequence[int]
+) -> int:
+    """删除项目/任务时联动清理其 datasets 行与导出目录（方案 A）。
+
+    **顺序固定**：先用 ``remove_dir`` 做安全校验（越界、符号链接一律拒绝）并删目录，
+    成功后再删 datasets 行——反过来会让「行没了、目录还在」变成孤儿。目录不安全或
+    删除失败时保留数据集行（交给人工 / prune 兜底），不当作成功。
+    若数据集仍被任一 ``training_runs.dataset_id`` 引用，跳过并记 warning：训练记录
+    仍在用它，删掉会让训练页的下载与回看失效。
+
+    不提交事务：调用方（delete_project / delete_task）随后在同一次 commit 里提交。
+    """
+    ids = [int(value) for value in source_ids]
+    if not ids:
+        return 0
+    datasets = list(
+        await db.scalars(
+            select(Dataset)
+            .where(Dataset.source_type == source_type, Dataset.source_id.in_(ids))
+            .order_by(Dataset.id)
+        )
+    )
+    root = Path(settings.datasets_root)
+    removed_rows = 0
+    for dataset in datasets:
+        referenced_by = await db.scalar(
+            select(TrainingRun.id).where(TrainingRun.dataset_id == dataset.id).limit(1)
+        )
+        if referenced_by is not None:
+            logger.warning(
+                "数据集 %s 仍被训练 %s 引用，跳过清理（保留数据集行与导出目录）",
+                dataset.id,
+                referenced_by,
+            )
+            continue
+        export_dir = (dataset.export_dir or "").strip()
+        if export_dir:
+            removed = remove_dir(Path(export_dir), root)
+            if removed is None:
+                logger.warning(
+                    "数据集 %s 的导出目录越界、为符号链接或删除失败，保留数据集行：%s",
+                    dataset.id,
+                    export_dir,
+                )
+                continue
+            logger.info("删除数据集 %s 的导出目录（%d 个文件）", dataset.id, removed[0])
+        await db.delete(dataset)
+        removed_rows += 1
+    return removed_rows
+
+
 # --------------------------------------------------------------------------- 孤儿扫描
 @dataclass
 class _DbState:
@@ -362,6 +444,11 @@ class _DbState:
     training_export_dirs: set[str] = field(default_factory=set)  # 被训练引用的导出目录
     active_export_dirs: set[str] = field(default_factory=set)  # 训练还在跑的那几个
     run_ids: set[int] = field(default_factory=set)
+    # 孤儿数据集判定：来源项目/任务是否还在、已被哪些训练引用
+    project_ids: set[int] = field(default_factory=set)
+    task_ids: set[int] = field(default_factory=set)
+    dataset_rows: list[tuple[int, str, str, int, str]] = field(default_factory=list)
+    referenced_dataset_ids: set[int] = field(default_factory=set)
 
 
 def _key(path: str | Path) -> str:
@@ -380,18 +467,33 @@ def _key(path: str | Path) -> str:
 
 async def _load_db_state(db: AsyncSession) -> _DbState:
     state = _DbState()
-    rows = await db.execute(select(Dataset.id, Dataset.export_dir))
+    state.project_ids = {int(v) for v in (await db.scalars(select(Project.id))).all()}
+    state.task_ids = {int(v) for v in (await db.scalars(select(Task.id))).all()}
+    rows = await db.execute(
+        select(
+            Dataset.id,
+            Dataset.name,
+            Dataset.source_type,
+            Dataset.source_id,
+            Dataset.export_dir,
+        )
+    )
     dataset_dirs: dict[int, str] = {}
-    for dataset_id, export_dir in rows.all():
+    for dataset_id, name, source_type, source_id, export_dir in rows.all():
+        state.dataset_rows.append(
+            (int(dataset_id), name, source_type, int(source_id), export_dir or "")
+        )
         if export_dir:
             key = _key(export_dir)
-            dataset_dirs[dataset_id] = key
+            dataset_dirs[int(dataset_id)] = key
             state.export_dirs.add(key)
     runs = await db.execute(
         select(TrainingRun.id, TrainingRun.dataset_id, TrainingRun.status)
     )
     for run_id, dataset_id, status in runs.all():
         state.run_ids.add(int(run_id))
+        if dataset_id is not None:
+            state.referenced_dataset_ids.add(int(dataset_id))
         if dataset_id in dataset_dirs:
             state.training_export_dirs.add(dataset_dirs[dataset_id])
             if status in ACTIVE_STATUSES:
@@ -473,6 +575,104 @@ def _sweep_run_dirs(
             item.note += f"，{files} 个文件"
             logger.info("清理孤儿 run 目录 %s（%d 个文件，释放 %s）", target, files, _human(freed))
         summary.run_dirs.append(item)
+
+
+def _tree_stats(path: Path) -> tuple[int, int]:
+    """目录下普通文件的 (个数, 总字节)（不跟随符号链接，按目录项统计不去重硬链接）。"""
+    files = 0
+    total = 0
+    for _file, st in _walk_files(path):
+        if stat.S_ISLNK(st.st_mode):
+            continue
+        files += 1
+        total += st.st_size
+    return files, total
+
+
+def _sweep_orphan_datasets(
+    state: _DbState, summary: PruneSummary, ledger: ByteLedger | None
+) -> list[int]:
+    """扫孤儿 datasets 行：来源项目/任务已不存在、且不被任何训练引用。
+
+    dry-run 只列出（不删目录、不改库）；apply 时先经 ``remove_dir`` 安全校验删导出
+    目录，再返回待删的行 id（由调用方在同轮里删库）。越界 / 符号链接的目录直接拒绝
+    并保留行（与 delete_project 联动清理同一口径），不进汇总避免污染「将删除」清单。
+    """
+    root = Path(settings.datasets_root)
+    ids_to_delete: list[int] = []
+    for ds_id, name, source_type, source_id, export_dir in state.dataset_rows:
+        if source_type == "project":
+            alive = source_id in state.project_ids
+        elif source_type == "task":
+            alive = source_id in state.task_ids
+        else:
+            alive = True
+        if alive:
+            continue
+        if ds_id in state.referenced_dataset_ids:
+            logger.warning(
+                "数据集 %s 的来源 %s/%s 已不存在，但仍被训练记录引用，跳过清理",
+                ds_id,
+                source_type,
+                source_id,
+            )
+            continue
+
+        item = DatasetPruneItem(
+            dataset_id=ds_id,
+            name=name,
+            source_type=source_type,
+            source_id=source_id,
+            path=Path(export_dir) if export_dir else None,
+            note="来源项目已不存在" if source_type == "project" else "来源任务已不存在",
+        )
+        if export_dir:
+            path = Path(export_dir)
+            target = resolve_inside(path, root)
+            if target is None:
+                logger.warning(
+                    "孤儿数据集 %s 的导出目录越界或为符号链接，跳过清理：%s",
+                    ds_id,
+                    export_dir,
+                )
+                continue
+            if summary.applied:
+                actual_files, actual_bytes = (
+                    _tree_stats(target) if target.exists() else (0, 0)
+                )
+                removed = remove_dir(path, root)
+                if removed is None:
+                    logger.warning("孤儿数据集 %s 的导出目录拒绝删除：%s", ds_id, export_dir)
+                    continue
+                item.size = removed[1]
+                item.actual_size = actual_bytes
+                item.files = actual_files
+                item.note += f"，{removed[0]} 个文件"
+                item.deleted = True
+                ids_to_delete.append(ds_id)
+            else:
+                if target.exists():
+                    item.files, item.actual_size = _tree_stats(target)
+                    item.size = estimate_tree(target, ledger) if ledger is not None else 0
+                else:
+                    item.note += "，导出目录不存在"
+            summary.datasets.append(item)
+        else:
+            if summary.applied:
+                item.deleted = True
+                ids_to_delete.append(ds_id)
+            else:
+                item.note += "，无导出目录"
+            summary.datasets.append(item)
+    return ids_to_delete
+
+
+async def _delete_dataset_rows(db: AsyncSession, ids: list[int]) -> int:
+    if not ids:
+        return 0
+    result = await db.execute(delete(Dataset).where(Dataset.id.in_(ids)))
+    await db.commit()
+    return int(result.rowcount or 0)
 
 
 # --------------------------------------------------------------------------- 图片 GC
@@ -586,9 +786,18 @@ async def run_reclaim(
             state, candidates, referenced = await _collect(db)
 
     # 文件系统操作放线程里：目录可能是几万个文件的导出集。
-    # dry-run 的字节账本跨三个阶段共享，才能反映「先删导出目录、图片的 nlink
+    # dry-run 的字节账本跨四个阶段共享，才能反映「先删导出目录、图片的 nlink
     # 才会降下来」这件事；apply 模式按真实 unlink 时的 nlink 统计，不需要账本。
     ledger = None if apply else ByteLedger()
+    orphan_ids = await asyncio.to_thread(_sweep_orphan_datasets, state, summary, ledger)
+    if apply and orphan_ids:
+        if session is not None:
+            await _delete_dataset_rows(session, orphan_ids)
+        else:
+            from app.db.base import async_session_factory
+
+            async with async_session_factory() as db:
+                await _delete_dataset_rows(db, orphan_ids)
     await asyncio.to_thread(_sweep_export_dirs, state, ttl, summary, ledger)
     await asyncio.to_thread(_sweep_run_dirs, state, ttl, summary, ledger)
     if candidates:

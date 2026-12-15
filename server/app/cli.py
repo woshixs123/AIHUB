@@ -787,6 +787,23 @@ def cmd_prune(args: argparse.Namespace) -> int:
             print(f"    {item.path}{note}  {_human_bytes(item.size)}")
         if len(items) > 20:
             print(f"    … 其余 {len(items) - 20} 个省略")
+    dataset_bytes = sum(i.size for i in summary.datasets)
+    print(f"  孤儿数据集行：{len(summary.datasets)} 条，{_human_bytes(dataset_bytes)}")
+    for item in summary.datasets[:20]:
+        where = str(item.path) if item.path is not None else "（无导出目录）"
+        note = f"（{item.note}）" if item.note else ""
+        total = item.actual_size or item.size
+        detail = f"共 {_human_bytes(total)}"
+        if item.files:
+            detail += f" / {item.files} 文件"
+        if item.size != total:
+            detail += f"，实际可释放 {_human_bytes(item.size)}"
+        print(
+            f"    dataset #{item.dataset_id} {item.name} "
+            f"[{item.source_type}/{item.source_id}]  {where}{note}  {detail}"
+        )
+    if len(summary.datasets) > 20:
+        print(f"    … 其余 {len(summary.datasets) - 20} 条省略")
     print(
         f"  合计：{summary.total_count} 项，"
         f"{_human_bytes(summary.total_bytes)}"

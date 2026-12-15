@@ -14,6 +14,7 @@ from app.models import AnnotationGuide, Job, Project, Task
 from app.schemas.common import Page
 from app.schemas.engine import TaskCreate, TaskOut, TaskUpdate
 from app.services import guides as guide_storage
+from app.services import reclaim
 from app.services.access import require_users_exist
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -169,6 +170,8 @@ async def delete_task(task_id: int, db: DbSession, user: CurrentUser) -> None:
     task = await _get_visible_task(task_id, db, user)
     if user.role != "superuser" and task.owner_id != user.id:
         raise api_error(status.HTTP_403_FORBIDDEN, "common.delete_owner_only")
+    # datasets 方案 A：先删导出目录（安全校验后）再删行；仍被训练引用的跳过并记 warning
+    await reclaim.cleanup_datasets_for_sources(db, "task", [task.id])
     # 指南与图片随任务级联删除：DB 行由 FK 处理，磁盘文件在这里清
     guide_ids = list(await db.scalars(select(AnnotationGuide.id).where(AnnotationGuide.task_id == task.id)))
     if guide_ids:

@@ -14,6 +14,7 @@ from app.models import AnnotationGuide, Project, Task, TrainingRun
 from app.schemas.common import Page
 from app.schemas.engine import ProjectCreate, ProjectOut, ProjectUpdate
 from app.services import guides as guide_storage
+from app.services import reclaim
 from app.services.access import require_users_exist
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -158,6 +159,10 @@ async def delete_project(project_id: int, db: DbSession, user: CurrentUser) -> N
 
     # 项目下的指南（项目本身 + 其任务上的）随级联删除：DB 行由 FK 处理，磁盘文件在这里清
     task_ids = list(await db.scalars(select(Task.id).where(Task.project_id == project.id)))
+    # datasets 方案 A：删项目（含其任务）时联动清导出目录再删行；仍被训练引用的跳过并记 warning
+    await reclaim.cleanup_datasets_for_sources(db, "project", [project.id])
+    if task_ids:
+        await reclaim.cleanup_datasets_for_sources(db, "task", task_ids)
     guide_conditions = [AnnotationGuide.project_id == project.id]
     if task_ids:
         guide_conditions.append(AnnotationGuide.task_id.in_(task_ids))
