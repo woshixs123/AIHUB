@@ -128,11 +128,14 @@ interface Props {
     onDownloadWeights: (run: TrainingRun) => void;
     onDelete: (run: TrainingRun) => void;
     exporting: boolean;
+    // 只有发起人本人或管理员能停止 / 删除（后端 _require_run_owner 同口径）
+    canManage: boolean;
 }
 
 export default function TrainingItem(props: Readonly<Props>): JSX.Element {
     const {
         run, onOpen, onLog, onCancel, onExportOnnx, onDownloadWeights, onDelete, exporting,
+        canManage,
     } = props;
     const { t } = useTranslation();
 
@@ -174,7 +177,8 @@ export default function TrainingItem(props: Readonly<Props>): JSX.Element {
         {
             key: 'cancel',
             label: t('Cancel'),
-            disabled: !active,
+            // 不是自己的训练就置灰（不是隐藏）：按钮忽隐忽现比置灰更让人以为卡了
+            disabled: !active || !canManage,
             onClick: () => onCancel(run),
         },
         { type: 'divider' as const },
@@ -182,7 +186,7 @@ export default function TrainingItem(props: Readonly<Props>): JSX.Element {
             key: 'delete',
             label: t('Delete'),
             danger: true,
-            disabled: active,
+            disabled: active || !canManage,
             onClick: () => onDelete(run),
         },
     ];

@@ -38,13 +38,16 @@ interface Props {
     onExportOnnx: (run: TrainingRun) => void;
     onDownloadWeights: (run: TrainingRun) => void;
     exporting: boolean;
+    // 只有发起人本人或管理员能停止 / 删除（与列表页同一个判定，见 trainings-page.tsx）
+    canManage: boolean;
     // 卡片上点「日志」直接落到日志页签，点卡片本体从概览看起
     initialTab?: 'overview' | 'curves' | 'log';
 }
 
 export default function TrainingDetailModal(props: Readonly<Props>): JSX.Element {
     const {
-        run, onClose, onCancel, onDelete, onExportOnnx, onDownloadWeights, exporting, initialTab,
+        run, onClose, onCancel, onDelete, onExportOnnx, onDownloadWeights, exporting, canManage,
+        initialTab,
     } = props;
     const { t } = useTranslation();
     const [curves, setCurves] = useState<TrainingCurves | null>(null);
@@ -223,10 +226,14 @@ export default function TrainingDetailModal(props: Readonly<Props>): JSX.Element
                         {t('Export onnx')}
                     </Button>
                     {active && (
-                        <Button danger onClick={() => onCancel(run)}>{t('Cancel')}</Button>
+                        <Button danger onClick={() => onCancel(run)} disabled={!canManage}>
+                            {t('Cancel')}
+                        </Button>
                     )}
                     {!active && (
-                        <Button danger onClick={() => onDelete(run)}>{t('Delete')}</Button>
+                        <Button danger onClick={() => onDelete(run)} disabled={!canManage}>
+                            {t('Delete')}
+                        </Button>
                     )}
                 </Space>
             </Space>

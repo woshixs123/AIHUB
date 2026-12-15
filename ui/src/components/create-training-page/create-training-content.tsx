@@ -14,6 +14,7 @@
 // 与其让用户提交后吃一个 400，不如先告诉他没有卡。
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { useHistory } from 'react-router';
 import { Col, Row } from 'antd/lib/grid';
@@ -25,6 +26,7 @@ import Alert from 'antd/lib/alert';
 import Text from 'antd/lib/typography/Text';
 import message from 'antd/lib/message';
 import { getCore } from 'cvat-core-wrapper';
+import { CombinedState } from 'reducers';
 import ProjectSearchField from 'components/create-task-page/project-search-field';
 import AdvancedConfigurationForm, { ADVANCED_GROUPS } from './advanced-configuration-form';
 import ModelSelect from './model-select';
@@ -38,15 +40,35 @@ interface GpuState {
 
 type InputRef = React.ComponentRef<typeof Input>;
 
+// 「档位」= 权重名里的比例尺字母（yolo11n / yolo11m-seg / yolov8x / yolov9c …）。
+// 只用来决定「要不要提示 batch」，不参与任何校验：真正的判断在后端和 ultralytics。
+const BATCH_HINT_BY_SCALE: Record<string, string> = {
+    m: '8–12',
+    l: '4–6',
+    x: '2–4',
+};
+
+export function scaleOfBaseModel(name: string | null | undefined): string {
+    if (!name) return '';
+    const stem = name.trim().replace(/\.pt$/i, '').replace(/-(seg|pose|obb|cls)$/i, '');
+    return stem.slice(-1).toLowerCase();
+}
+
 export default function CreateTrainingContent(): JSX.Element {
     const { t } = useTranslation();
     const history = useHistory();
     const [form] = Form.useForm();
     const inputRef = useRef<InputRef>(null);
+    // 创建训练仅管理员；页面外壳已拦过一次，这里只用于决定要不要请求预填接口
+    const user = useSelector((state: CombinedState) => state.auth.user);
+    const isAdmin = !!user?.isStaff;
     // null = 还在探测。加载期间不显示任何 GPU 文案（有卡时也什么都不显示）
     const [gpu, setGpu] = useState<GpuState | null>(null);
     const [submitting, setSubmitting] = useState(false);
     const projectId = Form.useWatch<number | null | undefined>('project_id', form);
+    const baseModel = Form.useWatch<string | undefined>('base_model', form);
+    const scale = scaleOfBaseModel(baseModel);
+    const batchHint = BATCH_HINT_BY_SCALE[scale];
 
     useEffect(() => {
         let alive = true;
@@ -67,6 +89,33 @@ export default function CreateTrainingContent(): JSX.Element {
         inputRef.current?.focus();
         return () => { alive = false; };
     }, [t]);
+
+    // 预填「上次创建训练时的参数」（仅管理员，接口也要求管理员）。
+    // 静默：请求失败就保持下边 initialValues 里写死的默认值，页面上不加任何提示文字。
+    // 接口返回的已经是「已存值 + 内置默认值」合并后的完整参数，这里不做缺字段回退。
+    useEffect(() => {
+        if (!isAdmin) return undefined;
+        let alive = true;
+        (async () => {
+            try {
+                const res = await core.server.request('/api/trainings/defaults', {}) as {
+                    data?: { params?: Record<string, any> };
+                };
+                const params = res.data?.params;
+                // 响应回来之前用户已经动过表单 → 不覆盖他的输入
+                if (!alive || !params || form.isFieldsTouched()) return;
+                const next: Record<string, any> = { ...params };
+                // 接口里 val_split 是 0~0.9 的小数，这一栏在界面上是 0~90 的百分数
+                if (typeof next.val_split === 'number') {
+                    next.val_split = Number((next.val_split * 100).toFixed(4));
+                }
+                form.setFieldsValue(next);
+            } catch {
+                // 静默回退：initialValues 就是前端写死的默认值（50 / 640 / 8 / 20%）
+            }
+        })();
+        return () => { alive = false; };
+    }, [form, isAdmin]);
 
     const submit = useCallback(async (andOpen: boolean) => {
         let values: Record<string, any>;
@@ -214,6 +263,19 @@ export default function CreateTrainingContent(): JSX.Element {
                         </Col>
                     </Row>
                 </Col>
+
+                {batchHint && (
+                    // 提示，不是校验：不动用户填的 batch，也不阻止提交。
+                    // 数值按 imgsz=1024 估算（m/l/x 在 8G 卡上会直接 OOM），
+                    // 文案里明确写「估算」，避免被当成实测结论。
+                    <Col span={24} className='cvat-create-training-batch-hint'>
+                        <Text type='warning'>
+                            {t('Suggested batch for the {{scale}} variant at 1024 resolution: {{batch}} '
+                                + '(an estimate, not measured on every GPU; the value above is left unchanged)',
+                            { scale: scale.toUpperCase(), batch: batchHint })}
+                        </Text>
+                    </Col>
+                )}
 
                 <Col span={24}>
                     <AdvancedConfigurationForm />

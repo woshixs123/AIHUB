@@ -11,3 +11,9 @@ CHUNK_SIZE = 36
 
 # 前端按该类型选择解码器：imageset = zip 打包图片，video = mp4
 CHUNK_TYPE = "imageset"
+
+# `system_settings` 里存「上次成功创建训练时提交的参数」的键。
+# 三处引用：SCHEMA 定义（services/system_settings.py）、事务内写入
+# （services/training.py::create_run）、读取并补默认值（api/v1/trainings.py）。
+# 放在这里而不是任一侧，是因为 training ←→ system_settings 之间不能互相 import。
+TRAINING_LAST_PARAMS_KEY = "training.last_params"

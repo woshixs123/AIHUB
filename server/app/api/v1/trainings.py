@@ -8,15 +8,16 @@ from typing import Literal
 
 from fastapi import APIRouter, Query, status
 from fastapi.responses import FileResponse, PlainTextResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import func, select
 from starlette.concurrency import run_in_threadpool
 
-from app.api.deps import CurrentUser, DbSession
+from app.api.deps import CurrentUser, DbSession, SuperUser
 from app.core.config import settings
+from app.core.constants import TRAINING_LAST_PARAMS_KEY
 from app.core.i18n import api_error, api_error_from, translate
 from app.models import Project, TrainingRun, User
-from app.services import base_models, reclaim, training
+from app.services import base_models, reclaim, system_settings, training
 from app.services.access import get_visible_project
 
 logger = logging.getLogger(__name__)
@@ -33,6 +34,16 @@ ADVANCED_ARGS = (
     "hsv_h", "hsv_s", "hsv_v", "degrees", "translate", "scale", "shear", "perspective",
     "flipud", "fliplr", "mosaic", "mixup", "copy_paste",
 )
+
+# 「记住上次参数」用的键（system_settings 里的一条配置，定义在 core.constants）
+LAST_PARAMS_KEY = TRAINING_LAST_PARAMS_KEY
+
+# 需要被记住 / 回填的字段 = 表单里填过的全部参数。
+# 刻意不含三个：
+#   name       —— 每次训练的名字都不同，回填反而要改；
+#   project_id —— 也就是「数据集」，换个项目就该重选，不能沿用；
+#   device     —— 前端硬编码 "0"，用户改不了。
+PERSISTED_FIELDS = ("base_model", "epochs", "imgsz", "batch", "val_split", *ADVANCED_ARGS)
 
 
 class TrainRequest(BaseModel):
@@ -95,6 +106,58 @@ class TrainRequest(BaseModel):
         """只取显式给过值的白名单键。"""
         data = self.model_dump()
         return {key: data[key] for key in ADVANCED_ARGS if data.get(key) is not None}
+
+
+def _persisted_params(payload: TrainRequest) -> dict:
+    """写进 ``training.last_params`` 的快照。
+
+    只留用户真的给过值的字段：高级参数为 None 表示「用 ultralytics 默认」，
+    存成 null 与不存等价，去掉能让这条配置小一半。
+    """
+    data = payload.model_dump()
+    return {key: data[key] for key in PERSISTED_FIELDS if data.get(key) is not None}
+
+
+def _merge_defaults(stored: dict | None) -> dict:
+    """已存参数 + 内置默认值 → 完整参数（创建页预填用）。
+
+    兼容口径由产品定：**缺字段用默认值、多余字段忽略**。越界/类型不对的值
+    视同没存（只丢那一项，不整份丢弃），因此这里用「逐轮剔除报错字段」的写法，
+    而不是一次性全盘校验——否则一行脏数据会让所有参数都回到出厂值。
+
+    「内置默认值」不再单独维护一份常量：`TrainRequest(project_id=0)` 的字段默认
+    就是它，两处若各写一遍迟早对不上。
+    """
+    candidate = {
+        key: value
+        for key, value in (stored or {}).items()
+        if key in PERSISTED_FIELDS and value is not None
+    }
+    while True:
+        try:
+            model = TrainRequest(project_id=0, **candidate)
+            break
+        except ValidationError as exc:
+            bad = {str(err["loc"][0]) for err in exc.errors() if err["loc"]} & set(candidate)
+            if not bad:
+                # 报错不指向任何字段（例如整体不是对象）→ 整份不可信，回默认值
+                candidate = {}
+                model = TrainRequest(project_id=0)
+                break
+            for key in bad:
+                candidate.pop(key, None)
+    return {key: getattr(model, key) for key in PERSISTED_FIELDS}
+
+
+def _require_run_owner(run: TrainingRun, user: User) -> None:
+    """停止 / 删除的额外一档校验：只有发起人或管理员能干预。
+
+    可见性（services/access.py）回答的是「能不能看到」——同项目的其他成员
+    可以看进度、看日志、下权重，但不能停别人的训练，更不能删。
+    """
+    if user.role == "superuser" or run.owner_id == user.id:
+        return
+    raise api_error(status.HTTP_403_FORBIDDEN, "training.not_owner")
 
 
 def _run_json(
@@ -190,6 +253,20 @@ async def download_base_model(name: str, _: CurrentUser) -> dict:
     return {"name": name, "available": True, "size_bytes": path.stat().st_size}
 
 
+@router.get("/defaults")
+async def training_defaults(db: DbSession, _: SuperUser) -> dict:
+    """创建训练页的预填参数（仅管理员）。
+
+    返回「上次成功创建时提交的参数」与内置默认值合并后的**完整**参数：
+    缺字段已经由这里补齐，前端不做缺字段回退，只负责赋值。
+    从未创建过训练时就是一份内置默认值。
+
+    路径必须排在 ``/{run_id}`` 之前，否则会被当成 run_id 解析成 422。
+    """
+    stored = await system_settings.get(db, LAST_PARAMS_KEY)
+    return {"params": _merge_defaults(stored)}
+
+
 def _gpu_hint() -> dict:
     """给前端一个轻量提示：有没有 CUDA 可用。
 
@@ -251,7 +328,12 @@ async def list_trainings(
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-async def create_training(payload: TrainRequest, db: DbSession, user: CurrentUser) -> dict:
+async def create_training(payload: TrainRequest, db: DbSession, user: SuperUser) -> dict:
+    """建训练：**仅管理员**。
+
+    `SuperUser` 依赖在解析 body 之前就抛 403（auth.admin_required），所以非管理员
+    即使送了不合法的参数也只会拿到 403，且不会产生任何 training_runs 行。
+    """
     project = await get_visible_project(payload.project_id, db, user)
     try:
         run = await training.create_run(
@@ -268,6 +350,8 @@ async def create_training(payload: TrainRequest, db: DbSession, user: CurrentUse
                 val_split=payload.val_split,
                 train_args=payload.to_train_args(),
             ),
+            # 与创建训练同一个事务：训练没建成就不会写（见 services/training.py）
+            last_params=_persisted_params(payload),
         )
     except training.TrainingError as exc:
         raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
@@ -286,6 +370,7 @@ async def get_training(run_id: int, db: DbSession, user: CurrentUser) -> dict:
 @router.post("/{run_id}/cancel")
 async def cancel_training(run_id: int, db: DbSession, user: CurrentUser) -> dict:
     run = await _get_visible_run(db, user, run_id)
+    _require_run_owner(run, user)
     await training.cancel_run(db, run)
     return _run_json(run)
 
@@ -353,6 +438,7 @@ async def download_onnx(run_id: int, db: DbSession, user: CurrentUser) -> FileRe
 @router.delete("/{run_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_training(run_id: int, db: DbSession, user: CurrentUser) -> None:
     run = await _get_visible_run(db, user, run_id)
+    _require_run_owner(run, user)
     if run.status in ("queued", "running"):
         # 409 而不是 400：请求本身没毛病，是对象当前状态不允许删（训练还在写 run_<id>/）
         raise api_error(status.HTTP_409_CONFLICT, "training.in_progress")

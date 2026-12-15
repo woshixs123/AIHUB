@@ -7,16 +7,15 @@ import { useDispatch, useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { shallowEqual } from 'utils/redux';
 import Dropdown from 'antd/lib/dropdown';
-import Modal from 'antd/lib/modal';
 
 import {
-    Job, JobStage, JobState, JobType, User,
+    Job, JobStage, JobState, User,
 } from 'cvat-core-wrapper';
 import { useDropdownEditField, usePlugins } from 'utils/hooks';
 import { CombinedState } from 'reducers';
 import { exportActions } from 'actions/export-actions';
 import { importActions } from 'actions/import-actions';
-import { deleteJobAsync, updateJobAsync } from 'actions/jobs-actions';
+import { updateJobAsync } from 'actions/jobs-actions';
 import { makeBulkOperationAsync } from 'actions/bulk-actions';
 import { selectionActions } from 'actions/selection-actions';
 
@@ -81,37 +80,10 @@ function JobActionsComponent(
         dispatch(exportActions.openExportDatasetModal(jobInstance));
     }, [jobInstance]);
 
-    const onDeleteJob = useCallback(() => {
-        Modal.confirm({
-            title: isBulkMode ?
-                t('Delete {{count}} selected jobs', { count: jobsToAct.length }) :
-                t('The job {{id}} will be deleted', { id: jobInstance.id }),
-            content: isBulkMode ?
-                t('All related data (annotations) for all selected jobs will be lost. Continue?') :
-                t('All related data (annotations) will be lost. Continue?'),
-            className: 'cvat-modal-confirm-delete-job',
-            onOk: () => {
-                setTimeout(() => {
-                    dispatch(makeBulkOperationAsync(
-                        jobsToAct,
-                        async (job) => {
-                            if (job.type === JobType.GROUND_TRUTH) {
-                                await dispatch(deleteJobAsync(job));
-                            }
-                        },
-                                                (job, idx, total) => t('Deleting job #{{id}} ({{current}}/{{total}})', {
-                            id: job.id, current: idx + 1, total,
-                        }),
-                    ));
-                }, 0);
-            },
-            okButtonProps: {
-                type: 'primary',
-                danger: true,
-            },
-            okText: isBulkMode ? t('Delete selected') : t('Delete'),
-        });
-    }, [jobInstance, isBulkMode, jobsToAct, dispatch]);
+    // 「删除作业」已摘除：后端没有 DELETE /api/jobs/{id}（见 server/app/api/v1/jobs.py
+    // 只有 GET 列表 / GET 详情 / PATCH），旧实现点下去必然 405；批量模式下
+    // 又只在 GROUND_TRUTH 作业上真正执行、对其余作业静默跳过，确认框说的
+    // 「N 个作业」和实际删掉的个数对不上。作业生命周期跟随任务（删除任务即级联）。
 
     const onGoToParent = useCallback(() => {
         if (onApplyFilter) {
@@ -207,7 +179,6 @@ function JobActionsComponent(
             onOpenBugTracker: jobInstance.bugTracker ? onOpenBugTracker : null,
             onImportAnnotations,
             onExportAnnotations,
-            onDeleteJob: jobInstance.type === JobType.GROUND_TRUTH ? onDeleteJob : null,
             onGoToParent: jobInstance.parentJobId ? onGoToParent : null,
             onGoToReplicas: jobInstance.replicasCount > 0 ? onGoToReplicas : null,
             jobsToAct,

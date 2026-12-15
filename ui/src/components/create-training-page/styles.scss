@@ -36,6 +36,12 @@
         width: 100%;
     }
 
+    // m/l/x 档位的 batch 提示：挂在「轮数/分辨率/批大小/验证集」那行下面，
+// 字号比字段标签小一号，避免看起来像某个字段的校验错误（间距沿用上面那条通用规则）。
+    .cvat-create-training-batch-hint {
+        font-size: 12px;
+    }
+
     .cvat-project-search-field {
         width: 100%;
     }

@@ -3,6 +3,7 @@
 
 import './styles.scss';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { useHistory } from 'react-router';
 import { Row, Col } from 'antd/lib/grid';
@@ -13,7 +14,7 @@ import message from 'antd/lib/message';
 import { getCore } from 'cvat-core-wrapper';
 import { useResourceQuery } from 'utils/hooks';
 import { updateHistoryFromQuery } from 'components/resource-sorting-filtering';
-import { TrainingsQuery } from 'reducers';
+import { CombinedState, TrainingsQuery } from 'reducers';
 
 import EmptyListComponent from './empty-list';
 import TopBar from './top-bar';
@@ -32,6 +33,10 @@ interface GpuState {
 function TrainingsPage(): JSX.Element {
     const { t } = useTranslation();
     const history = useHistory();
+    // 训练页对所有人可见（列表/详情/下载都按项目可见性走，规则没变）；
+    // 只有「创建」和「停止/删除别人的训练」需要管理员或本人，见下面的 canManageRun。
+    const user = useSelector((state: CombinedState) => state.auth.user);
+    const isAdmin = !!user?.isStaff;
     const [runs, setRuns] = useState<TrainingRun[]>([]);
     const [fetching, setFetching] = useState(false);
     const [query, setQuery] = useState<TrainingsQuery>({
@@ -98,6 +103,22 @@ function TrainingsPage(): JSX.Element {
 
     const hasActive = useMemo(() => runs.some(isActive), [runs]);
 
+    // 判定口径与后端 _require_run_owner 一致：发起人本人或管理员。
+    // 看不到「干预」的人仍然能看详情、看日志、下权重（那是可见性管的）。
+    const canManageRun = useCallback((run: TrainingRun): boolean => (
+        isAdmin || (run.owner_id != null && run.owner_id === user?.id)
+    ), [isAdmin, user?.id]);
+
+    const onCreateTraining = useCallback((): void => {
+        if (!isAdmin) {
+            // 后端 POST /api/trainings 同样会 403（auth.admin_required），
+            // 这里先拦一道，省得用户填完一整页再被打回。
+            message.error(t('Administrator permission is required.'));
+            return;
+        }
+        history.push('/trainings/create');
+    }, [isAdmin, history, t]);
+
     useEffect(() => {
         if (!hasActive) return undefined;
         const timer = setInterval(() => fetchRuns(true), 3000);
@@ -127,7 +148,9 @@ function TrainingsPage(): JSX.Element {
     const deleteRun = useCallback((run: TrainingRun) => {
         Modal.confirm({
             title: t('Delete the training "{{name}}"?', { name: run.name }),
-            content: t('Only the record is deleted, weights and logs on the disk are kept.'),
+            // 与后端实际行为一致：trainings.py 的 delete_training 先删行再 rm -rf run_<id>/，
+            // 权重（best.pt）、日志、曲线 csv 都在那个目录里，一起没了。
+            content: t('The record, the weights and the logs of this training will be deleted as well. This cannot be undone.'),
             okText: t('Delete'),
             okButtonProps: { danger: true },
             cancelText: t('Cancel'),
@@ -192,6 +215,7 @@ function TrainingsPage(): JSX.Element {
             onExportOnnx={exportOnnx}
             onDownloadWeights={(run) => downloadWeights(run.id)}
             onDelete={deleteRun}
+            canManageRun={canManageRun}
         />
     ) : <EmptyListComponent notFound={runs.length > 0} />;
 
@@ -200,7 +224,7 @@ function TrainingsPage(): JSX.Element {
             <TopBar
                 query={updatedQuery}
                 disabled={gpu !== null && !gpu.cuda}
-                onCreateTraining={() => history.push('/trainings/create')}
+                onCreateTraining={onCreateTraining}
                 onApplySearch={(search: string | null) => setQueryAndHistory({
                     ...updatedQuery,
                     search: search?.trim() || null,
@@ -246,6 +270,7 @@ function TrainingsPage(): JSX.Element {
                 onDelete={deleteRun}
                 onExportOnnx={exportOnnx}
                 onDownloadWeights={(run) => downloadWeights(run.id)}
+                canManage={detailRun ? canManageRun(detailRun) : false}
             />
         </div>
     );

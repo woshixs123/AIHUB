@@ -17,9 +17,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.constants import TRAINING_LAST_PARAMS_KEY
 from app.core.i18n import LocalizedError, get_locale, translate
 from app.models import Dataset, Project, TrainingRun, User
-from app.services import base_models, reclaim, task_state, yolo
+from app.services import base_models, reclaim, system_settings, task_state, yolo
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
@@ -174,7 +175,14 @@ async def create_run(
     project: Project,
     user: User,
     params: TrainParams,
+    last_params: dict | None = None,
 ) -> TrainingRun:
+    """建一次训练。
+
+    ``last_params``：接口层算好的「本次参数快照」，写完在**同一个事务**里落到
+    ``system_settings['training.last_params']``——训练没建成（下面任何一步抛
+    TrainingError）就不会写；写了就会跟着这次 commit 一起生效。
+    """
     # 强制 CUDA：本项目不做 CPU 兜底（见 app/services/gpu.py）。
     # 放在最前面，是因为建 run → 导出数据集都是重活，没卡时不该白做一遍。
     from app.services.gpu import GpuUnavailable, require_cuda
@@ -286,6 +294,10 @@ async def create_run(
     pid = _spawn(config_path)
     run.config = {**run.config, "pid": pid, "classes": classes, "frames": image_count}
     db.add(run)
+    if last_params is not None:
+        # 最后一次成功创建时的参数，供创建页预填（键定义见 api/v1/trainings.py）。
+        # 放在 commit 之前的最后一步：前面任何失败都不会留下这条记录。
+        await system_settings.update(db, {TRAINING_LAST_PARAMS_KEY: last_params}, user.id)
     await db.commit()
     await db.refresh(run)
     return run

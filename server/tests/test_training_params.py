@@ -174,3 +174,46 @@ def test_train_request_defaults_are_ultralytics_defaults():
     assert payload.batch == 8
     # 一个高级参数都没传时，train_args 必须是空的（交给 ultralytics 自己定）
     assert payload.to_train_args() == {}
+
+
+# --------------------------------------------------------------------------- #
+# 显存不足（CUDA OOM）的可读报错
+# --------------------------------------------------------------------------- #
+
+def test_oom_detected_from_torch_exception_type():
+    from app.services.trainer_worker import _is_oom
+
+    class OutOfMemoryError(RuntimeError):  # 与 torch.cuda.OutOfMemoryError 同名
+        pass
+
+    assert _is_oom(OutOfMemoryError("CUDA out of memory."))
+    # 类名对得上就够，消息里没有 out of memory 也算（torch 的 __str__ 有时被改写）
+    assert _is_oom(OutOfMemoryError("boom"))
+
+
+def test_oom_detected_from_runtime_message():
+    from app.services.trainer_worker import _is_oom
+
+    # ultralytics 在 dataloader / 验证阶段抛的是普通 RuntimeError
+    assert _is_oom(RuntimeError("CUDA error: out of memory"))
+    assert _is_oom(RuntimeError("torch.OutOfMemoryError: CUDA out of memory."))
+
+
+def test_non_oom_errors_keep_the_generic_message():
+    from app.services.trainer_worker import _is_oom
+
+    assert not _is_oom(FileNotFoundError("data.yaml not found"))
+    assert not _is_oom(ValueError("dataset is empty"))
+
+
+def test_oom_message_is_translated_and_actionable():
+    from app.core.i18n import translate
+
+    zh = translate("training.oom", locale="zh")
+    en = translate("training.oom", locale="en")
+
+    # 文案要告诉用户「改 batch 或 imgsz」，这是训练页上唯一能动的两个旋钮
+    assert "batch" in zh and "imgsz" in zh
+    assert "batch" in en and "image size" in en
+    # 不能带占位符：调用处是 _tr("training.oom")，没有参数可填
+    assert "{" not in zh and "{" not in en

@@ -25,6 +25,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core.config import settings
+from app.core.constants import TRAINING_LAST_PARAMS_KEY
 from app.core.i18n import LocalizedError, label_of
 from app.models import SystemSetting
 from app.services import mail_template
@@ -154,6 +155,17 @@ SCHEMA: dict[str, dict[str, Any]] = {
         "min": 4,
         "max": 64,
     },
+    # ---- 训练 ----
+    # 「上次成功创建训练时提交的参数」，只由 `POST /api/trainings` 在同一事务里写。
+    # 放这里而不是新建表：它就是一个全局单值，和站点配置同生命周期；
+    # `hidden` 让它不进后台配置表单，也不出现在 public_schema 里。
+    TRAINING_LAST_PARAMS_KEY: {
+        "type": "json",
+        "group": "training",
+        "label": {"zh": "上次训练参数", "en": "Last training parameters"},
+        "default": {},
+        "hidden": True,
+    },
 }
 
 # 邮件模板（主题 + 正文）也走同一张配置表，好处是「保存即生效、和 SMTP 一起回滚」，
@@ -243,9 +255,14 @@ def _decode(key: str, raw: str) -> Any:
     if SCHEMA[key]["type"] == "secret":
         return _decrypt(raw)
     try:
-        return json.loads(raw)
+        value = json.loads(raw)
     except json.JSONDecodeError:
         return SCHEMA[key]["default"]
+    # json 型只接受对象：手工改成数组/字符串的行按「没存过」处理，
+    # 否则调用方拿到 list 再 .get() 会炸
+    if SCHEMA[key]["type"] == "json" and not isinstance(value, dict):
+        return SCHEMA[key]["default"]
+    return value
 
 
 def _coerce(key: str, value: Any) -> Any:
@@ -267,6 +284,15 @@ def _coerce(key: str, value: Any) -> Any:
         if not spec["min"] <= number <= spec["max"]:
             raise LocalizedError("settings.out_of_range", label=label, min=spec["min"], max=spec["max"])
         return number
+    if kind == "json":
+        # json 型只收对象。往返一次 json.dumps 同时挡住「不是 JSON 的类型」
+        # （set / bytes / 自定义对象都会被 TypeError 拒掉）。
+        if not isinstance(value, dict):
+            raise LocalizedError("settings.must_be_object", label=label)
+        try:
+            return json.loads(json.dumps(value, ensure_ascii=False))
+        except (TypeError, ValueError) as exc:
+            raise LocalizedError("settings.must_be_object", label=label) from exc
     text = "" if value is None else str(value).strip()
     if "choices" in spec and text not in spec["choices"]:
         raise LocalizedError("settings.not_in_choices", label=label, choices=", ".join(spec["choices"]))

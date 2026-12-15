@@ -559,6 +559,12 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "训练失败：{error}",
         "en": "Training failed: {error}",
     },
+    # 单独的 OOM 文案：原始异常是「CUDA error: out of memory」，用户看不懂该改什么。
+    # 由 trainer_worker._is_oom 判定后写入 state.json 的 message。
+    "training.oom": {
+        "zh": "显存不足（CUDA OOM），请降低 batch 或分辨率（imgsz）后重试",
+        "en": "Out of GPU memory (CUDA OOM). Lower the batch size or image size and try again.",
+    },
     "training.queued": {
         "zh": "排队中",
         "en": "Queued",
@@ -577,6 +583,12 @@ MESSAGES: dict[str, dict[str, str]] = {
     "training.not_found": {
         "zh": "训练任务不存在",
         "en": "Training not found",
+    },
+    # 「能不能看到」之外还有一档「能不能干预」：同项目其他成员可看可下权重，
+    # 但不能停 / 删别人的训练（见 trainings.py::_require_run_owner）
+    "training.not_owner": {
+        "zh": "只有该训练的发起人或管理员可以停止或删除它",
+        "en": "Only the user who started this training or an administrator can cancel or delete it",
     },
     "training.no_log": {
         "zh": "（还没有日志）",
@@ -933,6 +945,11 @@ MESSAGES: dict[str, dict[str, str]] = {
     "settings.unknown_key": {
         "zh": "未知配置项：{name}",
         "en": "Unknown setting: {name}",
+    },
+    # json 型配置（目前只有 training.last_params）：给后台 PUT 撞上来时用
+    "settings.must_be_object": {
+        "zh": "{label} 必须是一个 JSON 对象",
+        "en": "{label} must be a JSON object",
     },
     # ---------------------------------------------------------------- 操作回执
     "common.saved": {

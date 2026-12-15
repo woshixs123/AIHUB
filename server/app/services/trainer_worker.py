@@ -49,6 +49,22 @@ def _metric(metrics: dict, *keys: str) -> float | None:
     return None
 
 
+def _is_oom(exc: BaseException) -> bool:
+    """判断异常是不是显存不足。
+
+    两种表现都要认：
+      1. ``torch.cuda.OutOfMemoryError``（RuntimeError 的子类）；
+      2. ultralytics 在 dataloader / 验证阶段抛普通 RuntimeError，消息里带
+         ``CUDA out of memory`` 或 ``CUDA error: out of memory``。
+
+    只按文案兜底、不 import torch：本函数在 except 分支里跑，训练已经失败，
+    这时再 import 一遍 torch 没有任何意义（而且镜像可能没装训练依赖）。
+    """
+    if type(exc).__name__ == "OutOfMemoryError":
+        return True
+    return "out of memory" in str(exc).lower()
+
+
 def _pick_device(config: dict) -> str:
     """只允许 CUDA 设备号，不提供 CPU 兜底（见 app/services/gpu.py）。
 
@@ -228,10 +244,13 @@ def main() -> int:
         return 0
     except Exception as exc:  # noqa: BLE001 任何异常都要落成 failed 状态
         traceback.print_exc()
+        # 显存不足单独给一条可读文案：原始堆栈是「CUDA error: out of memory」，
+        # 用户看不懂该改什么；batch / imgsz 是他唯一能动的两个旋钮。
+        message = _tr("training.oom") if _is_oom(exc) else _tr("training.failed", error=exc)
         state.update(
             {
                 "status": "failed",
-                "message": _tr("training.failed", error=exc),
+                "message": message,
                 "updated_at": _now(),
             }
         )

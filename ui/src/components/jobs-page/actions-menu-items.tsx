@@ -8,7 +8,7 @@ import { usePlugins } from 'utils/hooks';
 import i18n from 'i18n';
 import { CVATMenuEditLabel } from 'components/common/cvat-menu-edit-label';
 import { LabelWithCountHOF } from 'components/common/label-with-count';
-import { Job, JobType } from 'cvat-core-wrapper';
+import { Job } from 'cvat-core-wrapper';
 
 interface MenuItemsData {
     jobId: number;
@@ -18,19 +18,20 @@ interface MenuItemsData {
     onOpenBugTracker: (() => void) | null;
     onImportAnnotations: () => void;
     onExportAnnotations: () => void;
-    onDeleteJob: (() => void) | null;
     onGoToParent: (() => void) | null;
     onGoToReplicas: (() => void) | null;
     startEditField: (key: string) => void;
     jobsToAct: Job[];
 }
 
+// 「删除作业」项已整体摘除：后端从来没有 DELETE /jobs/{id}（见 api/v1/jobs.py），
+// 旧实现只在 GROUND_TRUTH 作业上显示入口、批量时又静默跳过非 GT 作业，
+// 点下去必然 405。作业随任务删除（tasks.py 的级联），不再单独给入口。
 enum MenuKeys {
     EDIT_ASSIGNEE = 'edit_assignee',
     EDIT_STATE = 'edit_state',
     EDIT_STAGE = 'edit_stage',
     EXPORT_JOB = 'export_job',
-    DELETE = 'delete',
     GO_TO_PARENT = 'go_to_parent',
     GO_TO_REPLICAS = 'go_to_replicas',
     IMPORT_JOB = 'import_job',
@@ -52,7 +53,6 @@ export default function JobActionsItems(
         onOpenBugTracker,
         onImportAnnotations,
         onExportAnnotations,
-        onDeleteJob,
         jobsToAct,
         onGoToParent,
         onGoToReplicas,
@@ -61,7 +61,7 @@ export default function JobActionsItems(
     const isBulkMode = jobsToAct.length > 1;
     const bulkAllowedKeys = [
         MenuKeys.EDIT_ASSIGNEE, MenuKeys.EDIT_STATE, MenuKeys.EDIT_STAGE, MenuKeys.EXPORT_JOB,
-        MenuKeys.DELETE, MenuKeys.GO_TO_PARENT, MenuKeys.GO_TO_REPLICAS,
+        MenuKeys.GO_TO_PARENT, MenuKeys.GO_TO_REPLICAS,
     ];
     const isDisabled = (key: MenuKeys): boolean => isBulkMode && !bulkAllowedKeys.includes(key);
 
@@ -73,7 +73,6 @@ export default function JobActionsItems(
         [MenuKeys.EDIT_STATE]: jobsToAct,
         [MenuKeys.EDIT_STAGE]: jobsToAct,
         [MenuKeys.EXPORT_JOB]: jobsToAct,
-        [MenuKeys.DELETE]: jobsToAct.filter((j) => j.type === JobType.GROUND_TRUTH),
         [MenuKeys.GO_TO_PARENT]: jobsToActWithParents,
         [MenuKeys.GO_TO_REPLICAS]: jobsToActWithReplicas,
     };
@@ -160,15 +159,7 @@ export default function JobActionsItems(
 
     // 「查看分析」已移除：CVAT 的 analytics 是付费功能且本仓库没有
     // /api/analytics 与 /analytics 前端路由，保留入口等于死链（见任务页同名字段注释）。
-    if (onDeleteJob) {
-        menuItems.push([{ type: 'divider' }, 119]);
-        menuItems.push([{
-            key: MenuKeys.DELETE,
-            onClick: onDeleteJob,
-            label: withCount(i18n.t('Delete'), MenuKeys.DELETE),
-            disabled: isDisabled(MenuKeys.DELETE),
-        }, 120]);
-    }
+    // 「删除」也一并移除，原因见文件头 MenuKeys 上方的说明。
 
     menuItems.push(
         ...pluginActions.map(({ component: Component, weight }, index) => {
