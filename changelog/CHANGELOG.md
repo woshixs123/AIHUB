@@ -3,10 +3,14 @@
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)，格式参考
 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
-## [未发布]
+## [0.0.2beta] - 2026-12-15
 
 ### 变更
 
+- 项目 / 任务 / 作业列表接口补齐 CVAT 查询契约（`server/app/api/list_query.py`）：
+  支持 `page` / `page_size`（默认 10、上限 500）、`search`、JSONLogic `filter`、
+  `sort`（`-` 前缀降序、默认 `-id`）。修复列表全量返回导致的切换卡顿、
+  「N 条/页」不生效，以及项目详情页任务分页误用全局任务总数（显示 55 页）的问题。
 - 磁盘回收补齐三条线（`services/reclaim.py`，定时任务与 `aihub prune` 共用）：
   训练进入终态后删除该次训练的导出目录并删掉 `datasets` 行（`manifest.json` 留一份到
   `runs/run_<id>/`，权重、日志、曲线不动）；孤儿导出目录与孤儿 `run_<id>/` 按 TTL
