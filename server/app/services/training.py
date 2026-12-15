@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -232,11 +233,22 @@ async def create_run(
         status="queued",
         progress=0,
         owner_id=user.id,
+        # 项目名快照：项目被删（project_id → NULL）之后，训练卡与详情仍要显示它
+        project_name=project.name,
     )
     # project_id 列在 initial schema 里已有，走 ORM 属性
     run.project_id = project.id  # type: ignore[attr-defined]
     db.add(run)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError as exc:
+        # 竞态：检查项目可见 + 建 run 之间，另一个请求把项目删了。
+        # 删项目那边对 projects 行加了 FOR UPDATE，插入会等它提交，然后在这里撞外键。
+        # 只有 project_id 的外键违例才翻译成业务错误，别把唯一约束之类也吞成「项目没了」。
+        if "fk_training_runs_project_id" in str(getattr(exc, "orig", exc)):
+            await db.rollback()
+            raise TrainingError("training.project_gone") from exc
+        raise
 
     export_dir, classes, image_count, shape_count = await _prepare_dataset(
         db, project, run, task, params.val_split

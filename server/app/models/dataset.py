@@ -68,8 +68,14 @@ class TrainingRun(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(256), nullable=False)
+    # 项目被删时**不删训练记录**（SET NULL）：训练产物、指标、日志是独立资产，
+    # 记录留下、只断开归属。项目名另存快照，否则删完项目列表上就只剩一个 id。
     project_id: Mapped[int | None] = mapped_column(
-        BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=True
+        BigInteger, ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
+    )
+    # 项目名快照：项目删除后训练卡/详情仍要显示「哪个项目的这次训练」
+    project_name: Mapped[str] = mapped_column(
+        String(256), nullable=False, default="", server_default=""
     )
     dataset_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("datasets.id", ondelete="SET NULL")

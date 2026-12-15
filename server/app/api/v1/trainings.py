@@ -9,7 +9,7 @@ from typing import Literal
 from fastapi import APIRouter, Query, status
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import CurrentUser, DbSession, SuperUser
@@ -170,7 +170,8 @@ def _run_json(
         "id": run.id,
         "name": run.name,
         "project_id": run.project_id,
-        "project_name": project_name,
+        # 项目还在就用库里的名字（改名后立刻生效），项目删了就用建训练时存的快照
+        "project_name": project_name or run.project_name or None,
         # 列表卡片上「Started by <谁>」用；形状对齐 CVAT 的 `owner.username`
         "owner": {"username": owner_name or ""},
         "status": run.status,
@@ -210,6 +211,10 @@ async def _get_visible_run(db: DbSession, user: CurrentUser, run_id: int) -> Tra
     if user.role == "superuser":
         return run
     if run.project_id is None:
+        # 项目已被删除（project_id → NULL）：只留发起人自己能看到这次训练。
+        # 对其他人保持 404，不暴露「这里曾经有过一个项目」。
+        if run.owner_id == user.id:
+            return run
         raise api_error(status.HTTP_404_NOT_FOUND, "training.not_found")
     await get_visible_project(run.project_id, db, user)
     return run
@@ -294,11 +299,18 @@ async def list_trainings(
         stmt = stmt.where(TrainingRun.project_id == project_id)
         count_stmt = count_stmt.where(TrainingRun.project_id == project_id)
     elif user.role != "superuser":
-        stmt = stmt.join(Project, Project.id == TrainingRun.project_id).where(
-            Project.owner_id == user.id
+        # 可见性 = 「项目对我可见」（owner / assignee，与 access.py 同口径）
+        #       或「这次训练是我发起的」。
+        # 必须是 outerjoin：项目删掉后 project_id 为 NULL 的行也得出现，
+        # 否则「删项目保留训练记录」对发起人等于没保留。
+        visible = or_(
+            Project.owner_id == user.id,
+            Project.assignee_id == user.id,
+            TrainingRun.owner_id == user.id,
         )
-        count_stmt = count_stmt.join(Project, Project.id == TrainingRun.project_id).where(
-            Project.owner_id == user.id
+        stmt = stmt.outerjoin(Project, Project.id == TrainingRun.project_id).where(visible)
+        count_stmt = count_stmt.outerjoin(Project, Project.id == TrainingRun.project_id).where(
+            visible
         )
 
     total = await db.scalar(count_stmt) or 0

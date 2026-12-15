@@ -153,6 +153,15 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "项目不存在",
         "en": "Project not found",
     },
+    # 删项目时还有排队中/训练中的训练：训练子进程会继续写 run_<id>/，
+    # 先让用户去训练页停掉，再删（见 api/v1/projects.py::delete_project）
+    "project.has_active_training": {
+        "zh": "项目下还有未结束的训练（#{id} {name}），请先到训练页停止后再删除项目",
+        "en": (
+            "The project still has a queued or running training (#{id} {name}); "
+            "stop it on the trainings page before deleting the project"
+        ),
+    },
     "job.not_found": {
         "zh": "作业不存在",
         "en": "Job not found",
@@ -589,6 +598,11 @@ MESSAGES: dict[str, dict[str, str]] = {
     "training.not_owner": {
         "zh": "只有该训练的发起人或管理员可以停止或删除它",
         "en": "Only the user who started this training or an administrator can cancel or delete it",
+    },
+    # 竞态：建训练时项目刚被删掉（建 run 撞 fk_training_runs_project_id）
+    "training.project_gone": {
+        "zh": "项目已被删除，无法创建训练",
+        "en": "The project has been deleted, the training cannot be created",
     },
     "training.no_log": {
         "zh": "（还没有日志）",

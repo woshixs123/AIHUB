@@ -10,7 +10,7 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
 from app.core.i18n import api_error
-from app.models import AnnotationGuide, Project, Task
+from app.models import AnnotationGuide, Project, Task, TrainingRun
 from app.schemas.common import Page
 from app.schemas.engine import ProjectCreate, ProjectOut, ProjectUpdate
 from app.services import guides as guide_storage
@@ -132,6 +132,30 @@ async def delete_project(project_id: int, db: DbSession, user: CurrentUser) -> N
     project = await _get_visible_project(project_id, db, user)
     if user.role != "superuser" and project.owner_id != user.id:
         raise api_error(status.HTTP_403_FORBIDDEN, "common.delete_owner_only")
+
+    # 锁住这一行再检查 + 删除：
+    #   1. 并发建训练时，INSERT 会对父行取 FOR KEY SHARE，与本行的 FOR UPDATE 冲突，
+    #      于是插入方会等到这个事务结束——不会出现「检查时没有活跃训练，删之前插进来一条」；
+    #   2. 删除提交后插入方拿到 fk_training_runs_project_id 违例，
+    #      由 services/training.py::create_run 翻译成 training.project_gone。
+    await db.scalar(select(Project.id).where(Project.id == project.id).with_for_update())
+    active = await db.scalar(
+        select(TrainingRun)
+        .where(
+            TrainingRun.project_id == project.id,
+            TrainingRun.status.in_(("queued", "running")),
+        )
+        .limit(1)
+    )
+    if active is not None:
+        # 409：请求本身没问题，是对象当前状态不允许删（训练子进程还在写 run_<id>/）
+        raise api_error(
+            status.HTTP_409_CONFLICT,
+            "project.has_active_training",
+            id=active.id,
+            name=active.name,
+        )
+
     # 项目下的指南（项目本身 + 其任务上的）随级联删除：DB 行由 FK 处理，磁盘文件在这里清
     task_ids = list(await db.scalars(select(Task.id).where(Task.project_id == project.id)))
     guide_conditions = [AnnotationGuide.project_id == project.id]
