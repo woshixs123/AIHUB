@@ -98,9 +98,9 @@ services:
       args:
         HTTP_PROXY: ${BUILD_HTTP_PROXY:-}
         HTTPS_PROXY: ${BUILD_HTTP_PROXY:-}
-        # PyPI 源：Dockerfile.server 里默认就是清华；换阿里源改根 .env 的 UV_INDEX。
+        # PyPI 源：未设置 UV_INDEX 时走官方源；国内可在根 .env 放开镜像源。
         # torch / torchvision 不受它影响（见 server/pyproject.toml 的 explicit 索引）。
-        UV_INDEX: ${UV_INDEX:-https://pypi.tuna.tsinghua.edu.cn/simple}
+        UV_INDEX: ${UV_INDEX:-https://pypi.org/simple}
         # 没有 INSTALL_TRAIN 了：AI 依赖（CUDA 版 torch 等约 4–5 GB）恒装，
         # 见 Dockerfile.server 的说明——本系统只部署在有 NVIDIA 卡的机器上。
       extra_hosts:

@@ -61,7 +61,7 @@ docker compose up -d
 | `server` 权重层 | 内置模型 11 个权重（537 MB）下载到 `/app/builtin_models` | 3–10 分钟 |
 | `ui` | npm 安装 + Vite 构建 → Nginx 镜像 | 3–8 分钟 |
 
-构建期有两处需要外网：PyPI（已内置清华源）与 GitHub Release（内置权重）。改后端代码不会触发依赖层与权重层重跑，只有 `server/pyproject.toml` / `uv.lock` / `server/builtin_models/manifest.txt` 变化才会。拉不动时在 `.env` 填 `BUILD_HTTP_PROXY=http://host.docker.internal:7890`（替换为实际代理）后重跑构建。
+构建期有两处需要外网：PyPI（默认官方源，国内可在 `.env` 里放开镜像源 `UV_INDEX`）与 GitHub Release（内置权重）。改后端代码不会触发依赖层与权重层重跑，只有 `server/pyproject.toml` / `uv.lock` / `server/builtin_models/manifest.txt` 变化才会。拉不动时在 `.env` 填 `BUILD_HTTP_PROXY=http://host.docker.internal:7890`（替换为实际代理）后重跑构建。
 
 两类失败可直接定位，均为预期行为：
 
@@ -111,7 +111,7 @@ docker compose exec server aihub doctor                  # 访问地址、内置
 | 数据库 | `db` 使用 `POSTGRES_HOST_AUTH_METHOD: trust`，不发布 5432、仅 compose 网络内可达，`.env` 无需 `POSTGRES_PASSWORD`。数据在 named volume `aihub-db-data`，`down -v` 会清库，备份用 `pg_dump`；若该 volume 曾以口令初始化，`pg_hba.conf` 不会自动转 trust，需 `down -v` 重建或进容器修改 |
 | 端口 | 对外仅 `AIHUB_PUBLIC_PORT`（默认 8080）。server 监听 8091，不发布到宿主，只有 `ui` 容器可连 |
 | 磁盘回收 | 训练进入终态后自动删掉该次训练的导出目录（数据集 `manifest.json` 留一份到 `runs/run_<id>/`），图片按引用回收；兜底每 0/12 点跑一次。阈值 `STORAGE_ORPHAN_TTL_HOURS`（默认 24）与 `STORAGE_GC_GRACE_SECONDS`（默认 3600），手动执行 `aihub prune`（默认只预览，`--apply` 才删） |
-| 构建源 | `UV_INDEX`（默认清华，阿里源已在 `.env.example` 里注释备选）只作用于 `docker compose build`；torch / torchvision 不受它影响，由 `server/pyproject.toml` 的 `pytorch-cu130` 显式索引钉死 |
+| 构建源 | `UV_INDEX`（默认官方源，清华 / 阿里源已在 `.env.example` 里注释备选）只作用于 `docker compose build`；torch / torchvision 不受它影响，由 `server/pyproject.toml` 的 `pytorch-cu130` 显式索引钉死 |
 | 迁移旧数据 | 全栈使用独立 postgres 容器，与宿主机数据库无关。搬运方式：宿主机 `pg_dump` → `docker compose exec -T db psql` |
 
 ## 内置模型

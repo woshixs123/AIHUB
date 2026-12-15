@@ -23,7 +23,8 @@
   管理员命令备注），必改项只剩 `JWT_SECRET`。新增 `AIHUB_PUBLIC_IP` 与
   `AIHUB_PUBLIC_PORT`：`aihub doctor` 与启动日志打印可直接点开的访问地址，
   不用再自己猜本机 IP；数据目录改为显式两行 `AIHUB_DATA_DIR` / `AIHUB_SHARE_DIR`。
-  构建期 PyPI 源改由 `UV_INDEX` 控制（默认清华，阿里源在模板里注释备选），
+  构建期 PyPI 源改由 `UV_INDEX` 控制（默认官方源，清华 / 阿里源在模板里注释备选，
+  放开对应行即可切换），
   torch 仍由 `pyproject.toml` 的 `pytorch-cu130` 显式索引钉死。
 - 系统内置模型（SAM2 `sam2.1_t.pt` + YOLO11 十个权重与出厂封面）改为**镜像构建期**
   写入 `/app/builtin_models`，与用户数据卷分离：`docker compose down -v`、换数据

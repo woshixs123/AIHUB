@@ -114,7 +114,7 @@ override-dependencies = ["opencv-python-headless", "opencv-python; python_versio
 #   3. 驱动 610.88 支持 CUDA 13.x。
 #
 # explicit = true：该索引只在被 [tool.uv.sources] 显式引用时才参与解析，
-# 其余依赖照旧走 UV_DEFAULT_INDEX（容器里是清华镜像），不会因为多了这两行
+# 其余依赖照旧走 UV_DEFAULT_INDEX（容器里默认 PyPI 官方源，可用 UV_INDEX 换镜像），不会因为多了这两行
 # 就把整棵依赖树都去 PyTorch 官网上找一遍。
 [[tool.uv.index]]
 name = "pytorch-cu130"
