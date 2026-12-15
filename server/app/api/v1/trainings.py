@@ -18,6 +18,7 @@ from app.core.constants import TRAINING_LAST_PARAMS_KEY
 from app.core.i18n import api_error, api_error_from, translate
 from app.models import Project, TrainingRun, User
 from app.services import base_models, reclaim, system_settings, training
+from app.services import weights as weights_service
 from app.services.access import get_visible_project
 
 logger = logging.getLogger(__name__)
@@ -454,6 +455,16 @@ async def delete_training(run_id: int, db: DbSession, user: CurrentUser) -> None
     if run.status in ("queued", "running"):
         # 409 而不是 400：请求本身没毛病，是对象当前状态不允许删（训练还在写 run_<id>/）
         raise api_error(status.HTTP_409_CONFLICT, "training.in_progress")
+    # 仍有模型的 weights_ref 落在 run_<id>/ 内：删目录会让模型卡片指向不存在的文件。
+    # 先让用户删除模型或执行 aihub models detach-weights 脱钩（双向 409 兜底之一）。
+    blocking = await weights_service.models_in_run_dir(db, run_id)
+    if blocking:
+        raise api_error(
+            status.HTTP_409_CONFLICT,
+            "training.has_model_weights",
+            id=blocking[0].id,
+            name=blocking[0].name,
+        )
     # 先删行再删目录：行是「有这条训练」的唯一真源，目录删失败只留孤儿，
     # 由 aihub prune / 定时兜底按 TTL 收掉；反过来会让「行没了但目录还在」变成常态。
     pid = (run.config or {}).get("pid")

@@ -616,6 +616,14 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "训练进行中，请先取消再删除",
         "en": "The training is in progress, cancel it before deleting",
     },
+    # 删训练的 409 兜底：仍有模型的 weights_ref 指向该 run_<id>/ 内的权重
+    "training.has_model_weights": {
+        "zh": "模型「{name}」(#{id}) 的权重仍指向该训练目录，请先删除该模型或执行 aihub models detach-weights",
+        "en": (
+            "Model \"{name}\" (#{id}) still points its weights into this training directory; "
+            "delete that model or run aihub models detach-weights first"
+        ),
+    },
     "training.active_exists": {
         "zh": "项目已有进行中的训练（#{id}），请等它结束或先取消",
         "en": "The project already has a training in progress (#{id}), wait for it to finish or cancel it first",
@@ -743,6 +751,14 @@ MESSAGES: dict[str, dict[str, str]] = {
     "model.in_use_inference": {
         "zh": "模型「{name}」正被运行中的自动标注使用，先等它结束",
         "en": "The model \"{name}\" is used by a running auto-annotation, wait for it to finish",
+    },
+    # 删模型的 409 兜底：任一 training_runs.weights_ref（不限状态）与它指向同一路径
+    "model.in_use_weights": {
+        "zh": "模型「{name}」的权重仍被训练记录引用，请先删除对应训练记录或执行 aihub models detach-weights",
+        "en": (
+            "The weights of model \"{name}\" are still referenced by a training record; "
+            "delete that training or run aihub models detach-weights first"
+        ),
     },
     "model.weight_unreadable": {
         "zh": "读不出这个权重的类别信息：{error}",

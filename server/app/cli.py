@@ -809,6 +809,67 @@ def _human_bytes(size: int) -> str:
     return f"{value:.1f} GB"
 
 
+async def _detach_weights_async(apply: bool) -> object:
+    """``aihub models detach-weights`` 的异步主体（单测可直接 await）。"""
+    from app.services import weights as weights_service
+
+    async with db_session() as session:
+        return await weights_service.detach_weights(session, apply=apply)
+
+
+def cmd_detach_weights(args: argparse.Namespace) -> int:
+    """把落在训练 run_<id>/ 目录内的模型权重复制到 models_root 并改路径。
+
+    默认 dry-run；``--apply`` 才真正复制并更新数据库。与 ``aihub prune`` 同思路：
+    先看清单确认，再执行。
+    """
+    apply = bool(getattr(args, "apply", False))
+    step("模型权重脱钩" + ("（apply，真正复制并更新路径）" if apply else "（dry-run，不改库、不写文件）"))
+    info(f"模型权重目录：{settings.models_root}")
+    info(f"训练产物目录：{settings.training_root}")
+    try:
+        summary = asyncio.run(_detach_weights_async(apply))
+    except Exception as exc:  # noqa: BLE001 - 数据库不可用等，直接报错退出
+        fail(f"脱钩失败（未修改任何记录）：{type(exc).__name__}: {exc}")
+        return 1
+
+    if not summary.items:
+        info("没有落在 run_<id>/ 目录内的模型权重，无需处理")
+        return 0
+    print_detach_summary(summary, apply)
+    return 0
+
+
+def print_detach_summary(summary, apply: bool) -> None:
+    """打印 ``detach-weights`` 的逐条清单与汇总（独立出来便于单测直接调用）。"""
+    for item in summary.items:
+        print(
+            f"  model #{item.model_id}  {item.name}  "
+            f"training_run_id={item.training_run_id if item.training_run_id is not None else '-'}"
+            f"  动作={item.action}",
+            flush=True,
+        )
+        print(
+            f"    源：{item.source}（{'存在' if item.source_exists else '缺失'}，"
+            f"{_human_bytes(item.size)}）"
+        )
+        print(f"    目标：{item.target}")
+        if item.note:
+            print(f"    说明：{item.note}")
+
+    counts = summary.action_counts()
+    print(
+        "  汇总："
+        + "，".join(f"{action} {count} 条" for action, count in sorted(counts.items()))
+    )
+    if summary.missing:
+        print(f"  [注意] 源文件缺失 {len(summary.missing)} 条（标 skip-missing，数据库未改动）")
+    if apply:
+        info(f"完成：已处理 {summary.changed} 条，未处理 {len(summary.items) - summary.changed} 条")
+    else:
+        info("以上是预览：确认后执行 aihub models detach-weights --apply")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="aihub",
@@ -876,6 +937,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_prune.add_argument("--apply", action="store_true", help="真正删除（不加则只打印计划）")
     p_prune.set_defaults(func=cmd_prune)
+
+    # 模型维护：权重脱钩（默认 dry-run，确认后 --apply）
+    p_models = sub.add_parser("models", help="模型权重维护命令")
+    models_sub = p_models.add_subparsers(dest="models_command", metavar="<子命令>")
+    p_detach = models_sub.add_parser(
+        "detach-weights",
+        help="把落在训练 run_<id>/ 内的模型权重复制到 models_root 并改路径（默认只预览）",
+    )
+    p_detach.add_argument(
+        "--apply", action="store_true", help="真正复制并更新数据库（不加则只打印计划）"
+    )
+    p_detach.set_defaults(func=cmd_detach_weights)
     return parser
 
 

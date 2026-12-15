@@ -418,6 +418,13 @@ async def _model_in_use(db: DbSession, model: Model) -> str | None:
             if base and (base == weights or Path(base).name == name):
                 return "training"
 
+        # 模型权重仍被某条训练记录当作产物路径引用（不限状态）：删模型会顺手
+        # unlink 权重文件，把训练页的下载也弄坏。共享关系要么删训练、要么先脱钩。
+        from app.services import weights as weights_service
+
+        if await weights_service.referencing_training_run(db, weights) is not None:
+            return "weights"
+
     from app.services.inference import function_id
 
     # requests 表的状态枚举与 training_runs 不同（见 ck_requests_status）：排队是 queued、
