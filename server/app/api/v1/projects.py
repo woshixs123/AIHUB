@@ -9,6 +9,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
+from app.api.list_query import ListQueryParam, paginate, project_spec
 from app.core.i18n import api_error
 from app.models import AnnotationGuide, Project, Task, TrainingRun
 from app.schemas.common import Page
@@ -78,9 +79,11 @@ async def _attach_extras(db: DbSession, projects: Sequence[Project]) -> list[Pro
 
 
 @router.get("", response_model=Page[ProjectOut])
-async def list_projects(db: DbSession, user: CurrentUser) -> Page[ProjectOut]:
-    projects = list(await db.scalars(_visible_projects_stmt(user)))
-    return Page(count=len(projects), results=await _attach_extras(db, projects))
+async def list_projects(
+    db: DbSession, user: CurrentUser, params: ListQueryParam
+) -> Page[ProjectOut]:
+    total, projects = await paginate(db, _visible_projects_stmt(user), params, project_spec())
+    return Page(count=total, results=await _attach_extras(db, projects))
 
 
 @router.post("", response_model=ProjectOut, status_code=status.HTTP_201_CREATED)

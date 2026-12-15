@@ -7,6 +7,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
+from app.api.list_query import ListQueryParam, job_spec, paginate
 from app.models import Job, Project, Task
 from app.schemas.common import Page
 from app.schemas.engine import JobOut, JobUpdate
@@ -19,6 +20,7 @@ router = APIRouter(prefix="/jobs", tags=["jobs"])
 async def list_jobs(
     db: DbSession,
     user: CurrentUser,
+    params: ListQueryParam,
     task_id: int | None = None,
     job_type: str | None = Query(None, alias="type"),
 ) -> Page[JobOut]:
@@ -44,8 +46,8 @@ async def list_jobs(
                 Project.assignee_id == user.id,
             )
         )
-    jobs = list(await db.scalars(stmt.order_by(Job.id)))
-    return Page(count=len(jobs), results=jobs)
+    total, jobs = await paginate(db, stmt, params, job_spec())
+    return Page(count=total, results=jobs)
 
 
 async def _get_visible_job(job_id: int, db: DbSession, user: CurrentUser) -> Job:

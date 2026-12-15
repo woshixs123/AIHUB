@@ -1134,4 +1134,26 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "该接口只能用访问令牌调用",
         "en": "This endpoint can only be used with an access token",
     },
+    # ------------------------------------------------- 列表查询契约（分页 / JSONLogic 过滤）
+    # 上游 CVAT 用 DRF ValidationError（400）；本项目沿用 FastAPI 422 约定。
+    "list.filter_parse_error": {
+        "zh": "筛选条件解析失败：{detail}",
+        "en": "Invalid filter: {detail}",
+    },
+    "list.filter_invalid_condition": {
+        "zh": "筛选条件格式错误",
+        "en": "Invalid filter condition",
+    },
+    "list.filter_unknown_field": {
+        "zh": "不支持按「{field}」字段筛选",
+        "en": "Filtering by field '{field}' is not supported",
+    },
+    "list.filter_unknown_operator": {
+        "zh": "不支持筛选操作「{operator}」",
+        "en": "Filter operator '{operator}' is not supported",
+    },
+    "list.filter_invalid_value": {
+        "zh": "筛选字段「{field}」的取值无效",
+        "en": "Invalid value for filter field '{field}'",
+    },
 }

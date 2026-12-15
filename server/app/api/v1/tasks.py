@@ -9,6 +9,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
+from app.api.list_query import ListQueryParam, paginate, task_spec
 from app.core.i18n import api_error
 from app.models import AnnotationGuide, Job, Project, Task
 from app.schemas.common import Page
@@ -91,15 +92,18 @@ def _visible_tasks_stmt(user: CurrentUser):
 
 @router.get("", response_model=Page[TaskOut])
 async def list_tasks(
-    db: DbSession, user: CurrentUser, project_id: int | None = None
+    db: DbSession,
+    user: CurrentUser,
+    params: ListQueryParam,
+    project_id: int | None = None,
 ) -> Page[TaskOut]:
     stmt = _visible_tasks_stmt(user)
     if project_id is not None:
         stmt = stmt.where(Task.project_id == project_id)
-    tasks = list(await db.scalars(stmt))
+    total, tasks = await paginate(db, stmt, params, task_spec())
     await _attach_progress(tasks, db)
     await _attach_guide_ids(tasks, db)
-    return Page(count=len(tasks), results=tasks)
+    return Page(count=total, results=tasks)
 
 
 @router.post("", response_model=TaskOut, status_code=status.HTTP_201_CREATED)
