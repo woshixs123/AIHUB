@@ -3,6 +3,17 @@
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)，格式参考
 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.0.8beta] - 2026-12-16
+
+### 新增
+
+- 新增 Windows 原生运行方式（不依赖 Docker）：本机 PostgreSQL + 解压版 nginx +
+  `uv run aihub run`，配置模板为 `.env.windows.example`。
+- `scripts/nginx-windows.ps1` 支持从仓库根 `.env` 读取 `NGINX_HOME`（`-NginxHome` 优先，
+  不再读取系统环境变量），处理 BOM / CRLF / 引号并校验替换锚点。
+- 文档更新：README 新增「Windows 原生运行」一节，部署形态改为 Docker 与 Windows
+  原生并列；`.env.windows.example` 说明与 Docker 配置的差异；同步架构设计文档。
+
 ## [0.0.7beta] - 2026-12-16
 
 ### 修复 / 变更
