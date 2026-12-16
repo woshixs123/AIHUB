@@ -14,6 +14,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -64,6 +65,14 @@ class TrainingRun(Base, TimestampMixin):
         Index("idx_training_dataset", "dataset_id"),
         Index("idx_training_owner", "owner_id"),
         Index("idx_training_project", "project_id"),
+        # 单机单卡全局同时只允许一条活跃训练（queued/running）：
+        # 部分唯一索引兜底并发创建，避免同一张 GPU 上叠两个训练抢显存。
+        Index(
+            "uq_training_runs_single_active",
+            text("(true)"),
+            unique=True,
+            postgresql_where=text("status IN ('queued', 'running')"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)

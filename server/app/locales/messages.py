@@ -641,8 +641,11 @@ MESSAGES: dict[str, dict[str, str]] = {
         ),
     },
     "training.active_exists": {
-        "zh": "项目已有进行中的训练（#{id}），请等它结束或先取消",
-        "en": "The project already has a training in progress (#{id}), wait for it to finish or cancel it first",
+        "zh": "当前已有进行中的训练（#{id}），本机同一时间只允许一个训练，请等它结束或先取消",
+        "en": (
+            "A training is already in progress (#{id}); only one training can run at a time, "
+            "wait for it to finish or cancel it first"
+        ),
     },
     "training.epochs_range": {
         "zh": "epochs 需在 1~1000 之间",

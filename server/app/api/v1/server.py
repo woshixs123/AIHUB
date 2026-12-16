@@ -40,7 +40,7 @@ router = APIRouter(tags=["cvat-compat"])
 # 对外暴露的是 AIHUB 自己的版本号（关于弹窗「服务器版本」、后台概览都读它）。
 # 上游 CVAT 的版本只在注释里标注对照基线（2.84.1-alpha @ e13066f），不对外显示 ——
 # 之前这里写 2.64.0 是为了对齐移植基线，但界面上会误导成「这是 CVAT 2.64.0」。
-VERSION = "0.0.4beta"
+VERSION = "0.0.5beta"
 
 
 def _page(results: list[Any], total: int | None = None) -> dict[str, Any]:

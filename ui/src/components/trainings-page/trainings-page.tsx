@@ -2,7 +2,7 @@
 // 改造前是一个 Table + 三个 Modal，见 .workbuddy/tmp/plan-trainings-ui.md。
 
 import './styles.scss';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { useHistory } from 'react-router';
@@ -20,7 +20,6 @@ import EmptyListComponent from './empty-list';
 import TopBar from './top-bar';
 import TrainingDetailModal from './training-detail-modal';
 import TrainingCards from './training-cards';
-import { filterTrainings } from './training-list';
 import { TrainingRun, isActive } from './types';
 
 const core = getCore();
@@ -38,6 +37,7 @@ function TrainingsPage(): JSX.Element {
     const user = useSelector((state: CombinedState) => state.auth.user);
     const isAdmin = !!user?.isStaff;
     const [runs, setRuns] = useState<TrainingRun[]>([]);
+    const [count, setCount] = useState(0);
     const [fetching, setFetching] = useState(false);
     const [query, setQuery] = useState<TrainingsQuery>({
         page: 1,
@@ -52,12 +52,12 @@ function TrainingsPage(): JSX.Element {
     const [detail, setDetail] = useState<{ id: number; tab: 'overview' | 'curves' | 'log' } | null>(null);
     const [exportingId, setExportingId] = useState<number | null>(null);
 
+    // 分页/搜索/过滤/排序都交给服务端（GET /api/trainings 走 list_query 契约），
+    // 前端只保留当前页与总数，不再全量拉取后在内存里 filter/slice。
     const updatedQuery = useResourceQuery<TrainingsQuery>(query, { pageSize: 10 });
-    const filtered = filterTrainings(runs, updatedQuery);
-    const pageRuns = filtered.slice(
-        (updatedQuery.page - 1) * updatedQuery.pageSize,
-        updatedQuery.page * updatedQuery.pageSize,
-    );
+    const queryKey = JSON.stringify(updatedQuery);
+    const queryRef = useRef<TrainingsQuery>(updatedQuery);
+    queryRef.current = updatedQuery;
 
     const setQueryAndHistory = useCallback((next: TrainingsQuery): void => {
         setQuery(next);
@@ -67,13 +67,23 @@ function TrainingsPage(): JSX.Element {
         }
     }, [history]);
 
-    const fetchRuns = useCallback(async (silent = false) => {
+    const fetchRuns = useCallback(async (params: TrainingsQuery, silent = false) => {
         if (!silent) setFetching(true);
+        const searchParams = new URLSearchParams();
+        searchParams.set('page', String(params.page));
+        searchParams.set('page_size', String(params.pageSize));
+        if (params.search) searchParams.set('search', params.search);
+        if (params.filter) searchParams.set('filter', params.filter);
+        if (params.sort) searchParams.set('sort', params.sort);
         try {
-            const res = await core.server.request('/api/trainings', {}) as {
-                data?: { results?: TrainingRun[] };
+            const res = await core.server.request(
+                `/api/trainings?${searchParams.toString()}`,
+                {},
+            ) as {
+                data?: { results?: TrainingRun[]; count?: number };
             };
             setRuns(res.data?.results ?? []);
+            setCount(res.data?.count ?? 0);
         } catch (error) {
             if (!silent) {
                 message.error(t('Failed to load the training list: {{error}}', {
@@ -97,9 +107,13 @@ function TrainingsPage(): JSX.Element {
     }, []);
 
     useEffect(() => {
-        fetchRuns();
         loadGpu();
-    }, [fetchRuns, loadGpu]);
+    }, [loadGpu]);
+
+    // 查询条件（含 URL 刷新/前进后退）变化时重新拉当前页
+    useEffect(() => {
+        fetchRuns(updatedQuery);
+    }, [queryKey, fetchRuns]);
 
     const hasActive = useMemo(() => runs.some(isActive), [runs]);
 
@@ -121,17 +135,17 @@ function TrainingsPage(): JSX.Element {
 
     useEffect(() => {
         if (!hasActive) return undefined;
-        const timer = setInterval(() => fetchRuns(true), 3000);
+        const timer = setInterval(() => fetchRuns(queryRef.current, true), 3000);
         return () => clearInterval(timer);
     }, [hasActive, fetchRuns]);
 
     // 页码越界（删掉最后一页的最后一条）自动回第 1 页
     useEffect(() => {
-        const pages = Math.ceil(filtered.length / updatedQuery.pageSize);
+        const pages = Math.ceil(count / updatedQuery.pageSize);
         if (!fetching && pages && updatedQuery.page > pages) {
             setQueryAndHistory({ ...updatedQuery, page: 1 });
         }
-    }, [fetching, filtered.length, updatedQuery.page, updatedQuery.pageSize]);
+    }, [fetching, count, updatedQuery.page, updatedQuery.pageSize]);
 
     const detailRun = detail ? runs.find((run) => run.id === detail.id) ?? null : null;
 
@@ -139,7 +153,7 @@ function TrainingsPage(): JSX.Element {
         try {
             await core.server.request(`/api/trainings/${run.id}/cancel`, { method: 'POST' });
             message.success(t('The training has been cancelled'));
-            await fetchRuns(true);
+            await fetchRuns(queryRef.current, true);
         } catch (error) {
             message.error((error as Error).message);
         }
@@ -157,7 +171,7 @@ function TrainingsPage(): JSX.Element {
             onOk: async () => {
                 await core.server.request(`/api/trainings/${run.id}`, { method: 'DELETE' });
                 setDetail(null);
-                await fetchRuns(true);
+                await fetchRuns(queryRef.current, true);
             },
         });
     }, [fetchRuns, t]);
@@ -198,11 +212,11 @@ function TrainingsPage(): JSX.Element {
         setDetail({ id: run.id, tab });
     }, []);
 
-    const content = filtered.length ? (
+    const content = count ? (
         <TrainingCards
             query={updatedQuery}
-            runs={pageRuns}
-            totalCount={filtered.length}
+            runs={runs}
+            totalCount={count}
             exportingId={exportingId}
             onChangePage={(page: number, pageSize: number) => setQueryAndHistory({
                 ...updatedQuery,
@@ -217,7 +231,11 @@ function TrainingsPage(): JSX.Element {
             onDelete={deleteRun}
             canManageRun={canManageRun}
         />
-    ) : <EmptyListComponent notFound={runs.length > 0} />;
+    ) : (
+        <EmptyListComponent
+            notFound={Boolean(updatedQuery.search || updatedQuery.filter || updatedQuery.id)}
+        />
+    );
 
     return (
         <div className='cvat-trainings-page'>

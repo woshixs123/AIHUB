@@ -193,11 +193,13 @@ async def create_run(
     except GpuUnavailable as exc:
         raise TrainingError(exc.key, **exc.params) from exc
 
+    # 单机单卡：全局同时只允许一条活跃训练（不按项目区分，否则两个项目会抢同一张
+    # GPU 的显存）。数据库层另有部分唯一索引 uq_training_runs_single_active 兜底
+    # 并发创建的竞态，见下面的 IntegrityError 分支。
     active = await db.scalar(
-        select(TrainingRun).where(
-            TrainingRun.project_id == project.id,
-            TrainingRun.status.in_(("queued", "running")),
-        )
+        select(TrainingRun)
+        .where(TrainingRun.status.in_(("queued", "running")))
+        .order_by(TrainingRun.id.desc())
     )
     if active is not None:
         raise TrainingError("training.active_exists", id=active.id)
@@ -242,10 +244,21 @@ async def create_run(
     try:
         await db.flush()
     except IntegrityError as exc:
+        detail = str(getattr(exc, "orig", exc))
+        # 竞态：检查活跃训练 + 建 run 之间，另一个请求先提交了一条活跃训练。
+        # 部分唯一索引在 INSERT 时拦下，回滚后查出胜出的那条返回给前端。
+        if "uq_training_runs_single_active" in detail:
+            await db.rollback()
+            active = await db.scalar(
+                select(TrainingRun)
+                .where(TrainingRun.status.in_(("queued", "running")))
+                .order_by(TrainingRun.id.desc())
+            )
+            raise TrainingError("training.active_exists", id=active.id if active else 0) from exc
         # 竞态：检查项目可见 + 建 run 之间，另一个请求把项目删了。
         # 删项目那边对 projects 行加了 FOR UPDATE，插入会等它提交，然后在这里撞外键。
         # 只有 project_id 的外键违例才翻译成业务错误，别把唯一约束之类也吞成「项目没了」。
-        if "fk_training_runs_project_id" in str(getattr(exc, "orig", exc)):
+        if "fk_training_runs_project_id" in detail:
             await db.rollback()
             raise TrainingError("training.project_gone") from exc
         raise

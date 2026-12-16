@@ -392,3 +392,21 @@ async def test_invisible_run_is_still_404_not_403(harness: Harness) -> None:
     response = await harness.client.delete(f"/trainings/{run.id}")
 
     assert response.status_code == 404
+
+async def test_active_training_is_global_across_projects(
+    harness: Harness, light_training
+) -> None:
+    """单机单卡：项目 A 有活跃训练时，项目 B 也不能再建训练（全局唯一）。"""
+    before = await harness.run_count()
+    first = await harness.client.post("/trainings", json=_payload(harness.project.id))
+    assert first.status_code == 201, first.text
+
+    other = Project(name="p-other-global", owner_id=harness.users["owner"].id)
+    harness.session.add(other)
+    await harness.session.commit()
+
+    second = await harness.client.post("/trainings", json=_payload(other.id))
+
+    assert second.status_code == 400
+    assert "当前已有进行中的训练" in second.json()["detail"]
+    assert await harness.run_count() == before + 1

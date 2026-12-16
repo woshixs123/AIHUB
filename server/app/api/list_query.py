@@ -35,7 +35,7 @@ from sqlalchemy import String, and_, false, func, literal, not_, or_, select, tr
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.i18n import api_error
-from app.models import Job, Project, Task, User
+from app.models import Job, Project, Task, TrainingRun, User
 
 # CVAT `CustomPagination`：REST_FRAMEWORK_MAX_PAGE_SIZE = 500
 DEFAULT_PAGE_SIZE = 10
@@ -220,6 +220,40 @@ def job_spec() -> ListSpec:
         model=Job,
         fields=fields,
         search_names=("task_name", "project_name", "assignee"),
+    )
+
+
+def training_spec() -> ListSpec:
+    """训练列表的筛选/搜索/排序字段（前端 trainings-page 的 query builder 同口径）。
+
+    项目名优先取项目表当前名字（项目改名后列表立刻生效），项目已删（project_id
+    置空）时退回创建训练时保存的快照 project_name。
+    """
+    project_name = func.coalesce(
+        select(Project.name)
+        .where(Project.id == TrainingRun.project_id)
+        .correlate(TrainingRun)
+        .scalar_subquery(),
+        TrainingRun.project_name,
+    )
+    fields = {
+        "id": Field(TrainingRun.id, "int"),
+        "name": Field(TrainingRun.name),
+        "status": Field(TrainingRun.status),
+        "project": Field(project_name),
+        "project_name": Field(project_name),
+        "project_id": Field(TrainingRun.project_id, "int"),
+        "base_model": Field(TrainingRun.base_model),
+        "owner": Field(_username_expr(TrainingRun, TrainingRun.owner_id)),
+        "created_date": Field(TrainingRun.created_at, "datetime"),
+        "updated_date": Field(
+            func.coalesce(TrainingRun.ended_at, TrainingRun.created_at), "datetime"
+        ),
+    }
+    return _fields_spec(
+        model=TrainingRun,
+        fields=fields,
+        search_names=("name", "project", "base_model", "status", "owner"),
     )
 
 

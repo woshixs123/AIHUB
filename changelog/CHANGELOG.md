@@ -3,6 +3,24 @@
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)，格式参考
 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.0.5beta] - 2026-12-16
+
+### 变更
+
+- 训练并发改为**全局同时只允许一个**（不再按项目各限一个）：单机单卡下所有训练
+  子进程都固定使用 GPU 0，跨项目并发会争显存。`POST /api/trainings` 检查所有
+  `queued/running` 训练，错误文案同步改为全局口径；新增迁移 `a3d9f1c7e502` 的
+  部分唯一索引 `uq_training_runs_single_active`（`status IN ('queued','running')`
+  的行最多一条）兜底并发创建竞态，冲突时同样转成「已有进行中的训练」错误。
+- 预览图增加 256×256 JPEG 缩略图与磁盘缓存（对齐 CVAT `prepare_preview_image`
+  + `MediaCache`）：首帧原图缩放后缓存到 `{data_root}/previews/{sha[:2]}/{sha}_256.jpg`
+  并原子落盘，后续请求直接命中；响应带 `Cache-Control: private, max-age=86400`。
+  坏图生成失败时退回原图，不影响列表预览。
+- 训练列表 `GET /api/trainings` 接入统一 `list_query` 契约：支持
+  `page` / `page_size`（默认 10、上限 500）、`search`、JSONLogic `filter`、`sort`
+  （默认 `-id`），`count` 为过滤后总数；训练页改为按当前页向服务端查询，搜索 /
+  筛选 / 排序 / 分页只在当前页与总数上交互，不再全量拉取后在内存里切片。
+
 ## [0.0.4beta] - 2026-12-16
 
 ### 修复

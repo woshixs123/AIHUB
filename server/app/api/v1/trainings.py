@@ -9,10 +9,11 @@ from typing import Literal
 from fastapi import APIRouter, Query, status
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import CurrentUser, DbSession, SuperUser
+from app.api.list_query import ListQueryParam, paginate, training_spec
 from app.core.config import settings
 from app.core.constants import TRAINING_LAST_PARAMS_KEY
 from app.core.i18n import api_error, api_error_from, translate
@@ -291,31 +292,30 @@ def _gpu_hint() -> dict:
 async def list_trainings(
     db: DbSession,
     user: CurrentUser,
+    params: ListQueryParam,
     project_id: int | None = Query(default=None),
 ) -> dict:
-    stmt = select(TrainingRun)
-    count_stmt = select(func.count()).select_from(TrainingRun)
+    """训练列表：分页 / 搜索 / JSONLogic 过滤 / 排序对齐 list_query 契约。"""
+    # 必须 outerjoin：superuser 也要用项目当前名字覆盖快照（改名立刻生效），
+    # 而项目删掉后 project_id 为 NULL 的行仍要出现，退回 project_name 快照。
+    stmt = select(TrainingRun).outerjoin(Project, Project.id == TrainingRun.project_id)
     if project_id is not None:
         await get_visible_project(project_id, db, user)
         stmt = stmt.where(TrainingRun.project_id == project_id)
-        count_stmt = count_stmt.where(TrainingRun.project_id == project_id)
     elif user.role != "superuser":
         # 可见性 = 「项目对我可见」（owner / assignee，与 access.py 同口径）
         #       或「这次训练是我发起的」。
         # 必须是 outerjoin：项目删掉后 project_id 为 NULL 的行也得出现，
         # 否则「删项目保留训练记录」对发起人等于没保留。
-        visible = or_(
-            Project.owner_id == user.id,
-            Project.assignee_id == user.id,
-            TrainingRun.owner_id == user.id,
-        )
-        stmt = stmt.outerjoin(Project, Project.id == TrainingRun.project_id).where(visible)
-        count_stmt = count_stmt.outerjoin(Project, Project.id == TrainingRun.project_id).where(
-            visible
+        stmt = stmt.where(
+            or_(
+                Project.owner_id == user.id,
+                Project.assignee_id == user.id,
+                TrainingRun.owner_id == user.id,
+            )
         )
 
-    total = await db.scalar(count_stmt) or 0
-    runs = list(await db.scalars(stmt.order_by(TrainingRun.id.desc())))
+    total, runs = await paginate(db, stmt, params, training_spec())
     for run in runs:
         await training.sync_run(db, run)
 
