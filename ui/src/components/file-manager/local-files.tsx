@@ -21,7 +21,7 @@ export default function LocalFiles(props: Props): JSX.Element {
     const { t } = useTranslation();
     // 上游这里由调用方传 hint=UploadFileHints.{multi,one}（create-task-content.tsx）
     const hintText = many ? t('You can upload one or more videos') :
-        t('You can upload an archive with images, a video, or multiple images');
+        t('Upload images or a ZIP archive of images');
 
     return (
         <>

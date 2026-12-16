@@ -96,6 +96,7 @@ export function computeZRange(states: any[]): number[] {
 export enum AnnotationActionTypes {
     GET_JOB = 'GET_JOB',
     GET_JOB_SUCCESS = 'GET_JOB_SUCCESS',
+    JOB_ISSUES_LOADED = 'JOB_ISSUES_LOADED',
     GET_JOB_FAILED = 'GET_JOB_FAILED',
     UPDATE_JOB_SUCCESS = 'UPDATE_CURRENT_SUCCESS',
     CLOSE_JOB = 'CLOSE_JOB',
@@ -991,6 +992,8 @@ export function closeJob(): ThunkAction {
     };
 }
 
+let loadSequence = 0;
+
 export function getJobAsync({
     taskID, jobID, initialFrame, initialFilters, queryParameters,
 }: {
@@ -1006,6 +1009,8 @@ export function getJobAsync({
     }
 }): ThunkAction {
     return async (dispatch: ThunkDispatch, getState): Promise<void> => {
+        const sequence = ++loadSequence;
+        const active = (): boolean => sequence === loadSequence && getState().annotation.job.requestedId === jobID;
         try {
             const state = getState();
             const filters = initialFilters;
@@ -1039,20 +1044,18 @@ export function getJobAsync({
                     { notDeleted: !showDeletedFrames }, job.startFrame, job.stopFrame,
                 )) || job.startFrame;
 
-            const frameData = await job.frames.get(frameNumber);
-            const jobMeta = await cvat.frames.getMeta('job', job.id);
-            const frameNumbers = await job.frames.frameNumbers();
-            try {
-                // call first getting of frame data before rendering interface
-                // to load and decode first chunk
-                await frameData.data();
-            } catch (error) {
-                // do nothing, user will be notified when data request is done
-            }
-
-            await job.annotations.clear({ reload: true });
-
-            const issues = await job.issues();
+            if (!active()) return;
+            const issuesPromise = job.issues().catch(() => []);
+            const [frameData, jobMeta, frameNumbers] = await Promise.all([
+                job.frames.get(frameNumber).then(async (frame) => {
+                    await frame.data().catch(() => undefined);
+                    return frame;
+                }),
+                cvat.frames.getMeta('job', job.id),
+                job.frames.frameNumbers(),
+                job.annotations.clear({ reload: true }),
+            ]);
+            const issues: any[] = [];
             const colors = [...cvat.enums.colors];
 
             // GT 作业已裁掉：不再请求 quality 报告与冲突
@@ -1062,6 +1065,7 @@ export function getJobAsync({
 
             await job.logger.log(EventScope.loadJob, { duration: Date.now() - start });
 
+            if (!active()) return;
             const openTime = Date.now();
             dispatch({
                 type: AnnotationActionTypes.GET_JOB_SUCCESS,
@@ -1087,7 +1091,16 @@ export function getJobAsync({
 
             dispatch(fetchAnnotationsAsync());
             dispatch(changeFrameAsync(frameNumber, false));
+            issuesPromise.then((loaded) => {
+                if (active() && getState().annotation.job.instance === job) {
+                    dispatch({
+                        type: AnnotationActionTypes.JOB_ISSUES_LOADED,
+                        payload: { issues: loaded, frame: getState().annotation.player.frame.number },
+                    });
+                }
+            });
         } catch (error) {
+            if (!active()) return;
             dispatch({
                 type: AnnotationActionTypes.GET_JOB_FAILED,
                 payload: {

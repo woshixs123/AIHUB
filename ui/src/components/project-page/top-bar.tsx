@@ -30,7 +30,11 @@ export default function ProjectTopBar(props: DetailsComponentProps): JSX.Element
             <Col>
                 <Button
                     className='cvat-back-to-projects-button'
-                    onClick={() => history.push('/projects')}
+                    onClick={() => {
+                        const from = (history.location.state as { returnTo?: string })?.returnTo;
+                        if (from?.split('?')[0] === '/projects') history.goBack();
+                        else history.push('/projects');
+                    }}
                     type='link'
                     size='large'
                 >

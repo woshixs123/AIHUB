@@ -11,9 +11,10 @@ import SkeletonConfigurator from './skeleton-configurator';
 import PickFromModelComponent from './pick-from-model';
 
 interface Props {
+    formRef?: React.RefObject<LabelForm>;
     labelNames: string[];
     creatorType: 'basic' | 'skeleton' | 'model';
-    onCreate: (label: LabelOptColor) => void;
+    onCreate: (label: LabelOptColor | LabelOptColor[]) => void;
     onCancel: () => void;
 }
 
@@ -57,7 +58,7 @@ function ConstructorCreator(props: Props): JSX.Element {
                 />
             ) : (
                 <>
-                    <LabelForm
+                    <LabelForm ref={props.formRef}
                         label={null}
                         labelNames={labelNames}
                         onSubmit={onCreate}

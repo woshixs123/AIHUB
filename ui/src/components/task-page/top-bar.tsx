@@ -23,6 +23,11 @@ export default function DetailsComponent(props: DetailsComponentProps): JSX.Elem
     const { taskInstance, onUpdateTask } = props;
     const { t } = useTranslation();
     const history = useHistory();
+    const backTo = (target: string): void => {
+        const from = (history.location.state as { returnTo?: string })?.returnTo;
+        if (from?.split('?')[0] === target) history.goBack();
+        else history.push(target);
+    };
 
     return (
         <Row className='cvat-task-top-bar' justify='space-between' align='middle'>
@@ -30,7 +35,7 @@ export default function DetailsComponent(props: DetailsComponentProps): JSX.Elem
                 {taskInstance.projectId ? (
                     <Button
                         className='cvat-back-to-project-button'
-                        onClick={() => history.push(`/projects/${taskInstance.projectId}`)}
+                        onClick={() => backTo(`/projects/${taskInstance.projectId}`)}
                         type='link'
                         size='large'
                     >
@@ -40,12 +45,12 @@ export default function DetailsComponent(props: DetailsComponentProps): JSX.Elem
                 ) : (
                     <Button
                         className='cvat-back-to-tasks-button'
-                        onClick={() => history.push('/tasks')}
+                        onClick={() => backTo('/tasks')}
                         type='link'
                         size='large'
                     >
                         <LeftOutlined />
-                        Back to tasks
+                        {t('Back to tasks')}
                     </Button>
                 )}
             </Col>

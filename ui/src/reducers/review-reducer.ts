@@ -30,6 +30,11 @@ const defaultState: ReviewState = {
 
 export default function (state: ReviewState = defaultState, action: any): ReviewState {
     switch (action.type) {
+        case AnnotationActionTypes.JOB_ISSUES_LOADED: {
+            const ids = new Set(state.issues.map((issue) => issue.id));
+            const issues = state.issues.concat(action.payload.issues.filter((issue: any) => !ids.has(issue.id)));
+            return { ...state, issues, frameIssues: issues.filter((issue) => issue.frame === action.payload.frame) };
+        }
         case AnnotationActionTypes.GET_JOB_SUCCESS: {
             const {
                 issues,

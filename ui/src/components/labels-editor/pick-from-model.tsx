@@ -4,6 +4,7 @@
 
 import React, { useState } from 'react';
 import { useSelector } from 'react-redux';
+import message from 'antd/lib/message';
 import Button from 'antd/lib/button';
 import Empty from 'antd/lib/empty';
 import Select from 'antd/lib/select';
@@ -17,7 +18,7 @@ import { useTranslation } from 'react-i18next';
 
 interface Props {
     labelNames: string[];
-    onCreate: (label: LabelOptColor) => void;
+    onCreate: (label: LabelOptColor[]) => void;
     onCancel: () => void;
 }
 
@@ -37,6 +38,31 @@ function PickFromModelComponent(props: Props): JSX.Element {
     const models = useSelector((state: CombinedState) => state.models.detectors);
     const labels = selectedModel?.labels || [];
 
+    const add = (items: typeof labels): void => {
+        const names = new Set(labelNames);
+        let duplicate = 0;
+        let unsupported = 0;
+        const added: LabelOptColor[] = [];
+        for (const item of items) {
+            const name = item.name.trim();
+            if (!name || name.length > 64 || item.type === LabelType.CUBOID || item.type === LabelType.SKELETON || item.svg || item.sublabels?.length) {
+                unsupported++;
+            } else if (names.has(name)) {
+                duplicate++;
+            } else {
+                names.add(name);
+                added.push({
+                    name, type: item.type || LabelType.ANY,
+                    attributes: item.attributes.map((attr) => ({
+                        ...attr, id: undefined, mutable: false, default_value: attr.values[0] || '',
+                    })),
+                });
+            }
+        }
+        if (added.length) onCreate(added);
+        message.info(t('Added {{added}}, duplicate {{duplicate}}, unsupported (including skeletons) {{unsupported}}',
+            { added: added.length, duplicate, unsupported }));
+    };
     return (
         <div className='cvat-label-constructor-pick-from-model'>
             { models.length ? (
@@ -77,38 +103,12 @@ function PickFromModelComponent(props: Props): JSX.Element {
                 { !!selectedModel && !labels.length && (
                     <Empty description={t('Labels not found in the specified model')} />
                 )}
+                {labels.length > 0 && <Button onClick={() => add(labels)}>{t('Import all labels')}</Button>}
                 {labels.map((label) => (
                     <Button
                         key={label.name}
                         disabled={labelNames.includes(label.name)}
-                        onClick={() => {
-                            if (!labelNames.includes(label.name)) {
-                                const generatedLabel: LabelOptColor = {
-                                    name: label.name,
-                                    type: label.type,
-                                    attributes: label.attributes.map((attr) => ({
-                                        ...attr,
-                                        mutable: false,
-                                        default_value: attr.values[0],
-                                    })),
-                                };
-
-                                if (generatedLabel.type === LabelType.SKELETON && label.sublabels && label.svg) {
-                                    generatedLabel.sublabels = label.sublabels.map((sublabel) => ({
-                                        name: sublabel.name,
-                                        type: sublabel.type,
-                                        attributes: sublabel.attributes.map((attr) => ({
-                                            ...attr,
-                                            mutable: false,
-                                            default_value: attr.values[0],
-                                        })),
-                                    }));
-                                    generatedLabel.svg = label.svg;
-                                }
-
-                                onCreate(generatedLabel);
-                            }
-                        }}
+                        onClick={() => add([label])}
                     >
                         {label.name}
                         <PlusCircleOutlined />

@@ -230,11 +230,12 @@ export default function implementAPI(cvat: CVATCore): CVATCore {
 
         checkExclusiveFields(query, ['jobID', 'filter', 'search'], ['page', 'pageSize', 'sort']);
         if ('jobID' in query) {
-            const results = await serverProxy.jobs.get({ id: query.jobID });
+            const [results, labels] = await Promise.all([
+                serverProxy.jobs.get({ id: query.jobID }), serverProxy.labels.get({ job_id: query.jobID }),
+            ]);
             const [job] = results;
             if (job) {
                 // When request job by ID we also need to add labels to work with them
-                const labels = await serverProxy.labels.get({ job_id: job.id });
                 return Object.assign([new Job({ ...job, labels: labels.results })], { count: 1 });
             }
 
@@ -276,12 +277,15 @@ export default function implementAPI(cvat: CVATCore): CVATCore {
         checkExclusiveFields(filter, ['id'], ['page', 'pageSize']);
         const searchParams = filterFieldsToSnakeCase(filter, ['projectId']);
 
-        const tasksData = await serverProxy.tasks.get(searchParams, aggregate);
+        const [tasksData, labels, jobs] = await Promise.all([
+            serverProxy.tasks.get(searchParams, aggregate),
+            filter.id ? serverProxy.labels.get({ task_id: filter.id }) : null,
+            filter.id ? serverProxy.jobs.get({ task_id: filter.id }, true) : null,
+        ]);
         const tasks = await Promise.all(tasksData.map(async (taskItem) => {
-            if ('id' in filter) {
+            if (labels && jobs) {
                 // When request task by ID we also need to add labels and jobs to work with them
-                const labels = await serverProxy.labels.get({ task_id: taskItem.id });
-                const jobs = await serverProxy.jobs.get({ task_id: taskItem.id }, true);
+
                 return new Task({
                     ...omit(taskItem, ['jobs', 'labels']),
                     progress: taskItem.jobs,
@@ -315,11 +319,13 @@ export default function implementAPI(cvat: CVATCore): CVATCore {
         checkExclusiveFields(filter, ['id'], ['page', 'pageSize']);
         const searchParams = fieldsToSnakeCase(filter);
 
-        const projectsData = await serverProxy.projects.get(searchParams);
+        const [projectsData, labels] = await Promise.all([
+            serverProxy.projects.get(searchParams),
+            filter.id ? serverProxy.labels.get({ project_id: filter.id }) : null,
+        ]);
         const projects = await Promise.all(projectsData.map(async (projectItem) => {
-            if ('id' in filter) {
+            if (labels) {
                 // When request a project by ID we also need to add labels to work with them
-                const labels = await serverProxy.labels.get({ project_id: projectItem.id });
                 return new Project({ ...projectItem, labels: labels.results });
             }
 

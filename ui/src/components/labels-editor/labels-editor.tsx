@@ -13,6 +13,8 @@ import { EditOutlined, BuildOutlined, ExclamationCircleOutlined } from '@ant-des
 import { SerializedLabel, SerializedAttribute } from 'cvat-core-wrapper';
 import RawViewer from './raw-viewer';
 import ConstructorViewer from './constructor-viewer';
+import LabelForm from './label-form';
+import message from 'antd/lib/message';
 import ConstructorCreator from './constructor-creator';
 import ConstructorUpdater from './constructor-updater';
 import { idGenerator, LabelOptColor } from './common';
@@ -30,6 +32,7 @@ interface LabelsEditorProps {
 }
 
 interface LabelsEditorState {
+    tab: string;
     constructorMode: ConstructorMode;
     creatorType: 'basic' | 'skeleton' | 'model';
     savedLabels: LabelOptColor[];
@@ -38,10 +41,31 @@ interface LabelsEditorState {
 }
 
 export default class LabelsEditor extends React.PureComponent<LabelsEditorProps, LabelsEditorState> {
+    private form = React.createRef<LabelForm>();
+    private raw = React.createRef<RawViewer>();
+
+    public async collect(): Promise<LabelOptColor[]> {
+        const { savedLabels, unsavedLabels, creatorType, constructorMode } = this.state;
+        if (this.raw.current?.dirty() || (creatorType === 'model' && constructorMode === ConstructorMode.CREATE)) {
+            const warning = i18n.t('Finish or cancel the label changes first');
+            message.warning(warning);
+            throw new Error(warning);
+        }
+        const draft = await this.form.current?.draft();
+        const labels = [...savedLabels, ...unsavedLabels];
+        if (draft) {
+            const index = labels.findIndex((item) => item.id === draft.id);
+            if (index < 0) labels.push(draft);
+            else labels[index] = draft;
+        }
+        return this.serialize(labels);
+    }
+
     public constructor(props: LabelsEditorProps) {
         super(props);
 
         this.state = {
+            tab: 'configurator',
             savedLabels: [],
             unsavedLabels: [],
             constructorMode: ConstructorMode.SHOW,
@@ -104,41 +128,20 @@ export default class LabelsEditor extends React.PureComponent<LabelsEditorProps,
         this.handleSubmit(savedLabels, unsavedLabels);
     };
 
-    private handleCreate = (label: LabelOptColor): void => {
-        const { unsavedLabels, savedLabels } = this.state;
-        const newUnsavedLabels = [
-            ...unsavedLabels,
-            {
-                ...label,
-                id: idGenerator(),
-            },
-        ];
-
-        this.setState({ unsavedLabels: newUnsavedLabels });
-        this.handleSubmit(savedLabels, newUnsavedLabels);
+    private handleCreate = (value: LabelOptColor | LabelOptColor[]): void => {
+        const { savedLabels, unsavedLabels } = this.state;
+        const added = (Array.isArray(value) ? value : [value]).map((item) => ({ ...item, id: idGenerator() }));
+        const next = [...unsavedLabels, ...added];
+        this.setState({ unsavedLabels: next });
+        this.handleSubmit(savedLabels, next);
     };
 
     private handleUpdate = (label: LabelOptColor): void => {
-        const { savedLabels, unsavedLabels } = this.state;
-
-        const filteredSavedLabels = savedLabels.filter((_label: LabelOptColor) => _label.id !== label.id);
-        const filteredUnsavedLabels = unsavedLabels.filter((_label: LabelOptColor) => _label.id !== label.id);
-        if (label.id as number >= 0) {
-            filteredSavedLabels.push(label);
-            this.setState({
-                savedLabels: filteredSavedLabels,
-                constructorMode: ConstructorMode.SHOW,
-            });
-        } else {
-            filteredUnsavedLabels.push(label);
-            this.setState({
-                unsavedLabels: filteredUnsavedLabels,
-                constructorMode: ConstructorMode.SHOW,
-            });
-        }
-
-        this.handleSubmit(filteredSavedLabels, filteredUnsavedLabels);
-        this.setState({ constructorMode: ConstructorMode.SHOW });
+        const replace = (item: LabelOptColor): LabelOptColor => item.id === label.id ? label : item;
+        const savedLabels = this.state.savedLabels.map(replace);
+        const unsavedLabels = this.state.unsavedLabels.map(replace);
+        this.setState({ savedLabels, unsavedLabels, constructorMode: ConstructorMode.SHOW });
+        this.handleSubmit(savedLabels, unsavedLabels);
     };
 
     private handlerCancel = (): void => {
@@ -176,6 +179,10 @@ export default class LabelsEditor extends React.PureComponent<LabelsEditorProps,
     };
 
     private handleSubmit(savedLabels: LabelOptColor[], unsavedLabels: LabelOptColor[]): void {
+        this.props.onSubmit(this.serialize([...savedLabels, ...unsavedLabels]));
+    }
+
+    private serialize(labels: LabelOptColor[]): LabelOptColor[] {
         function transformLabel(label: LabelOptColor): LabelOptColor {
             const transformed: any = {
                 name: label.name,
@@ -201,11 +208,7 @@ export default class LabelsEditor extends React.PureComponent<LabelsEditorProps,
             return transformed;
         }
 
-        const { onSubmit } = this.props;
-        const output = savedLabels.concat(unsavedLabels)
-            .map((label: LabelOptColor): LabelOptColor => transformLabel(label));
-
-        onSubmit(output);
+        return labels.map(transformLabel);
     }
 
     public render(): JSX.Element {
@@ -239,7 +242,7 @@ export default class LabelsEditor extends React.PureComponent<LabelsEditorProps,
         } else if (constructorMode === ConstructorMode.UPDATE && labelForUpdate !== null) {
             configuratorContent = (
                 <ConstructorUpdater
-                    key='updater'
+                    key='updater' formRef={this.form}
                     label={labelForUpdate}
                     labelNames={labels.map((l) => l.name)}
                     onUpdate={this.handleUpdate}
@@ -249,7 +252,7 @@ export default class LabelsEditor extends React.PureComponent<LabelsEditorProps,
         } else if (constructorMode === ConstructorMode.CREATE) {
             configuratorContent = (
                 <ConstructorCreator
-                    key='creator'
+                    key='creator' formRef={this.form}
                     creatorType={creatorType}
                     labelNames={labels.map((l) => l.name)}
                     onCreate={this.handleCreate}
@@ -260,7 +263,14 @@ export default class LabelsEditor extends React.PureComponent<LabelsEditorProps,
 
         return (
             <Tabs
-                defaultActiveKey='configurator'
+                activeKey={this.state.tab}
+                onChange={(tab) => {
+                    if (this.raw.current?.dirty() || constructorMode !== ConstructorMode.SHOW) {
+                        message.warning(i18n.t('Finish or cancel the label changes first'));
+                    } else {
+                        this.setState({ tab });
+                    }
+                }}
                 type='card'
                 tabBarStyle={{ marginBottom: '0px' }}
                 items={[{
@@ -271,7 +281,7 @@ export default class LabelsEditor extends React.PureComponent<LabelsEditorProps,
                             <Text>{i18n.t('Raw')}</Text>
                         </span>
                     ),
-                    children: <RawViewer key='raw' labels={savedAndUnsavedLabels} onSubmit={this.handleRawSubmit} />,
+                    children: <RawViewer key='raw' ref={this.raw} labels={savedAndUnsavedLabels} onSubmit={this.handleRawSubmit} />,
                 }, {
                     key: 'configurator',
                     label: (

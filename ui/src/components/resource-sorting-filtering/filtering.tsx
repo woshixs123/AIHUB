@@ -177,11 +177,7 @@ export default function ResourceFilterHOC(
                     }
                 } else {
                     setState(defaultTree);
-                    setAppliedFilter({
-                        ...appliedFilter,
-                        predefined: null,
-                        built: null,
-                    });
+                    setAppliedFilter(defaultAppliedFilter);
                 }
             } catch (_: any) {
                 // nothing to do
@@ -213,22 +209,14 @@ export default function ResourceFilterHOC(
                 return;
             }
 
-            if (appliedFilter.predefined?.length) {
-                onApplyFilter(unite(appliedFilter.predefined));
-            } else if (appliedFilter.recent) {
-                onApplyFilter(appliedFilter.recent);
+            const next = appliedFilter.predefined?.length ? unite(appliedFilter.predefined) :
+                appliedFilter.recent || appliedFilter.built || null;
+            const current = value && value !== '{}' ? value : null;
+            if (next !== current) onApplyFilter(next);
+            if (appliedFilter.recent) {
                 const tree = QbUtils.loadFromJsonLogic(JSON.parse(appliedFilter.recent), config);
-                if (tree && isValidTree(tree)) {
-                    setState(tree);
-                }
-            } else if (appliedFilter.built) {
-                if (value !== appliedFilter.built) {
-                    onApplyFilter(appliedFilter.built);
-                }
-            } else {
-                onApplyFilter(null);
-                setState(defaultTree);
-            }
+                if (tree && isValidTree(tree)) setState(tree);
+            } else if (!next) setState(defaultTree);
         }, [appliedFilter]);
 
         const renderBuilder = (builderProps: any): JSX.Element => (

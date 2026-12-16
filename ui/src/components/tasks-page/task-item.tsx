@@ -3,6 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
+import { useResourceCard } from 'components/common/use-resource-card';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -30,7 +31,7 @@ export interface TaskItemProps {
     cancelAutoAnnotation(): void;
     updateTaskInState(task: Task): void;
     selected: boolean;
-    onClick: () => void;
+    onClick: (event: React.MouseEvent) => boolean;
 }
 
 interface ImportingState {
@@ -187,6 +188,7 @@ function TaskItemComponent(props: TaskItemProps): JSX.Element {
     };
 
     /* eslint-disable jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */
+    const cardEvents = useResourceCard(`/tasks/${id}`, onClick, !!importingState);
     const row = (
         <Row
             ref={itemRef}
@@ -194,7 +196,7 @@ function TaskItemComponent(props: TaskItemProps): JSX.Element {
             justify='center'
             align='top'
             style={style}
-            onClick={onClick}
+            {...cardEvents}
             onContextMenuCapture={handleContextMenuCapture}
         >
             <Col span={4}>

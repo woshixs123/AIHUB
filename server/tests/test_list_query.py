@@ -183,6 +183,7 @@ async def test_page_size_is_validated_and_capped(harness: Harness) -> None:
 async def test_projects_filter_search_and_sort(harness: Harness) -> None:
     owner = await harness.user()
     harness.as_user(owner)
+    # Prevent the random hex suffix or username from matching the second search term.
     mark = token()
     p_a = await harness.project(
         owner, f"{mark}-a", status="validation", assignee_id=owner.id
@@ -196,7 +197,7 @@ async def test_projects_filter_search_and_sort(harness: Harness) -> None:
     assert found.json()["count"] == 3
     assert {item["id"] for item in found.json()["results"]} == {p_a.id, p_b.id, p_c.id}
 
-    multi = await harness.get("/projects", search=f"{mark} -a")
+    multi = await harness.get("/projects", search=f"{mark} {mark}-a")
     assert multi.status_code == 200
     assert [item["id"] for item in multi.json()["results"]] == [p_a.id]
 

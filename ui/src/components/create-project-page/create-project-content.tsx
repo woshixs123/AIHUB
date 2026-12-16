@@ -20,8 +20,6 @@ import { createProjectAsync } from 'actions/projects-actions';
 import { Storage, StorageData, StorageLocation } from 'cvat-core-wrapper';
 import patterns from 'utils/validation-patterns';
 import LabelsEditor from 'components/labels-editor/labels-editor';
-import SourceStorageField from 'components/storage/source-storage-field';
-import TargetStorageField from 'components/storage/target-storage-field';
 
 interface AdvancedConfiguration {
     sourceStorage: StorageData;
@@ -43,10 +41,6 @@ const initialValues: AdvancedConfiguration = {
 
 interface AdvancedConfigurationProps {
     formRef: RefObject<FormInstance>;
-    sourceStorageLocation: StorageLocation;
-    targetStorageLocation: StorageLocation;
-    onChangeSourceStorageLocation?: (value: StorageLocation) => void;
-    onChangeTargetStorageLocation?: (value: StorageLocation) => void;
 }
 
 type InputRef = React.ComponentRef<typeof Input>;
@@ -75,13 +69,7 @@ function NameConfigurationForm(
 }
 
 function AdvancedConfigurationForm(props: AdvancedConfigurationProps): JSX.Element {
-    const {
-        formRef,
-        sourceStorageLocation,
-        targetStorageLocation,
-        onChangeSourceStorageLocation,
-        onChangeTargetStorageLocation,
-    } = props;
+    const { formRef } = props;
     return (
         <Form layout='vertical' ref={formRef} initialValues={initialValues}>
             <Form.Item
@@ -103,35 +91,20 @@ function AdvancedConfigurationForm(props: AdvancedConfigurationProps): JSX.Eleme
             >
                 <Input />
             </Form.Item>
-            <Row justify='space-between'>
-                <Col span={11}>
-                    <SourceStorageField
-                        instanceId={null}
-                        storageDescription={i18n.t('Specify source storage for import resources like annotation, backups')}
-                        locationValue={sourceStorageLocation}
-                        onChangeLocationValue={onChangeSourceStorageLocation}
-                    />
-                </Col>
-                <Col span={11} offset={1}>
-                    <TargetStorageField
-                        instanceId={null}
-                        storageDescription={i18n.t('Specify target storage for export resources like annotation, backups')}
-                        locationValue={targetStorageLocation}
-                        onChangeLocationValue={onChangeTargetStorageLocation}
-                    />
-                </Col>
-            </Row>
+            <Text type='secondary'>{i18n.t('Imports and exports use local storage')}</Text>
         </Form>
     );
 }
 
 export default function CreateProjectContent(): JSX.Element {
     const [projectLabels, setProjectLabels] = useState<any[]>([]);
-    const [sourceStorageLocation, setSourceStorageLocation] = useState(StorageLocation.LOCAL);
-    const [targetStorageLocation, setTargetStorageLocation] = useState(StorageLocation.LOCAL);
     const nameFormRef = useRef<FormInstance>(null);
     const nameInputRef = useRef<InputRef>(null);
     const advancedFormRef = useRef<FormInstance>(null);
+    const editor = useRef<LabelsEditor>(null);
+    const busy = useRef(false);
+    const [submitting, setSubmitting] = useState(false);
+    const [generation, setGeneration] = useState(0);
     const dispatch = useDispatch();
     const history = useHistory();
 
@@ -139,8 +112,7 @@ export default function CreateProjectContent(): JSX.Element {
         if (nameFormRef.current) nameFormRef.current.resetFields();
         if (advancedFormRef.current) advancedFormRef.current.resetFields();
         setProjectLabels([]);
-        setSourceStorageLocation(StorageLocation.LOCAL);
-        setTargetStorageLocation(StorageLocation.LOCAL);
+        setGeneration((key) => key + 1);
     };
 
     const focusForm = (): void => {
@@ -148,6 +120,9 @@ export default function CreateProjectContent(): JSX.Element {
     };
 
     const submit = async (): Promise<any> => {
+        if (busy.current) return false;
+        busy.current = true;
+        setSubmitting(true);
         try {
             let projectData: Record<string, any> = {};
             if (nameFormRef.current) {
@@ -167,12 +142,15 @@ export default function CreateProjectContent(): JSX.Element {
                 };
             }
 
-            projectData.labels = projectLabels;
+            projectData.labels = await editor.current?.collect() ?? projectLabels;
 
             const createdProject = await dispatch(createProjectAsync(projectData));
             return createdProject;
         } catch {
             return false;
+        } finally {
+            busy.current = false;
+            setSubmitting(false);
         }
     };
 
@@ -206,7 +184,7 @@ export default function CreateProjectContent(): JSX.Element {
             </Col>
             <Col span={24}>
                 <Text className='cvat-text-color'>{i18n.t('Labels')}:</Text>
-                <LabelsEditor
+                <LabelsEditor ref={editor} key={generation}
                     labels={projectLabels}
                     onSubmit={(newLabels): void => {
                         setProjectLabels(newLabels);
@@ -222,14 +200,6 @@ export default function CreateProjectContent(): JSX.Element {
                         children: (
                             <AdvancedConfigurationForm
                                 formRef={advancedFormRef}
-                                sourceStorageLocation={sourceStorageLocation}
-                                targetStorageLocation={targetStorageLocation}
-                                onChangeSourceStorageLocation={
-                                    (value: StorageLocation) => setSourceStorageLocation(value)
-                                }
-                                onChangeTargetStorageLocation={
-                                    (value: StorageLocation) => setTargetStorageLocation(value)
-                                }
                             />
                         ),
                     }]}
@@ -238,12 +208,12 @@ export default function CreateProjectContent(): JSX.Element {
             <Col span={24}>
                 <Row justify='end' gutter={8}>
                     <Col>
-                        <Button className='cvat-submit-open-project-button' type='primary' onClick={onSubmitAndOpen}>
+                        <Button disabled={submitting} className='cvat-submit-open-project-button' type='primary' onClick={onSubmitAndOpen}>
                             {i18n.t('Submit & Open')}
                         </Button>
                     </Col>
                     <Col>
-                        <Button className='cvat-submit-continue-project-button' type='primary' onClick={onSubmitAndContinue}>
+                        <Button disabled={submitting} className='cvat-submit-continue-project-button' type='primary' onClick={onSubmitAndContinue}>
                             {i18n.t('Submit & Continue')}
                         </Button>
                     </Col>

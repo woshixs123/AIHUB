@@ -14,9 +14,9 @@ from app.core.i18n import api_error
 from app.models import AnnotationGuide, Job, Project, Task, TrainingRun
 from app.schemas.common import Page
 from app.schemas.engine import ProjectCreate, ProjectOut, ProjectUpdate
+from app.services import chunks, previews, reclaim
 from app.services import guides as guide_storage
 from app.services import labels as label_service
-from app.services import previews, reclaim
 from app.services.access import require_users_exist
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -196,5 +196,6 @@ async def delete_project(project_id: int, db: DbSession, user: CurrentUser) -> N
     await db.commit()
     # 缩略图随对象删除：commit 之后再删文件（不在行锁/事务内），线程池执行，失败只记日志
     await previews.remove_previews("project", [project_id])
+    await chunks.remove(task_ids)
     await previews.remove_previews("task", task_ids)
     await previews.remove_previews("job", job_ids)

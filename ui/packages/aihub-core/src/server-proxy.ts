@@ -1417,17 +1417,13 @@ async function getIssues(filter) {
     let response = null;
     try {
         const organization = enableOrganization();
-        response = await fetchAll(`${backendAPI}/issues`, {
-            ...filter,
-            ...organization,
-        });
-
-        if (filter.job_id) {
-            const commentsResponse = await fetchAll(`${backendAPI}/comments`, {
-                ...filter,
-                ...organization,
-            });
-
+        const params = { ...filter, ...organization };
+        const [issuesResponse, commentsResponse] = await Promise.all([
+            fetchAll(backendAPI + '/issues', params),
+            filter.job_id ? fetchAll(backendAPI + '/comments', params) : null,
+        ]);
+        response = issuesResponse;
+        if (commentsResponse) {
             const issuesById = response.results.reduce((acc, val) => {
                 acc[val.id] = val;
                 return acc;

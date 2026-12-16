@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import './styles.scss';
+import { useListScroll } from 'components/common/use-list-scroll';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useHistory } from 'react-router';
 import { useDispatch, useSelector } from 'react-redux';
@@ -52,6 +53,7 @@ export default function ProjectsPageComponent(): JSX.Element {
         dispatch(selectionActions.selectResources(selectableProjectIds, SelectedResourceType.PROJECTS));
     }, [selectableProjectIds]);
 
+    useListScroll(fetching);
     const updatedQuery = useResourceQuery<ProjectsQuery>(query, { pageSize: 12 });
 
     useEffect(() => {
@@ -104,7 +106,7 @@ export default function ProjectsPageComponent(): JSX.Element {
                 selectedCount={selectedCount}
                 onSelectAll={onSelectAll}
             />
-            { fetching && !bulkFetching ? (
+            { fetching && !bulkFetching && (!isMounted || !count) ? (
                 <div className='cvat-empty-project-list'>
                     <Spin size='large' className='cvat-spinner' />
                 </div>

@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -90,6 +91,13 @@ def _validate_color(value: str | None) -> str | None:
 
 def _validate_attribute_default(input_type: str, default_value: str, values: str) -> None:
     """对齐 CVAT ``LabelSerializer._validate_attribute_value``（非空默认值时校验）。"""
+    if input_type == "number":
+        try:
+            low, high, step = map(float, values.split("\n"))
+            if not (all(map(math.isfinite, (low, high, step))) and low < high and 0 < step <= high - low):
+                raise ValueError
+        except ValueError as exc:
+            raise api_error(400, "label.attribute_default_invalid", default_value=values) from exc
     if input_type == "text" or default_value == "":
         return
     if input_type == "checkbox":

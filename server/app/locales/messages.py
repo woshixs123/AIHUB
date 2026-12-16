@@ -345,6 +345,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "仅支持 type=chunk",
         "en": "Only type=chunk is supported",
     },
+    "data.invalid_options": {
+        "zh": "请检查任务数据或参数（{field}）",
+        "en": "Check task data or option ({field})",
+    },
     "data.chunk_not_found": {
         "zh": "chunk 不存在",
         "en": "Chunk not found",

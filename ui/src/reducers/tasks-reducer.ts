@@ -52,7 +52,6 @@ export default (state: TasksState = defaultState, action: AnyAction): TasksState
                 fetchingTimestamp: action.payload.fetchingTimestamp,
                 initialized: false,
                 fetching: true,
-                count: 0,
                 gettingQuery: action.payload.updateQuery ? {
                     ...defaultState.gettingQuery,
                     ...action.payload.query,

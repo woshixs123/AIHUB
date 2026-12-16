@@ -6,6 +6,7 @@
 import './styles.scss';
 import { useDispatch, useSelector } from 'react-redux';
 import { shallowEqual } from 'utils/redux';
+import { useListScroll } from 'components/common/use-list-scroll';
 import React, { useEffect, useState, useCallback } from 'react';
 import { useHistory } from 'react-router';
 import Spin from 'antd/lib/spin';
@@ -53,6 +54,7 @@ function TasksPageComponent(props: Readonly<Props>): JSX.Element {
         ));
     }, [currentTasks, deletedTasks]);
 
+    useListScroll(fetching);
     const updatedQuery = useResourceQuery<TasksQuery>(query);
 
     useEffect(() => {
@@ -132,7 +134,7 @@ function TasksPageComponent(props: Readonly<Props>): JSX.Element {
                 selectedCount={selectedCount}
                 onSelectAll={onSelectAll}
             />
-            { fetching && !bulkFetching ? (
+            { fetching && !bulkFetching && (!isMounted || !count) ? (
                 <div className='cvat-empty-tasks-list'>
                     <Spin size='large' className='cvat-spinner' />
                 </div>

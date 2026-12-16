@@ -100,7 +100,7 @@ function JobListComponent(props: Readonly<Props>): JSX.Element {
         if (nextSearch === (history.location.search || '')) return;
 
         if (query.filter === nextQuery.filter && query.sort === nextQuery.sort) {
-            history.replace({ search: nextSearch });
+            history.replace({ state: history.location.state, search: nextSearch });
         } else {
             history.push({ ...history.location, search: nextSearch });
         }

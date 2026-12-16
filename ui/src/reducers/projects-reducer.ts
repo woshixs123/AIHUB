@@ -68,8 +68,6 @@ export default (state: ProjectsState = defaultState, action: AnyAction): Project
                 fetchingTimestamp: action.payload.fetchingTimestamp,
                 initialized: false,
                 fetching: true,
-                count: 0,
-                current: [],
             };
         case ProjectsActionTypes.GET_PROJECTS_SUCCESS: {
             return {

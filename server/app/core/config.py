@@ -65,6 +65,8 @@ class Settings(BaseSettings):
 
     # ---- 本地图片存储（局域网：图片单份、内容寻址去重）----
     # 物理布局：{data_root}/images/{sha256[:2]}/{sha256}.{ext}
+    chunk_cache_bytes: int = 2 * 1024**3
+    chunk_cache_min_free_bytes: int = 10 * 1024**3
     data_root: str = str(BACKEND_DIR / "data")
 
     # ---- 局域网共享目录（对齐 CVAT 的 SHARE_ROOT）----

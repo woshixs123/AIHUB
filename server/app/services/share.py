@@ -83,6 +83,16 @@ def _dir_images(directory: Path) -> list[Path]:
     )
 
 
+def archive_images(archive: zipfile.ZipFile) -> Iterator[tuple[str, bytes]]:
+    for item in archive.infolist():
+        name = item.filename.replace(chr(92), "/")
+        if item.is_dir() or Path(name).suffix.lower() not in IMAGE_EXTENSIONS:
+            continue
+        if name.startswith("/") or ".." in name.split("/") or ":" in name:
+            raise ShareError("share.unsupported_type", name=name)
+        yield name, archive.read(item)
+
+
 def iter_images(server_files: list[str]) -> Iterator[tuple[str, bytes]]:
     """把 server_files 展开成 (显示名, 字节) 的序列。
 
@@ -99,9 +109,7 @@ def iter_images(server_files: list[str]) -> Iterator[tuple[str, bytes]]:
             raise ShareError("share.not_found_in_dir", path=raw)
         if path.is_file() and path.suffix.lower() in ARCHIVE_EXTENSIONS:
             with zipfile.ZipFile(path) as archive:
-                for member in sorted(archive.namelist()):
-                    if not member.endswith("/") and Path(member).suffix.lower() in IMAGE_EXTENSIONS:
-                        yield member, archive.read(member)
+                yield from archive_images(archive)
         elif path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS:
             yield path.relative_to(base).as_posix(), path.read_bytes()
         elif path.is_dir():

@@ -16,6 +16,14 @@ from app.services.access import require_job, require_users_exist
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
 
+async def _attach_chunk_sizes(db: DbSession, jobs: list[Job]) -> None:
+    if jobs:
+        sizes = dict((await db.execute(select(Task.id, Task.data_chunk_size)
+            .where(Task.id.in_({job.task_id for job in jobs})))).all())
+        for job in jobs:
+            job.data_chunk_size = sizes[job.task_id]
+
+
 @router.get("", response_model=Page[JobOut])
 async def list_jobs(
     db: DbSession,
@@ -47,6 +55,7 @@ async def list_jobs(
             )
         )
     total, jobs = await paginate(db, stmt, params, job_spec())
+    await _attach_chunk_sizes(db, jobs)
     return Page(count=total, results=jobs)
 
 
@@ -56,7 +65,9 @@ async def _get_visible_job(job_id: int, db: DbSession, user: CurrentUser) -> Job
         .options(selectinload(Job.assignee), selectinload(Job.reviewer))
         .where(Job.id == job_id)
     )
-    return await require_job(job, user, db)
+    visible = await require_job(job, user, db)
+    await _attach_chunk_sizes(db, [visible])
+    return visible
 
 
 @router.get("/{job_id}", response_model=JobOut)

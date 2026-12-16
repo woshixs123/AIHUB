@@ -13,7 +13,6 @@ import { CombinedState, SelectedResourceType } from 'reducers';
 import GlobalHotKeys, { KeyMap } from 'utils/mousetrap-react';
 import { useTranslation } from 'react-i18next';
 import { ShortcutScope } from 'utils/enums';
-import { platformInfoV2 } from 'utils/platform-checker';
 
 export interface BulkSelectProps {
     selected: boolean;
@@ -53,7 +52,6 @@ function BulkWrapper(props: Readonly<BulkWrapperProps>): JSX.Element {
     const wrapperRef = useRef<HTMLDivElement>(null);
     const [isShiftSelecting, setIsShiftSelecting] = React.useState(false);
 
-    const isMac = platformInfoV2().toLowerCase().includes('mac');
 
     const keyMap: KeyMap = {
         SELECT_ALL: {
@@ -170,7 +168,8 @@ function BulkWrapper(props: Readonly<BulkWrapperProps>): JSX.Element {
                     return true;
                 }
 
-                const isModifierPressed = isMac ? event?.metaKey : event?.ctrlKey;
+                const isModifierPressed = event?.metaKey || event?.ctrlKey || (selectedIds.length > 0 &&
+                    [SelectedResourceType.PROJECTS, SelectedResourceType.TASKS, SelectedResourceType.JOBS].includes(resourceType));
                 if (isModifierPressed) {
                     updateResources(
                         [resourceId],

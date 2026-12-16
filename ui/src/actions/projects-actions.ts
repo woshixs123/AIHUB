@@ -3,6 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
+import { readResource, requestID } from './resource-query';
 import {
     ActionUnion, createAction, ThunkAction, ThunkDispatch,
 } from 'utils/redux';
@@ -98,7 +99,7 @@ export function getProjectsAsync(
     query: Partial<ProjectsQuery>, tasksQuery: Partial<TasksQuery> = {},
 ): ThunkAction {
     return async (dispatch: ThunkDispatch, getState): Promise<void> => {
-        const requestedOn = Date.now();
+        const requestedOn = requestID();
         const isRequestRelevant = (): boolean => (
             getState().projects.fetchingTimestamp === requestedOn
         );
@@ -112,9 +113,12 @@ export function getProjectsAsync(
             ...query,
         });
 
+        if (typeof filteredQuery.id === 'number') {
+            dispatch(getProjectTasksAsync({ ...tasksQuery, projectId: filteredQuery.id }));
+        }
         let result = null;
         try {
-            result = await cvat.projects.get(filteredQuery);
+            result = await readResource(getState(), 'projects', filteredQuery, () => cvat.projects.get(filteredQuery));
         } catch (error) {
             if (isRequestRelevant()) {
                 dispatch(projectActions.getProjectsFailed(error));
@@ -125,13 +129,6 @@ export function getProjectsAsync(
         if (isRequestRelevant()) {
             const array = Array.from(result);
             dispatch(projectActions.getProjectsSuccess(array, result.count));
-            // Appropriate tasks fetching process needs with retrieving only a single project
-            if (Object.keys(filteredQuery).includes('id') && typeof filteredQuery.id === 'number') {
-                dispatch(getProjectTasksAsync({
-                    ...tasksQuery,
-                    projectId: filteredQuery.id,
-                }));
-            }
         }
     };
 }

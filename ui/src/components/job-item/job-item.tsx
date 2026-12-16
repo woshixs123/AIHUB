@@ -4,6 +4,7 @@
 
 import './styles.scss';
 
+import { useResourceCard } from 'components/common/use-resource-card';
 import React, {
     useEffect, useState,
 } from 'react';
@@ -40,7 +41,7 @@ interface Props {
     task: Task;
     onJobUpdate: (job: Job, fields: Parameters<Job['save']>[0]) => void;
     selected?: boolean;
-    onClick?: (event?: React.MouseEvent) => void;
+    onClick?: (event?: React.MouseEvent) => boolean;
     onApplyFilter?: (filter: string | null) => void;
 }
 
@@ -112,6 +113,7 @@ function JobItem(props: Readonly<Props>): JSX.Element {
     const {
         job, task, onJobUpdate, selected, onClick, onApplyFilter,
     } = props;
+    const cardEvents = useResourceCard('/tasks/' + task.id + '/jobs/' + job.id, onClick ?? (() => false));
     const { t } = useTranslation();
 
     const deletes = useSelector((state: CombinedState) => state.jobs.activities.deletes);
@@ -160,7 +162,7 @@ function JobItem(props: Readonly<Props>): JSX.Element {
             className={`cvat-job-item${selected ? ' cvat-item-selected' : ''}`}
             style={{ ...style }}
             data-row-id={job.id}
-            onClick={onClick}
+            {...cardEvents}
             onContextMenuCapture={handleContextMenuCapture}
         >
             <Row align='middle'>

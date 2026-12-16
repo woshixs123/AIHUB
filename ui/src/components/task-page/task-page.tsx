@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import './styles.scss';
+import { useListScroll } from 'components/common/use-list-scroll';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useHistory, useParams } from 'react-router';
@@ -49,19 +50,21 @@ function TaskPageComponent(): JSX.Element {
         jobsFetching: state.jobs.fetching,
         bulkFetching: state.bulkActions.fetching,
     }), shallowEqual);
+    useListScroll(fetchingTask);
     const isTaskUpdating = (updates[id] || jobsFetching) && !bulkFetching;
 
-    const receiveTask = async (): Promise<void> => {
+    const receiveTask = async (active: () => boolean): Promise<void> => {
         try {
             const [task]: Task[] = await core.tasks.get({ id });
 
-            if (task) {
+            if (active() && task) {
                 setTaskInstance(task);
                 dispatch(jobsActions.getJobsSuccess(
                     Object.assign([...task.jobs], { count: task.jobs.length })),
                 );
             }
         } catch (error: any) {
+            if (!active()) return;
             notification.error({
                 message: t('Could not receive the requested task from the server'),
                 description: error.toString(),
@@ -70,11 +73,15 @@ function TaskPageComponent(): JSX.Element {
     };
 
     useEffect(() => {
-        receiveTask().finally(() => {
-            setFetchingTask(false);
+        let active = true;
+        setFetchingTask(true);
+        setTaskInstance(null);
+        receiveTask(() => active).finally(() => {
+            if (active) setFetchingTask(false);
         });
         dispatch(getInferenceStatusAsync());
-    }, []);
+        return () => { active = false; };
+    }, [id]);
 
     useEffect(() => {
         if (taskInstance && id in deletes && deletes[id]) {

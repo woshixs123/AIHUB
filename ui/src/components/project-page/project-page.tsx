@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import './styles.scss';
+import { useListScroll } from 'components/common/use-list-scroll';
 import React, {
     useCallback, useEffect, useRef, useState,
 } from 'react';
@@ -90,27 +91,31 @@ export default function ProjectPageComponent(): JSX.Element {
     }), shallowEqual);
     const [visibility, setVisibility] = useState(defaultVisibility);
 
+    useListScroll(fechingProject || tasksFetching);
     const updatedQuery = useResourceQuery<TasksQuery>(tasksQuery);
 
     const isProjectUpdating = updates[id];
 
     useEffect(() => {
+        let current = true;
+        setProjectInstance(null);
+        setFetchingProject(true);
         if (Number.isInteger(id)) {
+            dispatch(getProjectTasksAsync({ ...updatedQuery, projectId: id }));
             core.projects.get({ id })
                 .then(([project]: Project[]) => {
-                    if (project && mounted.current) {
-                        dispatch(getProjectTasksAsync({ ...updatedQuery, projectId: id }));
+                    if (project && current && mounted.current) {
                         setProjectInstance(project);
                     }
                 }).catch((error: Error) => {
-                    if (mounted.current) {
+                    if (current && mounted.current) {
                         notification.error({
                             message: t('Could not receive the requested project from the server'),
                             description: error.toString(),
                         });
                     }
                 }).finally(() => {
-                    if (mounted.current) {
+                    if (current && mounted.current) {
                         setFetchingProject(false);
                     }
                 });
@@ -124,12 +129,14 @@ export default function ProjectPageComponent(): JSX.Element {
 
         mounted.current = true;
         return () => {
+            current = false;
             mounted.current = false;
         };
-    }, []);
+    }, [id]);
 
     useEffect(() => {
         history.replace({
+            state: history.location.state,
             search: updateHistoryFromQuery(tasksQuery),
         });
     }, [tasksQuery]);
@@ -375,7 +382,7 @@ export default function ProjectPageComponent(): JSX.Element {
                         </Popover>
                     </Col>
                 </Row>
-                { tasksFetching && !bulkFetching ? (
+                { tasksFetching && !bulkFetching && !projectTaskIDs.length ? (
                     <Spin size='large' className='cvat-spinner' />
                 ) : content }
             </Col>

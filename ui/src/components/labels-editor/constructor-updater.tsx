@@ -10,6 +10,7 @@ import { LabelOptColor, SkeletonConfiguration } from './common';
 import SkeletonConfigurator from './skeleton-configurator';
 
 interface Props {
+    formRef?: React.RefObject<LabelForm>;
     label: LabelOptColor;
     labelNames: string[];
     onUpdate: (label: LabelOptColor) => void;
@@ -39,7 +40,7 @@ function ConstructorUpdater(props: Props): JSX.Element {
 
     return (
         <div className='cvat-label-constructor-updater'>
-            <LabelForm
+            <LabelForm ref={props.formRef}
                 label={label}
                 labelNames={labelNames}
                 onSubmit={onUpdate}

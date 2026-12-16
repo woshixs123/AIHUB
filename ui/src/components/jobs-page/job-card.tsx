@@ -3,10 +3,10 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React, { useCallback } from 'react';
+import { useResourceCard } from 'components/common/use-resource-card';
+import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSelector } from 'react-redux';
-import { useHistory } from 'react-router';
 import Card from 'antd/lib/card';
 import Descriptions from 'antd/lib/descriptions';
 import { MoreOutlined } from '@ant-design/icons';
@@ -41,21 +41,8 @@ function JobCardComponent(props: Readonly<Props>): JSX.Element {
     const deletes = useSelector((state: CombinedState) => state.jobs.activities.deletes);
     const deleted = job.id in deletes ? deletes[job.id] === true : false;
 
-    const history = useHistory();
     const height = useCardHeight();
     const { itemRef, handleContextMenuClick, handleContextMenuCapture } = useContextMenuClick<HTMLDivElement>();
-    const handleCardClick = useCallback((event: React.MouseEvent): void => {
-        const cancel = onClick(event);
-        if (!cancel) {
-            const url = `/tasks/${job.taskId}/jobs/${job.id}`;
-            if (event.ctrlKey) {
-                window.open(url, '_blank', 'noopener noreferrer');
-            } else {
-                history.push(url);
-            }
-        }
-    }, [job, onClick]);
-
     const style = {};
     if (deleted) {
         (style as any).pointerEvents = 'none';
@@ -74,6 +61,7 @@ function JobCardComponent(props: Readonly<Props>): JSX.Element {
     const cardClassName = `cvat-job-page-list-item${selected ? ' cvat-item-selected' : ''}`;
 
     /* eslint-disable jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */
+    const cardEvents = useResourceCard(`/tasks/${job.taskId}/jobs/${job.id}`, onClick);
     const card = (
         <Card
             ref={itemRef}
@@ -83,7 +71,6 @@ function JobCardComponent(props: Readonly<Props>): JSX.Element {
                 <>
                     <Preview
                         job={job}
-                        onClick={handleCardClick}
                         loadingClassName='cvat-job-item-loading-preview'
                         emptyPreviewClassName='cvat-job-item-empty-preview'
                         previewWrapperClassName='cvat-jobs-page-job-item-card-preview-wrapper'
@@ -98,7 +85,7 @@ function JobCardComponent(props: Readonly<Props>): JSX.Element {
                 </>
             )}
             hoverable
-            onClick={onClick}
+            {...cardEvents}
             onContextMenuCapture={handleContextMenuCapture}
         >
             <Descriptions column={1} size='small'>

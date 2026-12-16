@@ -6,6 +6,7 @@
 import _ from 'lodash';
 
 import './styles.scss';
+import { useListScroll } from 'components/common/use-list-scroll';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useHistory } from 'react-router';
 import { useDispatch, useSelector } from 'react-redux';
@@ -52,6 +53,7 @@ function JobsPageComponent(): JSX.Element {
         ));
     }, [currentJobs]);
 
+    useListScroll(fetching);
     const updatedQuery = useResourceQuery<JobsQuery>(query, { pageSize: 12 });
 
     useEffect(() => {
@@ -143,7 +145,7 @@ function JobsPageComponent(): JSX.Element {
                     });
                 }}
             />
-            {fetching && !bulkFetching ? <Spin size='large' className='cvat-spinner' /> : content}
+            {fetching && !bulkFetching && (!isMounted || !count) ? <Spin size='large' className='cvat-spinner' /> : content}
         </div>
     );
 }

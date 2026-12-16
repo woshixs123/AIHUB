@@ -115,6 +115,8 @@ services:
     # 宿主机 /dev/shm，不再受容器默认 64MB 限制；Docker 23+ rootless 也支持）。
     ipc: host
     environment:
+      CHUNK_CACHE_BYTES: ${CHUNK_CACHE_BYTES:-2147483648}
+      CHUNK_CACHE_MIN_FREE_BYTES: ${CHUNK_CACHE_MIN_FREE_BYTES:-10737418240}
       # 容器里一律走服务名，不用 localhost。宿主机那份 DATABASE_URL 不参与。
       # trust 模式下连接串不带口令（口令留着也只被忽略，容易让人以为它是防线）。
       DATABASE_URL: >-

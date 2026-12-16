@@ -137,6 +137,7 @@ _TASK_META_FIELDS = frozenset({"name", "bug_tracker", "status", "subset", "label
 # ``_TaskBackupBase._prepare_data_meta`` 的 allowed_fields
 _DATA_META_FIELDS = frozenset(
     {
+        "use_cache",
         "chunk_size",
         "image_quality",
         "start_frame",
@@ -366,6 +367,8 @@ def _land_media(
         try:
             image = Image.open(io.BytesIO(data))
             width, height = image.size
+            if image.getexif().get(274) in (5, 6, 7, 8):
+                width, height = height, width
             ext = (image.format or "jpeg").lower()
         except Exception:  # noqa: BLE001 损坏文件跳过，不让整包失败
             skipped.append(f"{name}（不是可解码的图片）")
@@ -541,20 +544,24 @@ async def _task_archive_payload(db: AsyncSession, task: Task) -> tuple[dict, dic
         "version": BACKUP_VERSION,
         # ``_prepare_task_meta`` 的白名单字段
         "name": task.name,
+        "segment_size": task.segment_size,
+        "overlap": task.overlap,
         "bug_tracker": task.bug_tracker,
         "status": task.status,
         "subset": task.subset,
         "labels": labels,
         # ``_prepare_data_meta`` 的白名单字段
         "data": {
-            "chunk_size": CHUNK_SIZE,
+            "chunk_size": task.data_chunk_size,
+            "frame_filter": task.frame_filter,
+            "use_cache": task.use_cache,
             "image_quality": task.image_quality,
             "start_frame": task.start_frame,
             "stop_frame": task.stop_frame,
             "sorting_method": task.sorting_method,
             "chunk_type": CHUNK_TYPE,
             "storage": "local",
-            "deleted_frames": [],
+            "deleted_frames": list(task.deleted_frames or []),
             "custom_segments": task.segment_size == 0,
         },
         "jobs": [
@@ -606,15 +613,7 @@ def _write_task_archive(
     assets: list[Asset],
 ) -> int:
     """把任务写进 zip，返回实际写入的媒体文件数。"""
-    zf.writestr(
-        f"{subdir}{TASK_MANIFEST_FILENAME}",
-        json.dumps(manifest, ensure_ascii=False, indent=2),
-    )
-    zf.writestr(
-        f"{subdir}{ANNOTATIONS_FILENAME}",
-        json.dumps(annotations, ensure_ascii=False, indent=2),
-    )
-
+    frame_entries = [{"version": "1.1"}, {"type": "images"}]
     used: set[str] = set()
     written = 0
     for asset in assets:
@@ -635,9 +634,23 @@ def _write_task_archive(
                     for f in job["files"]
                 ]
         used.add(name)
+        suffix = PurePosixPath(name).suffix
+        frame_entries.append({"name": name.removesuffix(suffix), "extension": suffix,
+                              "width": asset.width, "height": asset.height})
         zf.write(source, arcname=f"{subdir}{DATA_DIRNAME}/{name}")
         written += 1
 
+    zf.writestr(
+        f"{subdir}{TASK_MANIFEST_FILENAME}",
+        json.dumps(manifest, ensure_ascii=False, indent=2),
+    )
+    zf.writestr(
+        f"{subdir}{ANNOTATIONS_FILENAME}",
+        json.dumps(annotations, ensure_ascii=False, indent=2),
+    )
+
+    zf.writestr(f"{subdir}{DATA_DIRNAME}/{MEDIA_MANIFEST_FILENAME}",
+                "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in frame_entries))
     return written
 
 
@@ -1084,7 +1097,9 @@ async def import_task(
                 "annotation",
             ),
             bug_tracker=str(task_payload.get("bug_tracker") or "")[:2000],
-            image_quality=int(data_payload.get("image_quality") or 50),
+            image_quality=int(data_payload.get("image_quality") if data_payload.get("image_quality") is not None else 50),
+            data_chunk_size=max(1, int(data_payload.get("chunk_size") or CHUNK_SIZE)),
+            use_cache=data_payload.get("use_cache", True),
             sorting_method=_coerce(
                 data_payload.get("sorting_method"),
                 {"lexicographical", "natural", "predefined", "random"},
@@ -1157,8 +1172,12 @@ async def import_task(
     skipped.extend(shape_skipped)
 
     task.size = frames
-    task.start_frame = 0
-    task.stop_frame = max(frames - 1, 0)
+    task.deleted_frames = sorted({i for i in data_payload.get("deleted_frames") or [] if isinstance(i, int) and 0 <= i < frames})
+    task.start_frame = max(0, int(data_payload.get("start_frame") or 0))
+    frame_filter = str(data_payload.get("frame_filter") or "")
+    if frame_filter.startswith("step=") and frame_filter[5:].isdecimal() and 0 < int(frame_filter[5:]) < 10**9:
+        task.frame_filter = frame_filter
+    task.stop_frame = task.start_frame + max(frames - 1, 0) * int(task.frame_filter.removeprefix("step=") or 1)
 
     return ImportResult(
         target_type="task",

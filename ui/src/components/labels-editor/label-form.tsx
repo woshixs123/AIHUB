@@ -62,26 +62,33 @@ export default class LabelForm extends React.Component<Props> {
         });
     };
 
-    private handleSubmit = (values: Store): void => {
-        const {
-            label, onSubmit, onSkeletonSubmit, onCancel, resetSkeleton,
-        } = this.props;
+    private saving = false;
 
-        if (!values.name) {
-            onCancel();
-            return;
+    public async draft(): Promise<LabelOptColor | null> {
+        const form = this.formRef.current;
+        if (!form || (!this.props.label && !form.isFieldsTouched() &&
+            !form.getFieldValue('attributes')?.length && !form.getFieldValue('name'))) return null;
+        try {
+            return this.serialize(await form.validateFields());
+        } catch (error) {
+            const first = (error as any).errorFields?.[0];
+            if (first) form.scrollToField(first.name, { block: 'center' });
+            throw error;
         }
+    }
 
+    private serialize(values: Store): LabelOptColor | null {
+        const { label, onSkeletonSubmit } = this.props;
         let skeletonConfiguration: SkeletonConfiguration | null = null;
         if (onSkeletonSubmit) {
             skeletonConfiguration = onSkeletonSubmit();
             if (!skeletonConfiguration) {
-                return;
+                return null;
             }
         }
 
-        onSubmit({
-            name: values.name,
+        return {
+            name: values.name.trim(),
             id: label ? label.id : idGenerator(),
             color: values.color,
             type: values.type || label?.type || LabelType.ANY,
@@ -94,18 +101,41 @@ export default class LabelForm extends React.Component<Props> {
                         attrValues = [attrValues];
                     }
                 }
-                attrValues = attrValues.map((value: string) => value.trim());
+                if (attribute.type !== AttributeType.TEXT) {
+                    attrValues = attrValues.map((value: string) => value.trim());
+                }
+                const keepDefault = attribute.type === AttributeType.NUMBER ||
+                    ([AttributeType.SELECT, AttributeType.RADIO].includes(attribute.type) &&
+                        attrValues.includes(attribute.default_value));
 
                 return {
                     ...attribute,
+                    name: attribute.name.trim(),
                     values: attrValues,
-                    default_value: attribute.default_value && attrValues.includes(attribute.default_value) ?
+                    default_value: keepDefault && attribute.default_value ?
                         attribute.default_value : attrValues[0],
                     input_type: attribute.type.toLowerCase(),
                 };
             }),
             ...(skeletonConfiguration || {}),
-        });
+        };
+    }
+
+    private handleSubmit = async (values: Store, close = false): Promise<void> => {
+        if (this.saving) return;
+        const { label, resetSkeleton, onSubmit, onCancel } = this.props;
+        const draft = this.serialize(values);
+        if (!draft) return;
+        this.saving = true;
+        try {
+            await onSubmit(draft);
+        } finally {
+            this.saving = false;
+        }
+        if (close || label) {
+            onCancel();
+            return;
+        }
 
         if (this.formRef.current) {
             // resetFields does not remove existed attributes
@@ -152,7 +182,7 @@ export default class LabelForm extends React.Component<Props> {
     private renderAttributeNameInput(fieldInstance: any, attr: any): JSX.Element {
         const { key } = fieldInstance;
         const attrNames = this.formRef.current?.getFieldValue('attributes')
-            .filter((_attr: any) => _attr.id !== attr.id).map((_attr: any) => _attr.name);
+            .filter((_attr: any) => _attr.id !== attr.id).map((_attr: any) => _attr.name?.trim());
 
         return (
             <Form.Item
@@ -160,8 +190,8 @@ export default class LabelForm extends React.Component<Props> {
                 name={[key, 'name']}
                 rules={[
                     {
-                        required: true,
-                        message: i18n.t('Please specify a name'),
+                        required: true, whitespace: true, max: 64, transform: (s) => s?.trim(),
+                        message: i18n.t('Enter a name of 1 to 64 characters'),
                     },
                     {
                         pattern: patterns.validateAttributeName.pattern,
@@ -169,7 +199,7 @@ export default class LabelForm extends React.Component<Props> {
                     },
                     {
                         validator: (_rule: any, attrName: string) => {
-                            if (attrNames.includes(attrName) && attr.name !== attrName) {
+                            if (attrNames?.includes(attrName?.trim())) {
                                 return Promise.reject(new Error(i18n.t('Attribute name must be unique for the label')));
                             }
                             return Promise.resolve();
@@ -194,11 +224,12 @@ export default class LabelForm extends React.Component<Props> {
                         disabled={locked}
                         onChange={(value: AttributeType) => {
                             const attrs = this.formRef.current?.getFieldValue('attributes');
+                            attrs[key].default_value = undefined;
                             if (value === AttributeType.CHECKBOX) {
-                                attrs[key].values = ['false'];
-                            } else if (value === AttributeType.TEXT && !attrs[key].values.length) {
+                                attrs[key].values = 'false';
+                            } else if (value === AttributeType.TEXT || value === AttributeType.NUMBER) {
                                 attrs[key].values = '';
-                            } else if (value === AttributeType.NUMBER || attr.type === AttributeType.CHECKBOX) {
+                            } else {
                                 attrs[key].values = [];
                             }
                             this.formRef.current?.setFieldsValue({
@@ -239,6 +270,9 @@ export default class LabelForm extends React.Component<Props> {
                 }
             }
 
+            if (new Set(values.map((v) => v.trim())).size !== values.length) {
+                return Promise.reject(new Error(i18n.t('Attribute: "{{attr_name}}": attribute values must be unique', { attr_name: attr.name })));
+            }
             for (const value of values) {
                 if (!patterns.validateAttributeValue.pattern.test(value)) {
                     return Promise.reject(new Error(i18n.t('Invalid attribute value: "{{value}}"', { value })));
@@ -338,19 +372,25 @@ export default class LabelForm extends React.Component<Props> {
         const validator = (_: any, strNumbers: string): Promise<void> => {
             if (typeof strNumbers !== 'string') return Promise.resolve();
 
-            const numbers = strNumbers.split(';').map((number): number => Number.parseFloat(number));
+            const numbers = strNumbers.split(';').map((number): number => number.trim() ? Number(number) : Number.NaN);
             if (numbers.length !== 3) {
                 return Promise.reject(new Error(i18n.t('three numbers are expected')));
             }
 
             for (const number of numbers) {
-                if (Number.isNaN(number)) {
+                if (!Number.isFinite(number)) {
                     return Promise.reject(new Error(i18n.t('"{{value}}" is not a number', { value: number })));
                 }
             }
 
             const [min, max, step] = numbers;
 
+            const initial = this.formRef.current?.getFieldValue(['attributes', key, 'default_value']);
+            if (initial && !(min <= Number(initial) && Number(initial) <= max)) {
+                return Promise.reject(new Error(i18n.t('Attribute: "{{attr_name}}": invalid default value "{{attr_default_value}}"', {
+                    attr_name: attr.name, attr_default_value: initial,
+                })));
+            }
             if (min >= max) {
                 return Promise.reject(new Error(i18n.t('minimum must be less than maximum')));
             }
@@ -379,7 +419,7 @@ export default class LabelForm extends React.Component<Props> {
                     },
                 ]}
             >
-                <Input className='cvat-attribute-values-input' disabled={locked} placeholder='min;max;step' />
+                <Input className='cvat-attribute-values-input' disabled={locked} placeholder={i18n.t('Minimum;maximum;step')} />
             </Form.Item>
         );
     }
@@ -500,8 +540,8 @@ export default class LabelForm extends React.Component<Props> {
                 name='name'
                 rules={[
                     {
-                        required: true,
-                        message: i18n.t('Please specify a name'),
+                        required: true, whitespace: true, max: 64, transform: (s) => s?.trim(),
+                        message: i18n.t('Enter a name of 1 to 64 characters'),
                     },
                     {
                         pattern: patterns.validateAttributeName.pattern,
@@ -509,7 +549,7 @@ export default class LabelForm extends React.Component<Props> {
                     },
                     {
                         validator: (_rule: any, labelName: string) => {
-                            if (labelNames.includes(labelName) && label?.name !== labelName) {
+                            if (labelNames.includes(labelName?.trim()) && label?.name !== labelName?.trim()) {
                                 return Promise.reject(new Error(i18n.t('Label name must be unique')));
                             }
                             return Promise.resolve();
@@ -536,7 +576,7 @@ export default class LabelForm extends React.Component<Props> {
         const { onSkeletonSubmit } = this.props;
         const isSkeleton = !!onSkeletonSubmit;
         const types = Object.values(LabelType)
-            .filter((type: string) => type !== LabelType.SKELETON);
+            .filter((type: string) => type !== LabelType.SKELETON && type !== LabelType.CUBOID);
         const { label } = this.props;
         const locked = !!label?.has_parent;
 
@@ -553,6 +593,7 @@ export default class LabelForm extends React.Component<Props> {
                     ) : types.map((type: string): JSX.Element => {
                         const typeLabels: Record<string, string> = {
                             any: i18n.t('Any'),
+                            tag: i18n.t('Tag'),
                             rectangle: i18n.t('Rectangle'),
                             polygon: i18n.t('Polygon'),
                             polyline: i18n.t('Polyline'),
@@ -587,7 +628,7 @@ export default class LabelForm extends React.Component<Props> {
     private renderSaveButton(): JSX.Element {
         const { label } = this.props;
         const tooltipTitle = label ? i18n.t('Save the label and return') : i18n.t('Save the label and create one more');
-        const buttonText = label ? i18n.t('Done') : i18n.t('Continue');
+        const buttonText = label ? i18n.t('Save and return') : i18n.t('Save and add another');
 
         return (
             <CVATTooltip title={tooltipTitle}>
@@ -656,8 +697,9 @@ export default class LabelForm extends React.Component<Props> {
             const convertedAttributes = label.attributes.map(
                 (attribute: SerializedAttribute): Store => ({
                     ...attribute,
-                    values:
-                        attribute.input_type.toUpperCase() === 'NUMBER' ? attribute.values.join(';') : attribute.values,
+                    values: attribute.input_type === 'number' ? attribute.values.join(';') :
+                        ['text', 'checkbox'].includes(attribute.input_type) ?
+                            (attribute.default_value ?? attribute.values[0] ?? '') : attribute.values,
                     type: attribute.input_type.toUpperCase(),
                 }),
             );
@@ -712,6 +754,15 @@ export default class LabelForm extends React.Component<Props> {
                 </Row>
                 <Row justify='start' align='middle'>
                     <Col>{this.renderSaveButton()}</Col>
+                    {!label && (
+                        <Col offset={1}>
+                            <Button onClick={() => {
+                                this.formRef.current?.validateFields().then(
+                                    (values) => this.handleSubmit(values, true), () => this.focus(),
+                                );
+                            }}>{i18n.t('Save and return')}</Button>
+                        </Col>
+                    )}
                     <Col offset={1}>{this.renderCancelButton()}</Col>
                 </Row>
             </Form>

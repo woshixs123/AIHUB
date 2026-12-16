@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -14,6 +15,7 @@ from sqlalchemy import (
     Integer,
     SmallInteger,
     String,
+    func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -82,6 +84,10 @@ class Task(Base, TimestampMixin):
     )
     subset: Mapped[str] = mapped_column(String(64), nullable=False, default="", server_default="")
     segment_size: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    data_chunk_size: Mapped[int] = mapped_column(Integer, server_default="36")
+    chunks_updated_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    frame_filter: Mapped[str] = mapped_column(String(32), server_default="")
+    use_cache: Mapped[bool] = mapped_column(Boolean, server_default="true")
     overlap: Mapped[int | None] = mapped_column(Integer)
     image_quality: Mapped[int] = mapped_column(
         SmallInteger, nullable=False, default=50, server_default="50"

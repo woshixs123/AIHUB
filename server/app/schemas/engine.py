@@ -116,10 +116,11 @@ class TaskCreate(BaseModel):
     project_id: int | None = None
     name: str = Field(min_length=1, max_length=256)
     subset: str = ""
-    segment_size: int = 0
-    overlap: int | None = None
-    image_quality: int = 50
-    sorting_method: str = "lexicographical"
+    segment_size: int = Field(default=0, ge=0, le=2147483647)
+    overlap: int | None = Field(default=None, ge=0, le=2147483647)
+    image_quality: int = Field(default=70, ge=0, le=100)
+    sorting_method: Literal["lexicographical", "natural", "predefined", "random"] = "lexicographical"
+    bug_tracker: str = Field(default="", max_length=2000, pattern=r"^(?:https?://[^/\s]+\S*)?$")
     labels: list[LabelWrite] = Field(default_factory=list)
 
 
@@ -142,6 +143,11 @@ class TaskOut(BaseModel):
     status: str
     subset: str
     segment_size: int
+    bug_tracker: str = ""
+    overlap: int | None = None
+    sorting_method: str = "lexicographical"
+    frame_filter: str = ""
+    use_cache: bool = True
     image_quality: int
     size: int
     start_frame: int

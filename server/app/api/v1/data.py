@@ -16,11 +16,10 @@ from sqlalchemy import select
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from app.api.deps import CurrentUser, DbSession
-from app.core.constants import CHUNK_SIZE
 from app.core.i18n import api_error, api_error_from, translate
 from app.models import Asset, Job, Task
 from app.models import Request as LongTask
-from app.services import share, storage
+from app.services import chunks, share, storage, task_media
 from app.services.access import get_visible_task, require_job
 
 router = APIRouter(tags=["data"])
@@ -58,78 +57,56 @@ async def _store_uploaded(task: Task, files: list, db: DbSession) -> int:
     created = 0
 
     for idx, file in enumerate(files):
-        data = await file.read()
-        if not data:
-            continue
-        _register_image(
-            task,
-            data,
-            file.filename or f"image_{start_frame + idx}.jpg",
-            start_frame + idx,
-            db,
-        )
-        created += 1
-
+        name = file.filename or f"image_{start_frame + idx}.jpg"
+        rows = await asyncio.to_thread(_ingest_local, name, file.file, start_frame + created)
+        for row in rows:
+            db.add(Asset(task_id=task.id, **row))
+        created += len(rows)
     task.size = start_frame + created
-    task.stop_frame = start_frame + created - 1
+    task.stop_frame = task.size - 1
     return created
 
 
-def _register_image(task: Task, data: bytes, name: str, frame: int, db: DbSession) -> None:
-    """单张图片落盘 + 登记。上传与共享目录两条来路共用，保证行为一致。"""
+def _ingest_local(name, stream, start_frame: int) -> list[dict]:
+    if not name.lower().endswith(".zip"):
+        return _images(start_frame, [(name, stream.read())])
     try:
-        img = Image.open(io.BytesIO(data))
-        width, height = img.size
-        ext = (img.format or "jpg").lower()
-    except Exception as exc:
-        raise api_error(
-            status.HTTP_400_BAD_REQUEST, "data.image_unrecognized", name=name
-        ) from exc
+        with zipfile.ZipFile(stream) as archive:
+            return _images(start_frame, share.archive_images(archive))
+    except (zipfile.BadZipFile, RuntimeError, share.ShareError) as exc:
+        raise api_error(400, "data.image_unrecognized", name=name) from exc
 
-    rel_path, sha256 = storage.save_image(data, ext)
-    db.add(
-        Asset(
-            task_id=task.id,
-            frame=frame,
-            name=name,
-            rel_path=rel_path,
-            sha256=sha256,
-            size=len(data),
-            width=width,
-            height=height,
-            mime=f"image/{ext}",
+
+def _images(start_frame: int, images) -> list[dict]:
+    rows = []
+    for idx, (name, data) in enumerate(images):
+        try:
+            with Image.open(io.BytesIO(data)) as img:
+                width, height = img.size
+                if img.getexif().get(274) in (5, 6, 7, 8):
+                    width, height = height, width
+                ext = (img.format or "jpg").lower()
+                img.load()
+        except Exception as exc:
+            raise api_error(400, "data.image_unrecognized", name=name) from exc
+        rel_path, sha256 = storage.save_image(data, ext)
+        rows.append(
+            dict(
+                frame=start_frame + idx,
+                name=name,
+                rel_path=rel_path,
+                sha256=sha256,
+                size=len(data),
+                width=width,
+                height=height,
+                mime=f"image/{ext}",
+            )
         )
-    )
+    return rows
 
 
 def _ingest_share_files(start_frame: int, server_files: list[str]) -> list[dict]:
-    """在子线程里把共享目录的图片复制进本地存储，返回待登记的 asset 行。
-
-    只做 IO（读盘 / 解码 / 落盘），不碰数据库会话 —— 会话不能跨线程用，
-    登记放在调用方的主线程里做。
-    """
-    rows: list[dict] = []
-    for idx, (name, data) in enumerate(share.iter_images(server_files)):
-        try:
-            img = Image.open(io.BytesIO(data))
-            width, height = img.size
-            ext = (img.format or "jpg").lower()
-        except Exception as exc:
-            raise api_error(
-                status.HTTP_400_BAD_REQUEST, "data.image_unrecognized", name=name
-            ) from exc
-        rel_path, sha256 = storage.save_image(data, ext)
-        rows.append({
-            "frame": start_frame + idx,
-            "name": name,
-            "rel_path": rel_path,
-            "sha256": sha256,
-            "size": len(data),
-            "width": width,
-            "height": height,
-            "mime": f"image/{ext}",
-        })
-    return rows
+    return _images(start_frame, share.iter_images(server_files))
 
 
 async def _store_share_files(task: Task, server_files: list[str], db: DbSession) -> int:
@@ -137,6 +114,8 @@ async def _store_share_files(task: Task, server_files: list[str], db: DbSession)
     start_frame = task.size or 0
     try:
         rows = await asyncio.to_thread(_ingest_share_files, start_frame, server_files)
+    except (zipfile.BadZipFile, RuntimeError) as exc:
+        raise api_error(400, "data.invalid_options", field="ZIP") from exc
     except share.ShareError as exc:
         raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
 
@@ -169,64 +148,60 @@ async def upload_images(
     if user.role != "superuser" and task.owner_id != user.id and task.assignee_id != user.id:
         raise api_error(status.HTTP_403_FORBIDDEN, "data.upload_forbidden")
 
-    is_start = bool(request.headers.get("Upload-Start"))
-    is_finish = bool(request.headers.get("Upload-Finish"))
-
-    if is_start and not is_finish:
-        # 会话开始：确认任务可写即可，文件在后续 Upload-Multiple 到达
+    if request.headers.get("Upload-Start") and not request.headers.get("Upload-Finish"):
         return {"status": "ok", "created": 0, "size": task.size or 0}
 
-    form = await request.form()
-    files = [
-        value for _, value in form.multi_items()
-        if isinstance(value, StarletteUploadFile)
-    ]
-    created = await _store_uploaded(task, files, db) if files else 0
-
-    # 局域网共享目录：Upload-Finish 的 body 是 JSON（cvat-core 把 taskDataSpec
-    # 原样 POST 回来），其中 server_files 是相对 SHARE_ROOT 的路径列表。
-    # 也兼容 multipart 形式（server_files[0] ...），方便 cURL 手工调用。
-    server_files: list[str] = []
-    if is_finish:
-        payload: dict = {}
-        if "json" in (request.headers.get("content-type") or "").lower():
-            try:
-                payload = await request.json() or {}
-            except ValueError:
-                payload = {}
-        elif form:
-            payload = {
-                key: value for key, value in form.multi_items()
-                if key.startswith("server_files")
-            }
-        raw = payload.get("server_files") or []
-        if isinstance(raw, str):
-            raw = [raw]
-        server_files = [str(item) for item in raw if str(item).strip()]
-
-        remote = payload.get("remote_files") or []
-        if isinstance(remote, list) and any(str(item).strip() for item in remote):
-            # 远程 URL 要服务端反抓 + 校验，云存储要整套 cloud_provider，目前都没做。
-            # 给一条明确的错误，别让用户拿到一个 0 帧的空任务。
-            raise api_error(
-                status.HTTP_400_BAD_REQUEST,
-                "data.remote_unsupported",
+    is_finish = bool(request.headers.get("Upload-Finish")) or not request.headers.get(
+        "Upload-Multiple"
+    )
+    await db.refresh(task, with_for_update=True)
+    existing = await db.scalar(select(Job.id).where(Job.task_id == task.id))
+    if existing is not None:
+        previous = await db.scalar(
+            select(LongTask).where(
+                LongTask.target_type == "task",
+                LongTask.target_id == task.id,
+                LongTask.action == "create",
+                LongTask.subresource == "dataset",
+                LongTask.status == "finished",
             )
+        )
+        if is_finish and previous:
+            return {
+                "rq_id": str(previous.id),
+                "created": 0,
+                "size": task.size,
+                "start_frame": task.start_frame,
+                "stop_frame": task.stop_frame,
+            }
+        raise api_error(409, "data.invalid_options", field="Upload-Finish")
 
-    if server_files and not files:
-        created += await _store_share_files(task, server_files, db)
+    form = await request.form()
+    files = [v for _, v in form.multi_items() if isinstance(v, StarletteUploadFile)]
+    payload = {k: v for k, v in form.multi_items() if isinstance(v, str)}
+    if "json" in request.headers.get("content-type", "").lower():
+        try:
+            payload = await request.json()
+            if not isinstance(payload, dict):
+                raise ValueError
+        except ValueError as exc:
+            raise api_error(400, "data.invalid_options", field="JSON") from exc
+    elif form:
+        for key in ("server_files", "remote_files"):
+            payload[key] = [v for k, v in form.multi_items() if k == key or k.startswith(key + "[")]
+    if payload.get("remote_files") or payload.get("cloud_storage_id"):
+        raise api_error(400, "data.remote_unsupported")
 
+    created = await _store_uploaded(task, files, db) if files else 0
     if is_finish:
-        # 收尾：补建 job（覆盖全部帧），并登记一条 finished 的 request 供前端轮询
-        existing_job = await db.scalar(select(Job).where(Job.task_id == task.id))
-        if existing_job is None and (task.size or 0) > 0:
-            db.add(Job(
-                task_id=task.id,
-                start_frame=0,
-                stop_frame=task.size - 1,
-                assignee_id=task.owner_id,
-            ))
-
+        server_files = payload.get("server_files") or []
+        if isinstance(server_files, str):
+            server_files = [server_files]
+        if not isinstance(server_files, list) or not all(isinstance(f, str) for f in server_files):
+            raise api_error(400, "data.invalid_options", field="server_files")
+        if server_files:
+            created += await _store_share_files(task, server_files, db)
+        await task_media.finalize(task, payload, db)
         now = datetime.now(UTC)
         rq = LongTask(
             owner_id=user.id,
@@ -271,25 +246,30 @@ async def get_chunk(
 ) -> Response:
     """返回第 index 个 chunk（zip 打包的图片），供前端 FrameDecoder 解压。"""
     job = await _get_job(job_id, db, _)
-    assets = await _job_assets(job, db)
-
     if type != "chunk":
-        raise api_error(status.HTTP_400_BAD_REQUEST, "data.chunk_only")
-
-    chunk_assets = assets[index * CHUNK_SIZE:(index + 1) * CHUNK_SIZE]
-    if not chunk_assets:
-        raise api_error(status.HTTP_404_NOT_FOUND, "data.chunk_not_found")
-
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as zf:
-        for asset in chunk_assets:
-            path = storage.resolve_path(asset.rel_path)
-            if path.exists():
-                zf.write(path, arcname=asset.name)
-    buffer.seek(0)
-
+        raise api_error(400, "data.chunk_only")
+    if quality not in {"compressed", "original"} or index < 0:
+        raise api_error(400, "data.invalid_options", field="quality / index")
+    task = await db.get(Task, job.task_id)
+    first = job.start_frame + index * task.data_chunk_size
+    last = min(first + task.data_chunk_size - 1, job.stop_frame)
+    if first > last:
+        raise api_error(404, "data.chunk_not_found")
+    assets = list(
+        await db.scalars(
+            select(Asset)
+            .where(Asset.task_id == job.task_id, Asset.frame.between(first, last))
+            .order_by(Asset.frame)
+        )
+    )
+    if len(assets) != last - first + 1:
+        raise api_error(404, "data.chunk_not_found")
+    try:
+        content = await chunks.get(task, job, assets, quality)
+    except OSError as exc:
+        raise api_error(404, "data.chunk_not_found") from exc
     return Response(
-        content=buffer.getvalue(),
+        content=content,
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="chunk_{index}.zip"'},
     )
@@ -341,7 +321,7 @@ def _validate_task_deleted_frames(frames: list[int], size: int) -> list[int]:
 def _frames_meta(
     assets: list[Asset],
     *,
-    image_quality: int,
+    task: Task,
     start_frame: int,
     stop_frame: int,
     deleted_frames: list[int] | None = None,
@@ -357,14 +337,14 @@ def _frames_meta(
         for a in assets
     ]
     return {
-        "chunk_size": CHUNK_SIZE,
+        "chunk_size": task.data_chunk_size,
         "chapters": [],
         "deleted_frames": sorted(deleted_frames or []),
         "included_frames": None,
-        "frame_filter": None,
-        "chunks_updated_date": datetime.now(UTC).isoformat(),
+        "frame_filter": task.frame_filter or None,
+        "chunks_updated_date": task.chunks_updated_date.isoformat(),
         "frames": frames,
-        "image_quality": image_quality,
+        "image_quality": task.image_quality,
         "size": len(frames),
         "start_frame": start_frame,
         "stop_frame": stop_frame,
@@ -375,11 +355,7 @@ def _frames_meta(
 
 def _deleted_in_job(frames: list[int] | None, job: Job) -> list[int]:
     """作业 meta 只回传落在本作业区间内的删除帧（对齐上游 JobViewSet.metadata）。"""
-    return sorted(
-        frame
-        for frame in (frames or [])
-        if job.start_frame <= frame <= job.stop_frame
-    )
+    return sorted(frame for frame in (frames or []) if job.start_frame <= frame <= job.stop_frame)
 
 
 @router.get("/jobs/{job_id}/data/meta")
@@ -390,17 +366,15 @@ async def get_meta(job_id: int, db: DbSession, _: CurrentUser) -> dict:
     assets = await _job_assets(job, db)
     return _frames_meta(
         assets,
-        image_quality=task.image_quality if task else 50,
-        start_frame=job.start_frame,
-        stop_frame=job.stop_frame,
+        task=task,
+        start_frame=task_media.data_frame(task, job.start_frame),
+        stop_frame=task_media.data_frame(task, job.stop_frame),
         deleted_frames=_deleted_in_job(task.deleted_frames if task else [], job),
     )
 
 
 @router.patch("/jobs/{job_id}/data/meta")
-async def patch_meta(
-    job_id: int, payload: JobMetaUpdate, db: DbSession, user: CurrentUser
-) -> dict:
+async def patch_meta(job_id: int, payload: JobMetaUpdate, db: DbSession, user: CurrentUser) -> dict:
     """保存作业的删除帧状态（对齐上游 JobViewSet.metadata 的 PATCH 分支）。
 
     删除帧落在任务级 ``deleted_frames``（与上游共用 ``Data.deleted_frames`` 一致）：
@@ -411,10 +385,13 @@ async def patch_meta(
     if task is None:
         raise api_error(status.HTTP_404_NOT_FOUND, "task.not_found")
 
+    await db.refresh(task, with_for_update=True)
     frames = payload.deleted_frames
     if len(set(frames)) != len(frames):
         raise api_error(status.HTTP_400_BAD_REQUEST, "data.deleted_frames_duplicate")
-    unknown = sorted(frame for frame in set(frames) if not job.start_frame <= frame <= job.stop_frame)
+    unknown = sorted(
+        frame for frame in set(frames) if not job.start_frame <= frame <= job.stop_frame
+    )
     if unknown:
         raise api_error(
             status.HTTP_400_BAD_REQUEST,
@@ -433,9 +410,9 @@ async def patch_meta(
     assets = await _job_assets(job, db)
     return _frames_meta(
         assets,
-        image_quality=task.image_quality or 50,
-        start_frame=job.start_frame,
-        stop_frame=job.stop_frame,
+        task=task,
+        start_frame=task_media.data_frame(task, job.start_frame),
+        stop_frame=task_media.data_frame(task, job.stop_frame),
         deleted_frames=_deleted_in_job(task.deleted_frames, job),
     )
 
@@ -444,12 +421,12 @@ async def patch_meta(
 async def get_task_meta(task_id: int, db: DbSession, user: CurrentUser) -> dict:
     """任务级帧元数据；任务详情页据此渲染数据源/帧数（缺失会让页面崩）。"""
     task = await _get_visible_task(task_id, db, user)
-    assets = list(await db.scalars(
-        select(Asset).where(Asset.task_id == task.id).order_by(Asset.frame)
-    ))
+    assets = list(
+        await db.scalars(select(Asset).where(Asset.task_id == task.id).order_by(Asset.frame))
+    )
     return _frames_meta(
         assets,
-        image_quality=task.image_quality or 50,
+        task=task,
         start_frame=task.start_frame or 0,
         stop_frame=task.stop_frame if task.stop_frame is not None else max(len(assets) - 1, 0),
         deleted_frames=task.deleted_frames,
@@ -466,17 +443,15 @@ async def patch_task_meta(
         raise api_error(status.HTTP_400_BAD_REQUEST, "data.cloud_storage_unsupported")
 
     if payload.deleted_frames is not None:
-        task.deleted_frames = _validate_task_deleted_frames(
-            payload.deleted_frames, task.size or 0
-        )
+        task.deleted_frames = _validate_task_deleted_frames(payload.deleted_frames, task.size or 0)
         await db.commit()
 
-    assets = list(await db.scalars(
-        select(Asset).where(Asset.task_id == task.id).order_by(Asset.frame)
-    ))
+    assets = list(
+        await db.scalars(select(Asset).where(Asset.task_id == task.id).order_by(Asset.frame))
+    )
     return _frames_meta(
         assets,
-        image_quality=task.image_quality or 50,
+        task=task,
         start_frame=task.start_frame or 0,
         stop_frame=task.stop_frame if task.stop_frame is not None else max(len(assets) - 1, 0),
         deleted_frames=task.deleted_frames,

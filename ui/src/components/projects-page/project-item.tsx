@@ -3,10 +3,10 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React, { useCallback } from 'react';
+import { useResourceCard } from 'components/common/use-resource-card';
+import React from 'react';
 import dayjs from 'dayjs';
 import { useSelector } from 'react-redux';
-import { useHistory } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import Text from 'antd/lib/typography/Text';
 import Card from 'antd/lib/card';
@@ -42,7 +42,6 @@ export default function ProjectItemComponent(props: Props): JSX.Element {
         onClick,
     } = props;
 
-    const history = useHistory();
     const { t } = useTranslation();
     const ribbonPlugins = usePlugins((state: CombinedState) => state.plugins.components.projectItem.ribbon, props);
     const height = useCardHeight();
@@ -52,13 +51,6 @@ export default function ProjectItemComponent(props: Props): JSX.Element {
     const deletes = useSelector((state: CombinedState) => state.projects.activities.deletes);
     const deleted = instance.id in deletes ? deletes[instance.id] : false;
 
-    const onOpenProject = useCallback((event: React.MouseEvent): void => {
-        const cancel = onClick(event);
-        if (!cancel) {
-            history.push(`/projects/${instance.id}`);
-        }
-    }, [history, instance, onClick]);
-
     const style: React.CSSProperties = { height };
     if (deleted) {
         style.pointerEvents = 'none';
@@ -67,6 +59,7 @@ export default function ProjectItemComponent(props: Props): JSX.Element {
 
     const cardClassName = `cvat-projects-project-item-card${selected ? ' cvat-item-selected' : ''}`;
 
+    const cardEvents = useResourceCard(`/projects/${instance.id}`, onClick);
     const card = (
         <Card
             ref={itemRef}
@@ -77,21 +70,19 @@ export default function ProjectItemComponent(props: Props): JSX.Element {
                     emptyPreviewClassName='cvat-project-item-empty-preview'
                     previewWrapperClassName='cvat-projects-project-item-card-preview-wrapper'
                     previewClassName='cvat-projects-project-item-card-preview'
-                    onClick={onOpenProject}
                 />
             )}
             size='small'
             style={style}
             className={cardClassName}
             hoverable
-            onClick={onClick}
+            {...cardEvents}
             onContextMenuCapture={handleContextMenuCapture}
         >
             <Meta
                 title={(
                     <Text
                         ellipsis={{ tooltip: instance.name }}
-                        onClick={onOpenProject}
                         className='cvat-projects-project-item-title'
                         aria-hidden
                     >

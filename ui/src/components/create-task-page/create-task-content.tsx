@@ -15,7 +15,7 @@ import Text from 'antd/lib/typography/Text';
 import Alert from 'antd/lib/alert';
 // eslint-disable-next-line import/no-extraneous-dependencies
 import { ValidateErrorEntity } from 'rc-field-form/lib/interface';
-import { getCore, Storage, StorageLocation } from 'cvat-core-wrapper';
+import { StorageLocation } from 'cvat-core-wrapper';
 import LabelsEditor from 'components/labels-editor/labels-editor';
 import FileManagerComponent, { Files } from 'components/file-manager/file-manager';
 import { RemoteFile } from 'components/file-manager/remote-browser';
@@ -29,7 +29,7 @@ import MultiTasksProgress from './multi-task-progress';
 import AdvancedConfigurationForm, { AdvancedConfiguration, SortingMethod } from './advanced-configuration-form';
 
 type TabName = 'local' | 'share' | 'remote';
-const core = getCore();
+
 
 export interface CreateTaskData {
     projectId: number | null;
@@ -99,7 +99,7 @@ const defaultState: State = {
 // 函数而不是常量：类组件拿不到 useTranslation，但至少在每次校验/渲染时按当前语言取，
 // 不会把 import 时刻的语言固定下来。
 const uploadFileErrorMessages = (): { one: string; multi: string } => ({
-    one: i18n.t('Wrong list of files. You can upload an archive with images, a video, a pdf file or multiple images. '),
+    one: i18n.t('Upload images or a ZIP archive of images'),
     multi: i18n.t('Wrong list of files. You can upload one or more videos. '),
 });
 
@@ -173,21 +173,11 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
         this.focusToForm();
     }
 
-    private handleChangeStorageLocation(field: 'sourceStorage' | 'targetStorage', value: StorageLocation): void {
-        this.setState((state) => ({
-            advanced: {
-                ...state.advanced,
-                [field]: {
-                    location: value,
-                },
-            },
-        }));
-    }
-
     private resetState = (): void => {
         this.basicConfigurationComponent.current?.resetFields();
         this.advancedConfigurationComponent.current?.resetFields();
 
+        this.generation++;
         this.fileManagerComponent.reset();
 
         this.setState((state) => ({
@@ -256,24 +246,6 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
         this.setState({
             activeFileManagerTab: value,
         });
-    };
-
-    private handleUseProjectSourceStorageChange = (value: boolean): void => {
-        this.setState((state) => ({
-            advanced: {
-                ...state.advanced,
-                useProjectSourceStorage: value,
-            },
-        }));
-    };
-
-    private handleUseProjectTargetStorageChange = (value: boolean): void => {
-        this.setState((state) => ({
-            advanced: {
-                ...state.advanced,
-                useProjectTargetStorage: value,
-            },
-        }));
     };
 
     private focusToForm = (): void => {
@@ -376,6 +348,11 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
         }
     };
 
+    private editor = React.createRef<LabelsEditor>();
+    private generation = 0;
+    private submitting = false;
+    private submittedLabels: typeof defaultState.labels = [];
+
     private validateBlocks = (): Promise<any> => new Promise((resolve, reject) => {
         const { projectId } = this.state;
 
@@ -394,44 +371,10 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
             return;
         }
 
-        this.basicConfigurationComponent.current
-            .submit()
-            .then(() => {
-                const promises: Promise<void>[] = [];
-
-                if (this.advancedConfigurationComponent.current) {
-                    promises.push(this.advancedConfigurationComponent.current.submit());
-                }
-
-                const formIsValid = new Promise<void>((_resolve, _reject) => {
-                    Promise.all(promises).then(() => {
-                        _resolve();
-                    }).catch(_reject);
-                });
-
-                return formIsValid;
-            }).then(() => {
-                if (projectId) {
-                    return core.projects.get({ id: projectId }).then((response) => {
-                        const [project] = response;
-                        const { advanced } = this.state;
-                        return this.handleSubmitAdvancedConfiguration({
-                            ...advanced,
-                            sourceStorage: advanced.useProjectSourceStorage ? new Storage(
-                                project.sourceStorage || { location: StorageLocation.LOCAL },
-                            ) : advanced.sourceStorage,
-                            targetStorage: advanced.useProjectTargetStorage ? new Storage(
-                                project.targetStorage || { location: StorageLocation.LOCAL },
-                            ) : advanced.targetStorage,
-                        });
-                    }).catch((error: Error): void => {
-                        throw new Error(i18n.t('Could not fetch project {{id}}: {{error}}', {
-                            id: projectId, error: error.toString(),
-                        }));
-                    });
-                }
-
-                return Promise.resolve();
+        this.basicConfigurationComponent.current.submit()
+            .then(async () => {
+                this.submittedLabels = projectId ? [] : await this.editor.current?.collect() ?? this.state.labels;
+                await this.advancedConfigurationComponent.current?.submit();
             }).then(resolve)
             .catch((error: Error | ValidateErrorEntity): void => {
                 notification.error({
@@ -446,16 +389,20 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
     private handleSubmitAndOpen = (): void => {
         const { history } = this.props;
 
+        if (this.submitting) return;
+        this.submitting = true;
         this.validateBlocks()
             .then(this.createOneTask)
             .then((createdTask) => {
                 const { id } = createdTask;
                 history.push(`/tasks/${id}`);
             })
-            .catch(() => {});
+            .catch(() => {}).finally(() => { this.submitting = false; });
     };
 
     private handleSubmitAndContinue = (): void => {
+        if (this.submitting) return;
+        this.submitting = true;
         this.validateBlocks()
             .then(this.createOneTask)
             .then(() => {
@@ -466,13 +413,13 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
             })
             .then(this.resetState)
             .then(this.focusToForm)
-            .catch(() => {});
+            .catch(() => {}).finally(() => { this.submitting = false; });
     };
 
     private createOneTask = (): Promise<any> => {
         const { onCreate } = this.props;
         this.startLoading();
-        return onCreate(this.state, this.changeStatusInProgressTask)
+        return onCreate({ ...this.state, labels: this.submittedLabels }, this.changeStatusInProgressTask)
             .finally(this.stopLoading);
     };
 
@@ -537,7 +484,6 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
             projectId,
             subset,
             advanced,
-            labels,
             files: allFiles,
             activeFileManagerTab,
         } = this.state;
@@ -552,7 +498,7 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
                 },
                 subset,
                 advanced,
-                labels,
+                labels: this.submittedLabels,
                 files: {
                     ...defaultState.files,
                     [activeFileManagerTab]: [file],
@@ -565,6 +511,8 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
     });
 
     private handleSubmitMultiTasks = (): void => {
+        if (this.submitting) return;
+        this.submitting = true;
         this.validateBlocks()
             .then(this.addMultiTasks)
             .then(this.createMultiTasks)
@@ -585,7 +533,7 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
                             ''}${i18n.t(' total: {{total}},', { total: countAll })}`,
                     className: 'cvat-notification-create-task-success',
                 });
-            });
+            }).catch(() => {}).finally(() => { this.submitting = false; });
     };
 
     private handleCancelMultiTasks = (): void => {
@@ -763,7 +711,7 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
         return (
             <Col span={24}>
                 <Text className='cvat-text-color'>{i18n.t('Labels')}</Text>
-                <LabelsEditor
+                <LabelsEditor ref={this.editor} key={this.generation}
                     labels={labels}
                     onSubmit={(newLabels): void => {
                         this.setState({
@@ -810,20 +758,7 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
     }
 
     private renderAdvancedBlock(): JSX.Element {
-        const { activeFileManagerTab, projectId } = this.state;
-
-        const {
-            advanced: {
-                useProjectSourceStorage,
-                useProjectTargetStorage,
-                sourceStorage: {
-                    location: sourceStorageLocation,
-                },
-                targetStorage: {
-                    location: targetStorageLocation,
-                },
-            },
-        } = this.state;
+        const { activeFileManagerTab } = this.state;
         return (
             <Col span={24}>
                 <Collapse
@@ -836,20 +771,7 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
                                 activeFileManagerTab={activeFileManagerTab}
                                 ref={this.advancedConfigurationComponent}
                                 onSubmit={this.handleSubmitAdvancedConfiguration}
-                                projectId={projectId}
-                                useProjectSourceStorage={useProjectSourceStorage}
-                                useProjectTargetStorage={useProjectTargetStorage}
-                                sourceStorageLocation={sourceStorageLocation}
-                                targetStorageLocation={targetStorageLocation}
                                 onChangeSortingMethod={this.handleSortingMethodChange}
-                                onChangeUseProjectSourceStorage={this.handleUseProjectSourceStorageChange}
-                                onChangeUseProjectTargetStorage={this.handleUseProjectTargetStorageChange}
-                                onChangeSourceStorageLocation={(value: StorageLocation) => {
-                                    this.handleChangeStorageLocation('sourceStorage', value);
-                                }}
-                                onChangeTargetStorageLocation={(value: StorageLocation) => {
-                                    this.handleChangeStorageLocation('targetStorage', value);
-                                }}
                             />
                         ),
                     }]}

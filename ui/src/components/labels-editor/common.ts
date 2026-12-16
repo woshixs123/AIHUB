@@ -55,7 +55,14 @@ function validateParsedAttribute(attr: SerializedAttribute): void {
     }
 
     const attrValues = attr.values.map((value: string) => value.trim());
-    if (new Set(attrValues).size !== attrValues.length) {
+    if (attr.name.trim().length > 64) throw new Error(i18n.t('Enter a name of 1 to 64 characters'));
+    if (attr.input_type.toLowerCase() === 'number') {
+        const [min, max, step] = attrValues.map(Number);
+        if (attrValues.length !== 3 || !attrValues.every((v) => v && Number.isFinite(Number(v))) ||
+            min >= max || step <= 0 || step > max - min) {
+            throw new Error(i18n.t('Invalid numeric range for {{name}}', { name: attr.name }));
+        }
+    } else if (new Set(attrValues).size !== attrValues.length) {
         throw new Error(i18n.t('Attribute: "{{attr_name}}": attribute values must be unique', { attr_name: attr.name }));
     }
 
@@ -77,6 +84,10 @@ export function validateParsedLabel(label: SerializedLabel): void {
         throw new Error(i18n.t('Label name must be a string'));
     }
 
+    if (label.type === LabelType.SKELETON || label.sublabels?.length || label.svg) {
+        throw new Error(i18n.t('Skeleton labels are unavailable for image tasks'));
+    }
+    if (label.name.trim().length > 64) throw new Error(i18n.t('Enter a name of 1 to 64 characters'));
     if (label.name.trim().length === 0) {
         throw new Error(i18n.t('Label name must not be empty'));
     }
@@ -106,41 +117,8 @@ export function validateParsedLabel(label: SerializedLabel): void {
         throw new Error(i18n.t('Label "{{label_name}}": attributes names must be unique', { label_name: label.name }));
     }
 
-    if (!Object.values(LabelType).includes(label.type)) {
+    if (label.type === LabelType.CUBOID || !Object.values(LabelType).includes(label.type)) {
         throw new Error(i18n.t('Label "{{label_name}}": unknown label type "{{label_type}}"', { label_name: label.name, label_type: label.type }));
-    }
-
-    if (label.type === LabelType.SKELETON) {
-        if (!Array.isArray(label.sublabels) || label.sublabels.length === 0) {
-            throw new Error(i18n.t('Label "{{label_name}}": skeletons must provide non-empty sublabels array', { label_name: label.name }));
-        }
-
-        for (const sublabel of label.sublabels) {
-            validateParsedLabel(sublabel);
-        }
-
-        const sublabelsNames = label.sublabels.map((sublabel: SerializedLabel) => sublabel.name.trim());
-        if (new Set(sublabelsNames).size !== sublabelsNames.length) {
-            throw new Error(i18n.t('Label "{{label_name}}": sublabels names must be unique', { label_name: label.name }));
-        }
-
-        if (typeof label.svg !== 'string') {
-            throw new Error(i18n.t('Label "{{label_name}}": skeletons must provide a correct SVG template', { label_name: label.name }));
-        }
-
-        const sublabelIds = label.sublabels
-            .map((sublabel: SerializedLabel) => sublabel.id)
-            .filter((sublabelId: number | undefined) => sublabelId !== undefined);
-        const matches = label.svg.matchAll(/data-label-id="([\d]+)"/g);
-        for (const match of matches) {
-            const refersToId = +match[1];
-            if (!sublabelIds.includes(refersToId)) {
-                throw new Error(
-                    i18n.t('Label "{{label_name}}": skeletons SVG refers to sublabel with id {{refersToId}}, ', { label_name: label.name, refersToId }) +
-                    i18n.t('which is not present in the sublabels array'),
-                );
-            }
-        }
     }
 }
 

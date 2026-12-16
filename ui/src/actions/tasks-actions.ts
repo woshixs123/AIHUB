@@ -3,6 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
+import { readResource, requestID } from './resource-query';
 import { AnyAction } from 'redux';
 import { TasksQuery } from 'reducers';
 import {
@@ -74,7 +75,7 @@ export function getTasksAsync(
     updateQuery = true,
 ): ThunkAction {
     return async (dispatch: ThunkDispatch, getState): Promise<void> => {
-        const requestedOn = Date.now();
+        const requestedOn = requestID();
         const isRequestRelevant = (): boolean => (
             getState().tasks.fetchingTimestamp === requestedOn
         );
@@ -84,7 +85,7 @@ export function getTasksAsync(
 
         let result = null;
         try {
-            result = await cvat.tasks.get(filteredQuery);
+            result = await readResource(getState(), 'tasks', filteredQuery, () => cvat.tasks.get(filteredQuery));
         } catch (error) {
             if (isRequestRelevant()) {
                 dispatch(getTasksFailed(error));
@@ -235,28 +236,28 @@ ThunkAction {
         if (data.advanced.bugTracker) {
             description.bug_tracker = data.advanced.bugTracker;
         }
-        if (data.advanced.segmentSize) {
+        if (typeof data.advanced.segmentSize === 'number') {
             description.segment_size = +data.advanced.segmentSize;
         }
-        if (data.advanced.overlapSize) {
+        if (typeof data.advanced.overlapSize === 'number') {
             description.overlap = data.advanced.overlapSize;
         }
-        if (data.advanced.startFrame) {
+        if (typeof data.advanced.startFrame === 'number') {
             description.start_frame = +data.advanced.startFrame;
         }
-        if (data.advanced.stopFrame) {
+        if (typeof data.advanced.stopFrame === 'number') {
             description.stop_frame = +data.advanced.stopFrame;
         }
         if (data.advanced.frameFilter) {
             description.frame_filter = data.advanced.frameFilter;
         }
-        if (data.advanced.imageQuality) {
+        if (typeof data.advanced.imageQuality === 'number') {
             description.image_quality = +data.advanced.imageQuality;
         }
-        if (data.advanced.dataChunkSize) {
+        if (typeof data.advanced.dataChunkSize === 'number') {
             description.data_chunk_size = +data.advanced.dataChunkSize;
         }
-        if (data.advanced.copyData) {
+        if (typeof data.advanced.copyData === 'boolean') {
             description.copy_data = data.advanced.copyData;
         }
         if (data.subset) {

@@ -28,10 +28,6 @@ function ConstructorViewer(props: ConstructorViewerProps): JSX.Element {
             {t('Add label')}
             <PlusCircleOutlined />
         </Button>,
-        <Button key='create_skeleton' onClick={() => onCreate('skeleton')} className='cvat-constructor-viewer-new-skeleton-item'>
-            {t('Setup skeleton')}
-            <PlusCircleOutlined />
-        </Button>,
         <Button key='from_model' onClick={() => onCreate('model')} className='cvat-constructor-viewer-new-from-model-item'>
             {t('Import from model')}
             <PlusCircleOutlined />

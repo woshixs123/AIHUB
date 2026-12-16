@@ -49,7 +49,7 @@ from app.models import (
     Task,
     User,
 )
-from app.services import storage, stratify
+from app.services import overlap, storage, stratify
 
 logger = logging.getLogger(__name__)
 
@@ -302,7 +302,7 @@ async def _frame_rows(
         shapes_by_job_frame.setdefault((s.job_id, s.frame), []).append(s)
 
     jobs_by_task: dict[int, list[Job]] = {}
-    for j in jobs:
+    for j in sorted(jobs, key=lambda job: (job.start_frame, job.id)):
         jobs_by_task.setdefault(j.task_id, []).append(j)
 
     # 删除帧只隐藏、不删原始图片（对齐 CVAT dataset_manager/bindings.py 导出时按
@@ -313,23 +313,22 @@ async def _frame_rows(
     for asset in assets:
         if asset.frame in deleted_by_task.get(asset.task_id, ()):
             continue
-        owner_job = next(
-            (
-                j
-                for j in jobs_by_task.get(asset.task_id, [])
-                if j.start_frame <= asset.frame <= j.stop_frame
-            ),
-            None,
-        )
-        if owner_job is None:
-            continue  # 不在任何作业区间内（例如作业是按段切分的）
+        matching = [j for j in jobs_by_task.get(asset.task_id, [])
+                    if j.start_frame <= asset.frame <= j.stop_frame]
+        if not matching:
+            continue
+        owner_job = matching[0]
+        merged = []
+        for job in matching:
+            merged = overlap.merge(merged, shapes_by_job_frame.get((job.id, asset.frame), []))
         rows.append(
             {
                 "task_id": asset.task_id,
                 "frame": asset.frame,
                 "asset": asset,
                 "job_id": owner_job.id,
-                "shapes": shapes_by_job_frame.get((owner_job.id, asset.frame), []),
+                "job_ids": [j.id for j in matching],
+                "shapes": merged,
             }
         )
     return rows
@@ -1095,6 +1094,11 @@ async def import_dataset_zip(
         if frame == 0:
             raise DatasetError("dataset.unreadable_images")
 
+        if frame:
+            from app.services.task_media import chunk_size
+            await db.flush()
+            first = await db.scalar(select(Asset).where(Asset.task_id == task.id, Asset.frame == 0))
+            task.data_chunk_size = chunk_size(first.width, first.height)
         task.size = frame
         task.stop_frame = frame - 1
         job.stop_frame = frame - 1
@@ -1193,8 +1197,8 @@ async def import_annotations_zip(
             if frame is None:
                 unmatched += 1
                 continue
-            job = next((j for j in jobs if j.start_frame <= frame <= j.stop_frame), None)
-            if job is None:
+            covering = [j for j in jobs if j.start_frame <= frame <= j.stop_frame]
+            if not covering:
                 unmatched += 1
                 continue
             for line in txt.read_text(encoding="utf-8", errors="ignore").splitlines():
@@ -1221,16 +1225,17 @@ async def import_annotations_zip(
                 y2 = min(float(h), (cy + bh / 2) * h)
                 if x2 <= x1 or y2 <= y1:
                     continue
-                matched.setdefault(job.id, []).append(
-                    LabeledShape(
-                        job_id=job.id,
-                        label_id=label_id,
-                        type="rectangle",
-                        frame=frame,
-                        source="file",
-                        points=[round(x1, 2), round(y1, 2), round(x2, 2), round(y2, 2)],
+                for job in covering:
+                    matched.setdefault(job.id, []).append(
+                        LabeledShape(
+                            job_id=job.id,
+                            label_id=label_id,
+                            type="rectangle",
+                            frame=frame,
+                            source="file",
+                            points=[round(x1, 2), round(y1, 2), round(x2, 2), round(y2, 2)],
+                        )
                     )
-                )
 
         if not matched:
             raise DatasetError("dataset.no_frame_match")

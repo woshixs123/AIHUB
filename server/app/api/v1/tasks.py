@@ -15,9 +15,9 @@ from app.core.i18n import api_error
 from app.models import AnnotationGuide, Job, Project, Task
 from app.schemas.common import Page
 from app.schemas.engine import TaskCreate, TaskOut, TaskUpdate
+from app.services import chunks, previews, reclaim
 from app.services import guides as guide_storage
 from app.services import labels as label_service
-from app.services import previews, reclaim
 from app.services.access import require_users_exist
 
 logger = logging.getLogger(__name__)
@@ -123,6 +123,7 @@ async def create_task(payload: TaskCreate, db: DbSession, user: CurrentUser) -> 
         name=payload.name,
         owner_id=user.id,
         subset=payload.subset,
+        bug_tracker=payload.bug_tracker,
         segment_size=payload.segment_size,
         overlap=payload.overlap,
         image_quality=payload.image_quality,
@@ -213,5 +214,6 @@ async def delete_task(task_id: int, db: DbSession, user: CurrentUser) -> None:
     await db.delete(task)
     await db.commit()
     # 缩略图随任务/作业删除：commit 之后再删文件，线程池执行，失败只记日志
+    await chunks.remove([task_id])
     await previews.remove_previews("task", [task_id])
     await previews.remove_previews("job", job_ids)

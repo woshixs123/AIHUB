@@ -3,6 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
+import { readResource, requestID } from './resource-query';
 import {
     ActionUnion, createAction, ThunkAction, ThunkDispatch,
 } from 'utils/redux';
@@ -71,7 +72,7 @@ export const jobsActions = {
 export type JobsActions = ActionUnion<typeof jobsActions>;
 
 export const getJobsAsync = (query: JobsQuery): ThunkAction => async (dispatch, getState) => {
-    const requestedOn = Date.now();
+    const requestedOn = requestID();
     const isRequestRelevant = (): boolean => (
         getState().jobs.fetchingTimestamp === requestedOn
     );
@@ -81,7 +82,7 @@ export const getJobsAsync = (query: JobsQuery): ThunkAction => async (dispatch, 
         const filteredQuery = filterNull(query);
 
         dispatch(jobsActions.getJobs(filteredQuery as JobsQuery, requestedOn));
-        const jobs = await cvat.jobs.get(filteredQuery);
+        const jobs = await readResource(getState(), 'jobs', filteredQuery, () => cvat.jobs.get(filteredQuery));
 
         if (isRequestRelevant()) {
             dispatch(jobsActions.getJobsSuccess(jobs));

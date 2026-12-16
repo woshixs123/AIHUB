@@ -11,22 +11,26 @@ import Space from 'antd/lib/space';
 import Switch from 'antd/lib/switch';
 import Tooltip from 'antd/lib/tooltip';
 import Radio from 'antd/lib/radio';
-import Checkbox from 'antd/lib/checkbox';
 import Form, { FormInstance, RuleObject, RuleRender } from 'antd/lib/form';
 import Text from 'antd/lib/typography/Text';
-import { Store } from 'antd/lib/form/interface';
 import i18n from 'i18n';
-import CVATTooltip from 'components/common/cvat-tooltip';
 import patterns from 'utils/validation-patterns';
 import { isInteger } from 'utils/validation';
-import SourceStorageField from 'components/storage/source-storage-field';
-import TargetStorageField from 'components/storage/target-storage-field';
 
 import {
-    getCore, Storage, StorageData, StorageLocation,
+    StorageData, StorageLocation,
 } from 'cvat-core-wrapper';
 
-const core = getCore();
+
+
+// Keep the form control as the direct Form.Item child so Ant Design binds its value.
+const ChunkInput = React.forwardRef<React.ComponentRef<typeof Input>, React.ComponentProps<typeof Input>>(
+    (props, ref) => (
+        <Tooltip title={i18n.t('Frames per media chunk. Leave blank for automatic sizing. Larger chunks reduce requests but use more memory. Automatic examples: 1080p 36, 2K 20, 4K 9, 8K 2.')}>
+            <Input {...props} ref={ref} />
+        </Tooltip>
+    ),
+);
 
 export enum SortingMethod {
     LEXICOGRAPHICAL = 'lexicographical',
@@ -75,17 +79,8 @@ const initialValues: AdvancedConfiguration = {
 
 interface Props {
     onSubmit(values: AdvancedConfiguration): Promise<void>;
-    onChangeUseProjectSourceStorage(value: boolean): void;
-    onChangeUseProjectTargetStorage(value: boolean): void;
-    onChangeSourceStorageLocation: (value: StorageLocation) => void;
-    onChangeTargetStorageLocation: (value: StorageLocation) => void;
     onChangeSortingMethod(value: SortingMethod): void;
-    projectId: number | null;
-    useProjectSourceStorage: boolean;
-    useProjectTargetStorage: boolean;
     activeFileManagerTab: string;
-    sourceStorageLocation: StorageLocation;
-    targetStorageLocation: StorageLocation;
 }
 
 function validateURL(_: RuleObject, value: string): Promise<void> {
@@ -100,9 +95,10 @@ const validateOverlapSize: RuleRender = ({ getFieldValue }): RuleObject => ({
     validator(_: RuleObject, value?: string | number): Promise<void> {
         if (typeof value !== 'undefined' && value !== '') {
             const segmentSize = getFieldValue('segmentSize');
+            if (+value > 0 && !segmentSize) return Promise.reject(new Error(i18n.t('Specify a segment size for overlap')));
             if (typeof segmentSize !== 'undefined' && segmentSize !== '') {
-                if (+segmentSize <= +value) {
-                    return Promise.reject(new Error(i18n.t('Segment size must be more than overlap size')));
+                if (+value > Math.floor(+segmentSize / 2)) {
+                    return Promise.reject(new Error(i18n.t('Overlap cannot exceed half the segment size')));
                 }
             }
         }
@@ -134,53 +130,19 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
         this.formRef = React.createRef<FormInstance>();
     }
 
-    public submit(): Promise<void> {
-        const { onSubmit, projectId } = this.props;
-
-        if (this.formRef.current) {
-            if (projectId) {
-                return Promise.all([
-                    core.projects.get({ id: projectId }),
-                    this.formRef.current.validateFields(),
-                ]).then(([getProjectResponse, values]) => {
-                    const [project] = getProjectResponse;
-                    const frameFilter = values.frameStep ? `step=${values.frameStep}` : undefined;
-                    const entries = Object.entries(values).filter(
-                        (entry: [string, unknown]): boolean => entry[0] !== frameFilter,
-                    );
-
-                    return onSubmit({
-                        ...((Object.fromEntries(entries) as any) as AdvancedConfiguration),
-                        frameFilter,
-                        sourceStorage: values.useProjectSourceStorage ?
-                            new Storage(project.sourceStorage || { location: StorageLocation.LOCAL }) :
-                            new Storage(values.sourceStorage),
-                        targetStorage: values.useProjectTargetStorage ?
-                            new Storage(project.targetStorage || { location: StorageLocation.LOCAL }) :
-                            new Storage(values.targetStorage),
-                    });
-                });
-            }
-
-            return this.formRef.current.validateFields()
-                .then(
-                    (values: Store): Promise<void> => {
-                        const frameFilter = values.frameStep ? `step=${values.frameStep}` : undefined;
-                        const entries = Object.entries(values).filter(
-                            (entry: [string, unknown]): boolean => entry[0] !== frameFilter,
-                        );
-
-                        return onSubmit({
-                            ...((Object.fromEntries(entries) as any) as AdvancedConfiguration),
-                            frameFilter,
-                            sourceStorage: new Storage(values.sourceStorage),
-                            targetStorage: new Storage(values.targetStorage),
-                        });
-                    },
-                );
+    public async submit(): Promise<void> {
+        if (!this.formRef.current) throw new Error(i18n.t('Form ref is empty'));
+        const { frameStep, ...values } = await this.formRef.current.validateFields();
+        const numeric = ['imageQuality', 'segmentSize', 'overlapSize', 'dataChunkSize', 'startFrame', 'stopFrame'];
+        for (const key of numeric) {
+            if (values[key] === '' || values[key] == null) delete values[key];
+            else values[key] = Number(values[key]);
         }
-
-        return Promise.reject(new Error(i18n.t('Form ref is empty')));
+        await this.props.onSubmit({
+            ...initialValues, ...values,
+            frameFilter: frameStep ? 'step=' + Number(frameStep) : undefined,
+            copyData: this.props.activeFileManagerTab === 'share',
+        });
     }
 
     public resetFields(): void {
@@ -190,26 +152,12 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
     }
 
     /* eslint-disable class-methods-use-this */
-    private renderCopyDataCheckbox(): JSX.Element {
-        return (
-            <Form.Item
-                help={i18n.t('If you have a low data transfer rate over the network you can copy data into CVAT to speed up work')}
-                name='copyData'
-                valuePropName='checked'
-            >
-                <Checkbox>
-                    <Text className='cvat-text-color'>{i18n.t('Copy data into CVAT')}</Text>
-                </Checkbox>
-            </Form.Item>
-        );
-    }
-
     private renderSortingMethodRadio(): JSX.Element {
         const { onChangeSortingMethod } = this.props;
 
         return (
             <Form.Item
-                label={i18n.t('Sorting method')}
+                label={i18n.t('Sorting method')} tooltip={i18n.t('Sorting determines frame numbers before sampling.')}
                 name='sortingMethod'
                 rules={[
                     {
@@ -235,52 +183,46 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
 
     private renderImageQuality(): JSX.Element {
         return (
-            <CVATTooltip title={i18n.t('Defines images compression level')}>
-                <Form.Item
-                    label={i18n.t('Image quality')}
-                    name='imageQuality'
-                    rules={[
-                        {
-                            required: true,
-                            message: i18n.t('The field is required.'),
-                        },
-                        { validator: isInteger({ min: 5, max: 100 }) },
-                    ]}
-                >
-                    <Input size='large' type='number' min={5} max={100} suffix={<PercentageOutlined />} />
-                </Form.Item>
-            </CVATTooltip>
+            <Form.Item tooltip={i18n.t('Defines images compression level')}
+                label={i18n.t('Image quality')}
+                name='imageQuality'
+                rules={[
+                    {
+                        required: true,
+                        message: i18n.t('The field is required.'),
+                    },
+                    { validator: isInteger({ min: 5, max: 100 }) },
+                ]}
+            >
+                <Input size='large' type='number' min={5} max={100} suffix={<PercentageOutlined />} />
+            </Form.Item>
         );
     }
 
     private renderOverlap(): JSX.Element {
         return (
-            <CVATTooltip title={i18n.t('Defines a number of intersected frames between different segments')}>
-                <Form.Item
-                    label={i18n.t('Overlap size')}
-                    name='overlapSize'
-                    dependencies={['segmentSize']}
-                    rules={[{ validator: isInteger({ min: 0 }) }, validateOverlapSize]}
-                >
-                    <Input size='large' type='number' min={0} />
-                </Form.Item>
-            </CVATTooltip>
+            <Form.Item tooltip={i18n.t('Defines a number of intersected frames between different segments')}
+                label={i18n.t('Overlap size')}
+                name='overlapSize'
+                dependencies={['segmentSize']}
+                rules={[{ validator: isInteger({ min: 0 }) }, validateOverlapSize]}
+            >
+                <Input size='large' type='number' min={0} />
+            </Form.Item>
         );
     }
 
     private renderSegmentSize(): JSX.Element {
         return (
-            <CVATTooltip title={i18n.t('Defines a number of frames in a segment')}>
-                <Form.Item label={i18n.t('Segment size')} name='segmentSize' rules={[{ validator: isInteger({ min: 1 }) }]}>
-                    <Input size='large' type='number' min={1} />
-                </Form.Item>
-            </CVATTooltip>
+            <Form.Item tooltip={i18n.t('Defines a number of frames in a segment')} label={i18n.t('Segment size')} name='segmentSize' rules={[{ validator: isInteger({ min: 1 }) }]}>
+                <Input size='large' type='number' min={1} />
+            </Form.Item>
         );
     }
 
     private renderStartFrame(): JSX.Element {
         return (
-            <Form.Item label={i18n.t('Start frame')} name='startFrame' rules={[{ validator: isInteger({ min: 0 }) }]}>
+            <Form.Item label={i18n.t('Start frame')} tooltip={i18n.t('First source frame, numbered from zero')} name='startFrame' rules={[{ validator: isInteger({ min: 0 }) }]}>
                 <Input size='large' type='number' min={0} step={1} />
             </Form.Item>
         );
@@ -289,7 +231,7 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
     private renderStopFrame(): JSX.Element {
         return (
             <Form.Item
-                label={i18n.t('Stop frame')}
+                label={i18n.t('Stop frame')} tooltip={i18n.t('Last included source frame. Leave blank to use the last image.')}
                 name='stopFrame'
                 dependencies={['startFrame']}
                 rules={[{ validator: isInteger({ min: 0 }) }, validateStopFrame]}
@@ -301,7 +243,7 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
 
     private renderFrameStep(): JSX.Element {
         return (
-            <Form.Item label={i18n.t('Frame step')} name='frameStep' rules={[{ validator: isInteger({ min: 1 }) }]}>
+            <Form.Item label={i18n.t('Frame step')} tooltip={i18n.t('Select every Nth frame. A step of 2 selects frames 0, 2, 4 and so on.')} name='frameStep' rules={[{ validator: isInteger({ min: 1 }) }]}>
                 <Input size='large' type='number' min={1} step={1} />
             </Form.Item>
         );
@@ -312,30 +254,12 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
             <Form.Item
                 hasFeedback
                 name='bugTracker'
-                label={i18n.t('Issue tracker')}
+                label={i18n.t('Issue tracker')} tooltip={i18n.t('Link to the issue tracker for this task')}
                 extra={i18n.t('Attach issue tracker where the task is described')}
                 rules={[{ validator: validateURL }]}
             >
                 <Input size='large' />
             </Form.Item>
-        );
-    }
-
-    private renderUzeZipChunks(): JSX.Element {
-        return (
-            <Space>
-                <Form.Item
-                    name='useZipChunks'
-                    valuePropName='checked'
-                    className='cvat-settings-switch'
-                >
-                    <Switch />
-                </Form.Item>
-                <Text className='cvat-text-color'>{i18n.t('Prefer zip chunks')}</Text>
-                <Tooltip title={i18n.t('ZIP chunks have better quality, but they require more disk space and time to download. Relevant for video only')}>
-                    <QuestionCircleOutlined style={{ opacity: 0.5 }} />
-                </Tooltip>
-            </Space>
         );
     }
 
@@ -347,7 +271,7 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
                     valuePropName='checked'
                     className='cvat-settings-switch'
                 >
-                    <Switch defaultChecked />
+                    <Switch />
                 </Form.Item>
                 <Text className='cvat-text-color'>{i18n.t('Use cache')}</Text>
                 <Tooltip title={i18n.t('Using cache to store data.')}>
@@ -359,70 +283,9 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
 
     private renderChunkSize(): JSX.Element {
         return (
-            <CVATTooltip
-                title={(
-                    <>
-                        Defines a number of frames to be packed in a chunk when send from client to server. Server
-                        defines automatically if empty.
-                        <br />
-                        Recommended values:
-                        <br />
-                        1080p or less: 36
-                        <br />
-                        2k or less: 8 - 16
-                        <br />
-                        4k or less: 4 - 8
-                        <br />
-                        More: 1 - 4
-                    </>
-                )}
-            >
-                <Form.Item label={i18n.t('Chunk size')} name='dataChunkSize' rules={[{ validator: isInteger({ min: 1 }) }]}>
-                    <Input size='large' type='number' />
-                </Form.Item>
-            </CVATTooltip>
-        );
-    }
-
-    private renderSourceStorage(): JSX.Element {
-        const {
-            projectId,
-            useProjectSourceStorage,
-            sourceStorageLocation,
-            onChangeUseProjectSourceStorage,
-            onChangeSourceStorageLocation,
-        } = this.props;
-        return (
-            <SourceStorageField
-                instanceId={projectId}
-                locationValue={sourceStorageLocation}
-                switchDescription={i18n.t('Use project source storage')}
-                storageDescription={i18n.t('Specify source storage for import resources like annotation, backups')}
-                useDefaultStorage={useProjectSourceStorage}
-                onChangeUseDefaultStorage={onChangeUseProjectSourceStorage}
-                onChangeLocationValue={onChangeSourceStorageLocation}
-            />
-        );
-    }
-
-    private renderTargetStorage(): JSX.Element {
-        const {
-            projectId,
-            useProjectTargetStorage,
-            targetStorageLocation,
-            onChangeUseProjectTargetStorage,
-            onChangeTargetStorageLocation,
-        } = this.props;
-        return (
-            <TargetStorageField
-                instanceId={projectId}
-                locationValue={targetStorageLocation}
-                switchDescription={i18n.t('Use project target storage')}
-                storageDescription={i18n.t('Specify target storage for export resources like annotation, backups')}
-                useDefaultStorage={useProjectTargetStorage}
-                onChangeUseDefaultStorage={onChangeUseProjectTargetStorage}
-                onChangeLocationValue={onChangeTargetStorageLocation}
-            />
+            <Form.Item tooltip={i18n.t('Frames per media chunk. Leave blank for automatic sizing. Larger chunks reduce requests but use more memory. Automatic examples: 1080p 36, 2K 20, 4K 9, 8K 2.')} label={i18n.t('Chunk size')} name='dataChunkSize' rules={[{ validator: isInteger({ min: 1 }) }]}>
+                <ChunkInput size='large' type='number' />
+            </Form.Item>
         );
     }
 
@@ -435,11 +298,10 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
                 </Row>
                 {activeFileManagerTab === 'share' ? (
                     <Row>
-                        <Col>{this.renderCopyDataCheckbox()}</Col>
+                        <Col><Text>{i18n.t('Shared files are copied into AIHUB storage')}</Text></Col>
                     </Row>
                 ) : null}
                 <Row>
-                    <Col span={12}>{this.renderUzeZipChunks()}</Col>
                     <Col span={12}>{this.renderCreateTaskMethod()}</Col>
                 </Row>
                 <Row justify='start'>
@@ -469,14 +331,7 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
                 <Row>
                     <Col span={24}>{this.renderBugTracker()}</Col>
                 </Row>
-                <Row justify='space-between'>
-                    <Col span={11}>
-                        {this.renderSourceStorage()}
-                    </Col>
-                    <Col span={11} offset={1}>
-                        {this.renderTargetStorage()}
-                    </Col>
-                </Row>
+                <Text type='secondary'>{i18n.t('Imports and exports use local storage')}</Text>
             </Form>
         );
     }

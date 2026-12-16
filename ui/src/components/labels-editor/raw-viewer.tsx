@@ -75,7 +75,7 @@ function validateLabels(_: RuleObject, value: string): Promise<void> {
             return Promise.reject(new Error(i18n.t('Label name must be unique')));
         }
     } catch (error) {
-        return Promise.reject(error);
+        return Promise.reject(error instanceof SyntaxError ? new Error(i18n.t('Check the JSON syntax')) : error);
     }
 
     return Promise.resolve();
@@ -118,7 +118,14 @@ export default class RawViewer extends React.PureComponent<Props> {
         }
     }
 
+    public dirty(): boolean {
+        return this.formRef.current?.getFieldValue('labels') !== JSON.stringify(convertLabels(this.props.labels), null, 2);
+    }
+
+    private pending = false;
+
     private handleSubmit = (values: Store): void => {
+        if (this.pending || !this.dirty()) return;
         const { onSubmit, labels } = this.props;
         const parsed = JSON.parse(
             replaceTrailingCommas(values.labels),
@@ -127,11 +134,13 @@ export default class RawViewer extends React.PureComponent<Props> {
         const labelIds: number[] = [];
         const attrIds: number[] = [];
         for (const label of parsed) {
+            label.name = label.name.trim();
             label.id = label.id || idGenerator();
             if (label.id >= 0) {
                 labelIds.push(label.id);
             }
             for (const attr of label.attributes) {
+                attr.name = attr.name.trim();
                 attr.id = attr.id || idGenerator();
                 if (attr.id >= 0) {
                     attrIds.push(attr.id);
@@ -152,6 +161,14 @@ export default class RawViewer extends React.PureComponent<Props> {
                 return attrId >= 0 && !attrIds.includes(attrId);
             });
 
+        this.pending = true;
+        const save = async (): Promise<void> => {
+            try {
+                await onSubmit(parsed);
+            } finally {
+                this.pending = false;
+            }
+        };
         if (deletedLabels.length || deletedAttributes.length) {
             Modal.confirm({
                 title: i18n.t('You are going to remove existing labels/attributes'),
@@ -187,13 +204,12 @@ export default class RawViewer extends React.PureComponent<Props> {
                 okButtonProps: {
                     danger: true,
                 },
-                onOk: () => {
-                    onSubmit(parsed);
-                },
+                onOk: save,
+                onCancel: () => { this.pending = false; },
                 closable: true,
             });
         } else {
-            onSubmit(parsed);
+            void save();
         }
     };
 
@@ -252,7 +268,7 @@ export default class RawViewer extends React.PureComponent<Props> {
                                 style={{ width: '150px' }}
                                 onClick={(): void => {
                                     if (this.formRef.current) {
-                                        this.formRef.current.resetFields();
+                                        this.formRef.current.setFieldsValue({ labels: textLabels });
                                     }
                                 }}
                             >

@@ -419,7 +419,8 @@ async def _run_annotation(
 
                 job_frames: dict[int, list[int]] = {}
                 for row in rows:
-                    job_frames.setdefault(row["job_id"], []).append(row["frame"])
+                    for job_id in row["job_ids"]:
+                        job_frames.setdefault(job_id, []).append(row["frame"])
 
                 if cleanup:
                     for job_id, frames in job_frames.items():
@@ -453,25 +454,26 @@ async def _run_annotation(
                         label_id = label_ids.get(det["label_name"])
                         if label_id is None:
                             continue
-                        db.add(
-                            LabeledShape(
-                                job_id=row["job_id"],
-                                label_id=label_id,
-                                # 形状类型由推理结果决定（rectangle/polygon/mask），
-                                # 不再一律写矩形——分割权重必须落多边形
-                                type=det["type"],
-                                frame=row["frame"],
-                                group_id=0,
-                                source="auto",
-                                points=det["points"],
-                                attributes=[],
-                                occluded=False,
-                                outside=False,
-                                z_order=0,
-                                rotation=det["rotation"],
-                                score=det["confidence"],
+                        for job_id in row["job_ids"]:
+                            db.add(
+                                LabeledShape(
+                                    job_id=job_id,
+                                    label_id=label_id,
+                                    # 形状类型由推理结果决定（rectangle/polygon/mask），
+                                    # 不再一律写矩形——分割权重必须落多边形
+                                    type=det["type"],
+                                    frame=row["frame"],
+                                    group_id=0,
+                                    source="auto",
+                                    points=det["points"],
+                                    attributes=[],
+                                    occluded=False,
+                                    outside=False,
+                                    z_order=0,
+                                    rotation=det["rotation"],
+                                    score=det["confidence"],
+                                )
                             )
-                        )
                         made += 1
 
                     if index % 10 == 0 or index == total:
