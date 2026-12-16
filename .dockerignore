@@ -5,7 +5,7 @@
 #      （ui/package.json: node ../scripts/i18n-check.mjs），排除后构建必失败。
 #   2) 会在别处生成的产物与运行时数据（node_modules、dist、.venv、server/data）。
 # 注意不能排除 deploy/ —— Dockerfile.ui 要 COPY deploy/nginx 进来。
-# 各镜像只 COPY 自己那部分（server/ 或 ui/ 与 deploy/nginx）。
+# 两个镜像均需 scripts/docker/ 中的依赖清单处理脚本。
 
 .git/
 .gitignore
@@ -25,13 +25,13 @@ ui/packages/*/node_modules/
 .venv/
 server/.venv/
 **/__pycache__/
-*.pyc
-*.pyo
-.pytest_cache/
-.ruff_cache/
-.mypy_cache/
-htmlcov/
-.coverage
+**/*.pyc
+**/*.pyo
+**/.pytest_cache/
+**/.ruff_cache/
+**/.mypy_cache/
+**/htmlcov/
+**/.coverage
 
 # 运行时数据（由 compose 的 volume 提供，不进镜像）
 server/data/
@@ -47,5 +47,5 @@ server/.env
 server/.env.local
 
 # 训练权重 / 模型导出
-*.pt
-*.onnx
+**/*.pt
+**/*.onnx

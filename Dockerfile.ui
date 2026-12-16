@@ -14,9 +14,9 @@
 # ---------------------------------------------------------------- 构建阶段
 # 钉 22.12.0：根 package.json 的 engines 是 >=22.12.0，满足 Vite 6 / npm 11 要求。
 # 升级时同步改本行、.nvmrc 与 docs/依赖版本清单.md。
-FROM node:22.12.0-alpine AS build
-
-WORKDIR /app
+FROM node:22.12.0-alpine AS dependency-manifests
+WORKDIR /input
+COPY scripts/docker/prepare_node_deps.mjs /tmp/
 
 # 先只拷 manifest：依赖不变时这层命中缓存，改源码不重装
 COPY package.json package-lock.json ./
@@ -25,9 +25,15 @@ COPY ui/packages/aihub-data/package.json ./ui/packages/aihub-data/
 COPY ui/packages/aihub-core/package.json ./ui/packages/aihub-core/
 COPY ui/packages/aihub-canvas/package.json ./ui/packages/aihub-canvas/
 
-RUN npm ci
+RUN node /tmp/prepare_node_deps.mjs /input /out
+
+FROM node:22.12.0-alpine AS build
+WORKDIR /app
+COPY --from=dependency-manifests /out/ ./
+RUN --mount=type=cache,id=aihub-ui-npm,target=/root/.npm,sharing=locked npm ci
 
 # 再拷源码并构建（顺序：data → core → canvas → ui，见根 package.json 的 build）
+COPY package.json package-lock.json ./
 COPY ui ./ui
 # ui 的 prebuild 会执行 node ../scripts/i18n-check.mjs（相对 /app/ui 解析到 /app/scripts），
 # 所以 scripts/ 必须进镜像；同时 .dockerignore 不能排除它，否则 COPY 找不到源。

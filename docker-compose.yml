@@ -24,7 +24,7 @@
 #
 # 日常只改后端代码就只重建 server（ui 与 db 不动，依赖层全部命中缓存）：
 #   docker compose up -d --build server
-# 改前端同理 `up -d --build ui`。全量 `--build` 也不会重装依赖，只是两道构建都跑一遍。
+# 改前端同理 `up -d --build ui`。只升项目版本时可复用已有的依赖层。
 #
 # 镜像划分（Dockerfile 都在仓库根，与上游 CVAT 的命名一致）
 # --------
@@ -89,7 +89,7 @@ services:
   # ---------------------------------------------------------------- 后端
   server:
     build:
-      # 上下文是仓库根（与 Dockerfile.server 同级），Dockerfile 里只 COPY server/。
+      # 上下文是仓库根，包含后端、依赖清单处理脚本和许可证。
       # 排除规则见根 .dockerignore：node_modules、ui/dist、.venv、server/data 都不进上下文。
       context: .
       dockerfile: Dockerfile.server
@@ -101,7 +101,7 @@ services:
         # PyPI 源：未设置 UV_INDEX 时走官方源；国内可在根 .env 放开镜像源。
         # torch / torchvision 不受它影响（见 server/pyproject.toml 的 explicit 索引）。
         UV_INDEX: ${UV_INDEX:-https://pypi.org/simple}
-        # 没有 INSTALL_TRAIN 了：AI 依赖（CUDA 版 torch 等约 4–5 GB）恒装，
+        # AI 依赖（含 CUDA 版 torch）恒装，
         # 见 Dockerfile.server 的说明——本系统只部署在有 NVIDIA 卡的机器上。
       extra_hosts:
         # 让构建阶段的 host.docker.internal 可解析（Linux 上默认没有）

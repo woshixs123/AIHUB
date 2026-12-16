@@ -163,7 +163,20 @@ Windows 原生运行：后端用 `cd server && uv run aihub run` 启动，nginx 
 
 磁盘回收：训练进入终态后自动清理导出目录，图片按引用回收；孤儿可用 `aihub prune` 处理（默认只预览，`--apply` 才删）。
 
-构建缓存：Docker 默认构建缓存上限为 20 GB，而 `aihub-server`（torch / CUDA 依赖层）本身就约 20 GB，缓存超限被回收后，下次 `docker compose build` 会重新拉取基础镜像并重装依赖。推荐把 `builder.gc.defaultKeepStorage` 调到 **`100GB`**（Docker Desktop → Settings → Docker Engine；Linux 原生 Docker 写入 `/etc/docker/daemon.json` 后重启 docker）。首次开代理拉取一次基础镜像（`python:3.12.13-slim`、`ghcr.io/astral-sh/uv:0.11.21`、`node:22.12.0-alpine`、`nginxinc/nginx-unprivileged:1.30.6-alpine`）后，后续改代码重建基本只走增量；不要执行 `docker image prune -a`、`docker system prune -a` 或 `docker compose build --pull`。
+### Docker 构建缓存
+
+首次切换到新 Dockerfile 时需要重新建立缓存。后续仅升级项目版本或修改业务代码时，BuildKit 可以复用后端依赖、内置权重和前端 `npm ci` 层。构建时只在临时清单中固定项目自身的版本，打包使用真实版本。更换依赖、基础镜像或依赖源后，对应的层会重新构建。
+
+uv 和 npm 的包缓存通过 BuildKit 挂载，独立于镜像。安装步骤重新执行时可复用已下载的包，缓存被回收后可能需要重新下载。用以下命令检查依赖步骤是否显示 `CACHED`，并查看磁盘占用。
+
+```bash
+docker compose --progress=plain build server
+docker compose --progress=plain build ui
+docker buildx du
+docker system df -v
+```
+
+Docker Desktop 的 `builder.gc.defaultKeepStorage` 用于[构建缓存定期回收](https://docs.docker.com/build/cache/garbage-collection/)。按宿主磁盘余量设置，并为镜像、卷和构建临时文件预留空间。containerd 会同时保留压缩数据和解包快照，部分数据与构建缓存共享。在 WSL2 里构建时也要检查 Docker 数据虚拟磁盘所在的 Windows 分区。
 
 ## 本机开发
 

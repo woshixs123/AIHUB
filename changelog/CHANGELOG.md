@@ -3,6 +3,13 @@
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)，格式参考
 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.0.9beta] - 2026-12-16
+
+### 修复
+
+- Docker 构建时将项目版本与第三方依赖分开。仅升版时复用后端训练依赖、内置模型和前端 npm 依赖层，安装与打包保留真实版本。
+- uv 和 npm 使用独立的 BuildKit 缓存，避免把 uv 下载缓存随虚拟环境一起打入镜像。更新磁盘占用与缓存回收说明。
+
 ## [0.0.8beta] - 2026-12-16
 
 ### 新增

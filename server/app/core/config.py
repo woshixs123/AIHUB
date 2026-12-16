@@ -19,8 +19,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # server/ 与仓库根，供路径默认值与 CLI 复用。
 #
-# 为什么允许环境变量覆盖：容器里用 `uv sync --no-editable` 把 app 装成 wheel 进
-# site-packages，此时 __file__ 指向 /app/.venv/lib/python3.11/site-packages/app/…，
+# 为什么允许环境变量覆盖：容器里用 `uv pip install --no-deps .` 把 app 装成 wheel 进
+# site-packages，此时 __file__ 指向 /app/.venv/lib/python3.12/site-packages/app/…，
 # 往上推得到的是虚拟环境目录，而不是 /app。所以镜像里显式设 AIHUB_BACKEND_DIR=/app。
 # 本地开发是 editable 安装，__file__ 就在源码里，推导结果天然正确。
 BACKEND_DIR = Path(
