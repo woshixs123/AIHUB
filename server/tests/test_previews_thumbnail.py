@@ -117,7 +117,7 @@ async def test_task_preview_returns_cached_thumbnail_with_cache_header(
 
     cache_files = list((harness.data_root / "previews").rglob("*.jpg"))
     assert len(cache_files) == 1
-    assert cache_files[0].name == f"{harness.sha256}_256.jpg"
+    assert cache_files[0] == harness.data_root / "previews" / "task" / f"{harness.task.id}.jpg"
     mtime = cache_files[0].stat().st_mtime_ns
 
     # 条件请求：内容未变时返回 304，不重复传图
@@ -135,11 +135,12 @@ async def test_task_preview_returns_cached_thumbnail_with_cache_header(
     assert again.content == response.content
     assert cache_files[0].stat().st_mtime_ns == mtime
 
-    # 项目预览复用同一张首帧缩略图缓存
+    # 项目预览独立保存一份，不再与任务共享同一缩略图文件
     project_response = await harness.client.get(f"/projects/{harness.project.id}/preview")
     assert project_response.status_code == 200
     assert project_response.content == response.content
-    assert len(list((harness.data_root / "previews").rglob("*.jpg"))) == 1
+    assert len(list((harness.data_root / "previews").rglob("*.jpg"))) == 2
+    assert (harness.data_root / "previews" / "project" / f"{harness.project.id}.jpg").is_file()
 
 
 async def test_corrupt_image_preview_falls_back_to_original(harness: Harness) -> None:

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
+from datetime import datetime
 from email.utils import parsedate
 from pathlib import Path
 
@@ -79,26 +80,36 @@ async def _file_response(request: Request, path: Path, media_type: str) -> Respo
     return response
 
 
-async def _preview_response(request: Request, asset: Asset | None) -> Response:
+async def _preview_response(
+    request: Request,
+    asset: Asset | None,
+    kind: str,
+    object_id: int,
+    created_at: datetime | None = None,
+) -> Response:
     if asset is None:
         raise api_error(status.HTTP_404_NOT_FOUND, "preview.empty")
     path = storage.resolve_path(asset.rel_path)
     if not path.exists():
         raise api_error(status.HTTP_404_NOT_FOUND, "preview.empty")
     try:
-        thumbnail = await run_in_threadpool(previews.ensure_thumbnail, path, asset.sha256)
+        thumbnail = await run_in_threadpool(
+            previews.ensure_thumbnail, path, kind, object_id, created_at
+        )
     except Exception:  # noqa: BLE001 - 坏图/解码失败时退回原图，不能把预览打成 500
         logger.warning("生成预览缩略图失败，退回原图：%s", path, exc_info=True)
         return await _file_response(request, path, asset.mime or "image/jpeg")
     return await _file_response(request, thumbnail, "image/jpeg")
 
 
-async def _first_asset(task_id: int, db: DbSession, start: int = 0) -> Asset | None:
+async def _first_asset(
+    task_id: int, db: DbSession, start: int = 0, stop: int | None = None
+) -> Asset | None:
+    conditions = [Asset.task_id == task_id, Asset.frame >= start]
+    if stop is not None:
+        conditions.append(Asset.frame <= stop)
     return await db.scalar(
-        select(Asset)
-        .where(Asset.task_id == task_id, Asset.frame >= start)
-        .order_by(Asset.frame)
-        .limit(1)
+        select(Asset).where(*conditions).order_by(Asset.frame).limit(1)
     )
 
 
@@ -109,7 +120,9 @@ async def task_preview(
     # 预览图就是首帧原图，必须与标注/数据接口同一套可见性判定，否则猜 id 就能
     # 把别人数据集的封面拉走（data.py 的 _get_job 有同样的注释与做法）。
     task = await get_visible_task(task_id, db, user)
-    return await _preview_response(request, await _first_asset(task.id, db))
+    return await _preview_response(
+        request, await _first_asset(task.id, db), "task", task.id, task.created_at
+    )
 
 
 @router.get("/jobs/{job_id}/preview")
@@ -118,7 +131,11 @@ async def job_preview(
 ) -> Response:
     job = await require_job(await db.get(Job, job_id), user, db)
     return await _preview_response(
-        request, await _first_asset(job.task_id, db, job.start_frame)
+        request,
+        await _first_asset(job.task_id, db, job.start_frame, job.stop_frame),
+        "job",
+        job.id,
+        job.created_at,
     )
 
 
@@ -126,11 +143,13 @@ async def job_preview(
 async def project_preview(
     request: Request, project_id: int, db: DbSession, user: CurrentUser
 ) -> Response:
-    await get_visible_project(project_id, db, user)
+    project = await get_visible_project(project_id, db, user)
     # 项目没有自己的图片，取项目下第一个任务的图片；没有任务就 404
     task_id = await db.scalar(
         select(Task.id).where(Task.project_id == project_id).order_by(Task.id).limit(1)
     )
     if task_id is None:
         raise api_error(status.HTTP_404_NOT_FOUND, "preview.empty")
-    return await _preview_response(request, await _first_asset(task_id, db))
+    return await _preview_response(
+        request, await _first_asset(task_id, db), "project", project.id, project.created_at
+    )

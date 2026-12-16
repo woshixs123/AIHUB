@@ -11,11 +11,11 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import CurrentUser, DbSession
 from app.api.list_query import ListQueryParam, paginate, project_spec
 from app.core.i18n import api_error
-from app.models import AnnotationGuide, Project, Task, TrainingRun
+from app.models import AnnotationGuide, Job, Project, Task, TrainingRun
 from app.schemas.common import Page
 from app.schemas.engine import ProjectCreate, ProjectOut, ProjectUpdate
 from app.services import guides as guide_storage
-from app.services import reclaim
+from app.services import previews, reclaim
 from app.services.access import require_users_exist
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -162,6 +162,11 @@ async def delete_project(project_id: int, db: DbSession, user: CurrentUser) -> N
 
     # 项目下的指南（项目本身 + 其任务上的）随级联删除：DB 行由 FK 处理，磁盘文件在这里清
     task_ids = list(await db.scalars(select(Task.id).where(Task.project_id == project.id)))
+    job_ids = (
+        list(await db.scalars(select(Job.id).where(Job.task_id.in_(task_ids))))
+        if task_ids
+        else []
+    )
     # datasets 方案 A：删项目（含其任务）时联动清导出目录再删行；仍被训练引用的跳过并记 warning
     await reclaim.cleanup_datasets_for_sources(db, "project", [project.id])
     if task_ids:
@@ -174,3 +179,7 @@ async def delete_project(project_id: int, db: DbSession, user: CurrentUser) -> N
         await guide_storage.remove_guides_files(db, guide_ids)
     await db.delete(project)
     await db.commit()
+    # 缩略图随对象删除：commit 之后再删文件（不在行锁/事务内），线程池执行，失败只记日志
+    await previews.remove_previews("project", [project_id])
+    await previews.remove_previews("task", task_ids)
+    await previews.remove_previews("job", job_ids)

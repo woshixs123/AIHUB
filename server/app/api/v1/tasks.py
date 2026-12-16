@@ -15,7 +15,7 @@ from app.models import AnnotationGuide, Job, Project, Task
 from app.schemas.common import Page
 from app.schemas.engine import TaskCreate, TaskOut, TaskUpdate
 from app.services import guides as guide_storage
-from app.services import reclaim
+from app.services import previews, reclaim
 from app.services.access import require_users_exist
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -180,5 +180,9 @@ async def delete_task(task_id: int, db: DbSession, user: CurrentUser) -> None:
     guide_ids = list(await db.scalars(select(AnnotationGuide.id).where(AnnotationGuide.task_id == task.id)))
     if guide_ids:
         await guide_storage.remove_guides_files(db, guide_ids)
+    job_ids = list(await db.scalars(select(Job.id).where(Job.task_id == task.id)))
     await db.delete(task)
     await db.commit()
+    # 缩略图随任务/作业删除：commit 之后再删文件，线程池执行，失败只记日志
+    await previews.remove_previews("task", [task_id])
+    await previews.remove_previews("job", job_ids)

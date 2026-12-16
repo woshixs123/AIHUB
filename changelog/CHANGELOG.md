@@ -3,6 +3,24 @@
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)，格式参考
 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.0.6beta] - 2026-12-16
+
+### 变更
+
+- 预览图缩略图改为**按对象编号**各存一份（`previews/project/{id}.jpg`、
+  `previews/task/{id}.jpg`、`previews/job/{id}.jpg`），不再按图片内容哈希跨对象共享；
+  首次请求时用当前首帧生成 256×256 JPEG（q82）并原子落盘，之后不再刷新，
+  图片替换/首帧变化不影响已保存缩略图；旧哈希缩略图（`previews/{xx}/{key}_256.jpg`）
+  不再读取也不再生成，需手动清理。
+- 预览响应 `Cache-Control` 改为 `private, no-cache`，保留 `ETag` / `Last-Modified`，
+  并补齐 `If-None-Match` / `If-Modified-Since` 条件请求返回 304（对齐 CVAT 语义）：
+  URL 固定无版本号时，浏览器每次使用前向服务端校验，首帧变化可立刻拿到新图。
+- 作业预览首帧查询补上 `frame <= stop_frame` 上界；项目/任务/作业删除成功后
+  尽力删除各自的缩略图文件（在线程池执行，失败只记 warning，不影响删除接口）；
+  对象编号复用产生的过期缩略图按文件 mtime 与对象 `created_at` 比较后重新生成。
+- 空项目/空任务/无图任务预览仍返回 404（`preview.empty`）且不产生文件，权限校验
+  保持在响应与 304 判定之前。
+
 ## [0.0.5beta] - 2026-12-16
 
 ### 变更
