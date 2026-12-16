@@ -40,9 +40,9 @@ Require-Command 'uv' '安装：powershell -c "irm https://astral.sh/uv/install.p
 # ---- 1. 配置文件 ----
 $rootEnv = Join-Path $repoRoot '.env'
 if (-not (Test-Path $rootEnv)) {
-    Copy-Item (Join-Path $repoRoot '.env.example') $rootEnv
-    Write-Host "已从 .env.example 生成 .env" -ForegroundColor Yellow
-    Write-Host "请打开 $rootEnv，把 DATABASE_URL 与 JWT_SECRET 里的 CHANGE_ME 换成真实值，然后重跑本脚本。" -ForegroundColor Yellow
+    Copy-Item (Join-Path $repoRoot '.env.windows.example') $rootEnv
+    Write-Host "已从 .env.windows.example 生成 .env" -ForegroundColor Yellow
+    Write-Host "请打开 $rootEnv，把 DATABASE_URL 的口令与 JWT_SECRET 里的 CHANGE_ME 换成真实值，然后重跑本脚本。" -ForegroundColor Yellow
     exit 1
 }
 
@@ -68,12 +68,12 @@ if (-not $SkipBuild) {
 Write-Host '同步后端依赖…' -ForegroundColor Cyan
 Push-Location $serverDir
 try {
-    & uv sync
+    & uv sync --extra train
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-    # ---- 4. 初始化（幂等：已建过的库会跳过迁移与建号）----
+    # ---- 4. 初始化（幂等：已建过的库会跳过迁移；不建管理员）----
     if (-not $SkipInit) {
-        Write-Host '初始化：检查依赖 → 建目录 → 迁移 → 首个管理员' -ForegroundColor Cyan
+        Write-Host '初始化：建目录 → 迁移（不建管理员；首个管理员用 uv run aihub createsuperuser 创建）' -ForegroundColor Cyan
         & uv run aihub init
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
