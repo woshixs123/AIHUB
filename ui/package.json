@@ -1,6 +1,6 @@
 {
   "name": "aihub-ui",
-  "version": "0.0.3beta",
+  "version": "0.0.4beta",
   "private": true,
   "description": "AIHUB 前端 SPA（移植自 cvat-ui，MIT License，图片标注）",
   "type": "module",

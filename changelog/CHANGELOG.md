@@ -3,6 +3,17 @@
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)，格式参考
 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.0.4beta] - 2026-12-16
+
+### 修复
+
+- `server` 容器设置 `shm_size: "8gb"`（Docker 默认 `/dev/shm` 仅 64MB）：
+  PyTorch DataLoader 多进程通过共享内存传递 batch 张量，`workers=4`、
+  `imgsz=1024` 训练在 epoch 开始时失败并报
+  `RuntimeError: unable to allocate shared memory(shm) ... No space left on device (28)`。
+  对齐 Ultralytics 官方 Docker 文档的方案（默认 `--ipc=host`，需要隔离时
+  `--shm-size=8g`），无需重建镜像，重建 `server` 容器即生效。
+
 ## [0.0.3beta] - 2026-12-16
 
 ### 变更
