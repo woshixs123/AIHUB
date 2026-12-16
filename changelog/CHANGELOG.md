@@ -44,6 +44,10 @@
 - 运行时容器设置 `TORCH_DISABLE_NATIVE_JIT=1`，关闭 PyTorch 2.14 的原生 Triton
   JIT 算子（如 `bmm_outer_product`），回退到常规 ATen/CUDA 实现，避免 slim
   运行镜像因缺少 C 编译器在训练反向传播时报错。
+- 补齐 `PATCH /api/jobs/{id}/data/meta` 与 `PATCH /api/tasks/{id}/data/meta`，
+  并将删除帧保存到 `tasks.deleted_frames`（新迁移 `f7c2b9e4a813`）。修复保存标注时
+  前端先提交删除帧 meta 却收到 405，进而把整次保存误报为「无法保存标注 Method
+  Not Allowed」的问题；导出/推理取样时跳过删除帧（对齐 CVAT）。
 
 ## [0.0.1] - 2026-12-13
 

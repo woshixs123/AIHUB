@@ -6,10 +6,12 @@ import asyncio
 import io
 import zipfile
 from datetime import UTC, datetime
+from typing import Annotated
 
 from fastapi import APIRouter, Query, Request, status
 from fastapi.responses import Response
 from PIL import Image
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
@@ -293,12 +295,56 @@ async def get_chunk(
     )
 
 
+FrameIndex = Annotated[int, Field(ge=0)]
+
+
+class JobMetaUpdate(BaseModel):
+    """``PATCH /api/jobs/{id}/data/meta`` 的请求体（对齐上游 JobDataMetaWriteSerializer）。
+
+    上游只声明 ``deleted_frames``（必填），``cloud_storage_id`` 会被 DRF 忽略；
+    前端 saveMeta 固定同时发送这两个字段，因此这里保留并忽略后者。
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    deleted_frames: list[FrameIndex]
+    cloud_storage_id: int | None = None
+
+
+class TaskMetaUpdate(BaseModel):
+    """``PATCH /api/tasks/{id}/data/meta`` 的请求体（对齐上游 DataMetaWriteSerializer）。
+
+    ``deleted_frames`` 可省略（省略即不改）；本项目不支持云存储，传入非 null 的
+    ``cloud_storage_id`` 会明确拒绝，而不是假装保存成功。
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    deleted_frames: list[FrameIndex] | None = None
+    cloud_storage_id: int | None = None
+
+
+def _validate_task_deleted_frames(frames: list[int], size: int) -> list[int]:
+    """对齐 DataMetaWriteSerializer.validate_deleted_frames：不可重复、不可越界。"""
+    if len(set(frames)) != len(frames):
+        raise api_error(status.HTTP_400_BAD_REQUEST, "data.deleted_frames_duplicate")
+    unknown = sorted({frame for frame in frames if frame >= size})
+    if unknown:
+        raise api_error(
+            status.HTTP_400_BAD_REQUEST,
+            "data.deleted_frames_unknown",
+            frames=", ".join(str(frame) for frame in unknown),
+        )
+    return sorted(frames)
+
+
 def _frames_meta(
     assets: list[Asset],
     *,
     image_quality: int,
     start_frame: int,
     stop_frame: int,
+    deleted_frames: list[int] | None = None,
 ) -> dict:
     """构造 SerializedFramesMetaData；job 与 task 两个 meta 端点共用。"""
     frames = [
@@ -313,7 +359,7 @@ def _frames_meta(
     return {
         "chunk_size": CHUNK_SIZE,
         "chapters": [],
-        "deleted_frames": [],
+        "deleted_frames": sorted(deleted_frames or []),
         "included_frames": None,
         "frame_filter": None,
         "chunks_updated_date": datetime.now(UTC).isoformat(),
@@ -327,6 +373,15 @@ def _frames_meta(
     }
 
 
+def _deleted_in_job(frames: list[int] | None, job: Job) -> list[int]:
+    """作业 meta 只回传落在本作业区间内的删除帧（对齐上游 JobViewSet.metadata）。"""
+    return sorted(
+        frame
+        for frame in (frames or [])
+        if job.start_frame <= frame <= job.stop_frame
+    )
+
+
 @router.get("/jobs/{job_id}/data/meta")
 async def get_meta(job_id: int, db: DbSession, _: CurrentUser) -> dict:
     """返回作业帧元数据（对齐 SerializedFramesMetaData）。"""
@@ -338,6 +393,50 @@ async def get_meta(job_id: int, db: DbSession, _: CurrentUser) -> dict:
         image_quality=task.image_quality if task else 50,
         start_frame=job.start_frame,
         stop_frame=job.stop_frame,
+        deleted_frames=_deleted_in_job(task.deleted_frames if task else [], job),
+    )
+
+
+@router.patch("/jobs/{job_id}/data/meta")
+async def patch_meta(
+    job_id: int, payload: JobMetaUpdate, db: DbSession, user: CurrentUser
+) -> dict:
+    """保存作业的删除帧状态（对齐上游 JobViewSet.metadata 的 PATCH 分支）。
+
+    删除帧落在任务级 ``deleted_frames``（与上游共用 ``Data.deleted_frames`` 一致）：
+    作业区间内按提交值整体替换，区间外的既有删除状态保持不变。
+    """
+    job = await _get_job(job_id, db, user)
+    task = await db.get(Task, job.task_id)
+    if task is None:
+        raise api_error(status.HTTP_404_NOT_FOUND, "task.not_found")
+
+    frames = payload.deleted_frames
+    if len(set(frames)) != len(frames):
+        raise api_error(status.HTTP_400_BAD_REQUEST, "data.deleted_frames_duplicate")
+    unknown = sorted(frame for frame in set(frames) if not job.start_frame <= frame <= job.stop_frame)
+    if unknown:
+        raise api_error(
+            status.HTTP_400_BAD_REQUEST,
+            "data.deleted_frames_not_in_job",
+            frames=", ".join(str(frame) for frame in unknown),
+        )
+
+    outside = [
+        frame
+        for frame in (task.deleted_frames or [])
+        if frame < job.start_frame or frame > job.stop_frame
+    ]
+    task.deleted_frames = sorted(set(frames) | set(outside))
+    await db.commit()
+
+    assets = await _job_assets(job, db)
+    return _frames_meta(
+        assets,
+        image_quality=task.image_quality or 50,
+        start_frame=job.start_frame,
+        stop_frame=job.stop_frame,
+        deleted_frames=_deleted_in_job(task.deleted_frames, job),
     )
 
 
@@ -353,4 +452,32 @@ async def get_task_meta(task_id: int, db: DbSession, user: CurrentUser) -> dict:
         image_quality=task.image_quality or 50,
         start_frame=task.start_frame or 0,
         stop_frame=task.stop_frame if task.stop_frame is not None else max(len(assets) - 1, 0),
+        deleted_frames=task.deleted_frames,
+    )
+
+
+@router.patch("/tasks/{task_id}/data/meta")
+async def patch_task_meta(
+    task_id: int, payload: TaskMetaUpdate, db: DbSession, user: CurrentUser
+) -> dict:
+    """保存任务级删除帧状态（对齐上游 DataMetaWriteSerializer）。"""
+    task = await _get_visible_task(task_id, db, user)
+    if payload.cloud_storage_id is not None:
+        raise api_error(status.HTTP_400_BAD_REQUEST, "data.cloud_storage_unsupported")
+
+    if payload.deleted_frames is not None:
+        task.deleted_frames = _validate_task_deleted_frames(
+            payload.deleted_frames, task.size or 0
+        )
+        await db.commit()
+
+    assets = list(await db.scalars(
+        select(Asset).where(Asset.task_id == task.id).order_by(Asset.frame)
+    ))
+    return _frames_meta(
+        assets,
+        image_quality=task.image_quality or 50,
+        start_frame=task.start_frame or 0,
+        stop_frame=task.stop_frame if task.stop_frame is not None else max(len(assets) - 1, 0),
+        deleted_frames=task.deleted_frames,
     )

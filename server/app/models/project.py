@@ -15,6 +15,7 @@ from sqlalchemy import (
     SmallInteger,
     String,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin
@@ -90,6 +91,11 @@ class Task(Base, TimestampMixin):
     stop_frame: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     sorting_method: Mapped[str] = mapped_column(
         String(16), nullable=False, default="lexicographical", server_default="lexicographical"
+    )
+    # 删除帧（对齐 CVAT engine.Data.deleted_frames）。只隐藏、不删原始图片；
+    # PATCH /api/{tasks,jobs}/{id}/data/meta 写入，meta 接口原样回传。
+    deleted_frames: Mapped[list[int]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
     )
     bug_tracker: Mapped[str] = mapped_column(String(2000), nullable=False, default="", server_default="")
 

@@ -280,6 +280,22 @@ MESSAGES: dict[str, dict[str, str]] = {
             "use a shared directory or upload local files"
         ),
     },
+    "data.deleted_frames_duplicate": {
+        "zh": "删除帧列表中存在重复帧号",
+        "en": "Deleted frames cannot repeat",
+    },
+    "data.deleted_frames_unknown": {
+        "zh": "帧 {frames} 超出任务帧范围，无法删除",
+        "en": "Unknown frames {frames} requested for removal",
+    },
+    "data.deleted_frames_not_in_job": {
+        "zh": "帧 {frames} 不属于当前作业，无法删除",
+        "en": "Frames {frames} do not belong to the job",
+    },
+    "data.cloud_storage_unsupported": {
+        "zh": "暂不支持云存储，cloud_storage_id 必须为空",
+        "en": "Cloud storage is not supported; cloud_storage_id must be null",
+    },
     "dataset.format_unsupported": {
         "zh": "不支持的导出格式：{format}（可选：{available}）",
         "en": "Unsupported export format: {format} (available: {available})",

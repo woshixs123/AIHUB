@@ -305,8 +305,14 @@ async def _frame_rows(
     for j in jobs:
         jobs_by_task.setdefault(j.task_id, []).append(j)
 
+    # 删除帧只隐藏、不删原始图片（对齐 CVAT dataset_manager/bindings.py 导出时按
+    # task.data.deleted_frames 过滤），这里在取帧阶段就跳过，避免导出/推理用到隐藏帧。
+    deleted_by_task = {t.id: set(t.deleted_frames or []) for t in tasks}
+
     rows: list[dict] = []
     for asset in assets:
+        if asset.frame in deleted_by_task.get(asset.task_id, ()):
+            continue
         owner_job = next(
             (
                 j
