@@ -1,6 +1,6 @@
 [project]
 name = "aihub-backend"
-version = "0.0.2beta"
+version = "0.0.3beta"
 description = "AIHUB 图片标注 + YOLO 训练一体化平台后端（FastAPI，仿 CVAT）"
 requires-python = ">=3.11,<3.13"
 dependencies = [

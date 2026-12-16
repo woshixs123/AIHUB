@@ -1,6 +1,6 @@
 {
   "name": "aihub-core",
-  "version": "0.0.2beta",
+  "version": "0.0.3beta",
   "description": "AIHUB 前端核心数据层（移植自 CVAT cvat-core，MIT License）",
   "type": "module",
   "main": "src/index.ts",

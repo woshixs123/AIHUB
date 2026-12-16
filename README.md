@@ -97,6 +97,8 @@ docker compose down -v                 # 停止并清空数据库
 
 磁盘回收：训练进入终态后自动清理导出目录，图片按引用回收；孤儿可用 `aihub prune` 处理（默认只预览，`--apply` 才删）。
 
+构建缓存：Docker 默认构建缓存上限为 20 GB，而 `aihub-server`（torch / CUDA 依赖层）本身就约 20 GB，缓存超限被回收后，下次 `docker compose build` 会重新拉取基础镜像并重装依赖。推荐把 `builder.gc.defaultKeepStorage` 调到 **`100GB`**（Docker Desktop → Settings → Docker Engine；Linux 原生 Docker 写入 `/etc/docker/daemon.json` 后重启 docker）。首次开代理拉取一次基础镜像（`python:3.12.13-slim`、`ghcr.io/astral-sh/uv:0.11.21`、`node:22.12.0-alpine`、`nginxinc/nginx-unprivileged:1.30.6-alpine`）后，后续改代码重建基本只走增量；不要执行 `docker image prune -a`、`docker system prune -a` 或 `docker compose build --pull`。
+
 ## 本机开发
 
 本机裸跑不是部署形态：
