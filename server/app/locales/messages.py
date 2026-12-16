@@ -240,6 +240,86 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "project_id 与 task_id 必须且只能提供一个",
         "en": "Exactly one of project_id or task_id must be provided",
     },
+    "label.name_required": {
+        "zh": "标签名称不能为空",
+        "en": "Label name must not be empty",
+    },
+    "label.name_too_long": {
+        "zh": "名称过长（最多 {max} 个字符）",
+        "en": "Name is too long (maximum {max} characters)",
+    },
+    "label.name_duplicate": {
+        "zh": "标签名称已存在：{name}",
+        "en": "Duplicate label name: {name}",
+    },
+    "label.deleted_id_required": {
+        "zh": "删除标签必须提供 id",
+        "en": "Deleted label must have an ID",
+    },
+    "label.duplicate_id": {
+        "zh": "同一请求里重复出现标签 id #{id}",
+        "en": "Duplicate label id #{id} in the same request",
+    },
+    "label.type_invalid": {
+        "zh": "不支持的标签类型：{type}",
+        "en": "Unsupported label type: {type}",
+    },
+    "label.color_invalid": {
+        "zh": "颜色格式不合法（需为 #RRGGBB 或空）：{color}",
+        "en": "Invalid color format (expected #RRGGBB or empty): {color}",
+    },
+    "label.attribute_not_found": {
+        "zh": "标签属性不存在或不属于该标签",
+        "en": "Attribute not found or does not belong to this label",
+    },
+    "label.attribute_name_required": {
+        "zh": "属性名称不能为空",
+        "en": "Attribute name must not be empty",
+    },
+    "label.attribute_name_duplicate": {
+        "zh": "同一标签下属性名称不能重复：{name}",
+        "en": "Duplicate attribute name in label: {name}",
+    },
+    "label.attribute_type_invalid": {
+        "zh": "不支持的属性输入类型：{type}",
+        "en": "Unsupported attribute input type: {type}",
+    },
+    "label.attribute_mutable_invalid": {
+        "zh": "属性可变性必须是布尔值",
+        "en": "Attribute mutable field must be a boolean",
+    },
+    "label.attribute_immutable": {
+        "zh": "属性字段「{field}」不可修改",
+        "en": "Attribute field \"{field}\" cannot be changed",
+    },
+    "label.attribute_values_restricted": {
+        "zh": "单选/下拉属性只能追加候选值，数字属性不可修改候选值",
+        "en": "Values can only be appended for radio/select attributes and cannot be changed for number attributes",
+    },
+    "label.attribute_default_invalid": {
+        "zh": "属性默认值不合法：{default_value}",
+        "en": "Invalid attribute default value: {default_value}",
+    },
+    "label.attribute_deleted_id_required": {
+        "zh": "删除属性必须提供 id",
+        "en": "Deleted attribute must have an ID",
+    },
+    "label.attribute_duplicate_id": {
+        "zh": "同一请求里重复出现属性 id",
+        "en": "Duplicate attribute id in the same request",
+    },
+    "label.attribute_deleted_on_create": {
+        "zh": "新建标签时不能删除属性",
+        "en": "Attributes cannot be deleted when creating a label",
+    },
+    "label.delete_use_delete_endpoint": {
+        "zh": "请使用 DELETE /api/labels/{id} 删除标签，不能通过 PATCH 更新删除",
+        "en": "Please use DELETE /api/labels/{id} to delete labels; deleted=true is not allowed in this endpoint",
+    },
+    "label.task_project_conflict": {
+        "zh": "属于项目的任务不能在创建时携带自己的标签",
+        "en": "Task must have only one of labels or project_id",
+    },
     "annotation.shape_not_found": {
         "zh": "要更新的形状不存在",
         "en": "The shape to update does not exist",

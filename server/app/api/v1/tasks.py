@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections import defaultdict
 
 from fastapi import APIRouter, status
@@ -15,8 +16,11 @@ from app.models import AnnotationGuide, Job, Project, Task
 from app.schemas.common import Page
 from app.schemas.engine import TaskCreate, TaskOut, TaskUpdate
 from app.services import guides as guide_storage
+from app.services import labels as label_service
 from app.services import previews, reclaim
 from app.services.access import require_users_exist
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -110,6 +114,9 @@ async def list_tasks(
 async def create_task(payload: TaskCreate, db: DbSession, user: CurrentUser) -> Task:
     if payload.project_id is not None and await db.get(Project, payload.project_id) is None:
         raise api_error(status.HTTP_404_NOT_FOUND, "project.not_found")
+    if payload.project_id is not None and payload.labels:
+        # 对齐 CVAT TaskWriteSerializer.create：项目任务的标签由项目统一管理
+        raise api_error(status.HTTP_400_BAD_REQUEST, "label.task_project_conflict")
 
     task = Task(
         project_id=payload.project_id,
@@ -122,7 +129,14 @@ async def create_task(payload: TaskCreate, db: DbSession, user: CurrentUser) -> 
         sorting_method=payload.sorting_method,
     )
     db.add(task)
-    await db.commit()
+    try:
+        await db.flush()  # 取得 task.id，标签与任务同事务落库
+        if payload.labels:
+            await label_service.create_labels(db, payload.labels, task=task)
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
     return await _get_visible_task(task.id, db, user)
 
 
@@ -158,11 +172,26 @@ async def update_task(
     task_id: int, payload: TaskUpdate, db: DbSession, user: CurrentUser
 ) -> Task:
     task = await _get_visible_task(task_id, db, user)
-    changes = payload.model_dump(exclude_unset=True)
+    labels_payload = payload.labels if "labels" in payload.model_fields_set else None
+    changes = payload.model_dump(exclude_unset=True, exclude={"labels"})
     await require_users_exist(db, changes.get("assignee_id"))
-    for field, value in changes.items():
-        setattr(task, field, value)
-    await db.commit()
+    if labels_payload and task.project_id is not None:
+        # 对齐 CVAT TaskWriteSerializer.update_labels：项目内任务的标签由项目维护，忽略
+        logger.warning(
+            "ignored labels in PATCH /tasks/%s: task belongs to project %s",
+            task.id,
+            task.project_id,
+        )
+        labels_payload = None
+    try:
+        for field, value in changes.items():
+            setattr(task, field, value)
+        if labels_payload:
+            await label_service.update_labels(db, labels_payload, task=task)
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
     # expire_on_commit=False：commit 后 identity map 里的 assignee 关系不会失效，
     # 回读的 selectinload 也覆盖不了已加载的关系 —— 响应会带旧值，前端选择框变空。
     await db.refresh(task, ["assignee"])

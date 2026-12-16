@@ -3,6 +3,29 @@
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)，格式参考
 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.0.7beta] - 2026-12-16
+
+### 修复 / 变更
+
+- 修复项目 / 任务标签无法保存：项目创建、项目更新、独立任务创建与更新支持
+  携带 `labels` 在**同一事务**内增删改标签（对齐 CVAT `LabelSerializer`），
+  标签校验失败整体回滚，不再出现接口 200 但标签没落库。支持按 `id` 更新、
+  `deleted=true` 删除，以及同一请求里「删旧名并新增同名」。
+- 新增 `PATCH /api/labels/{id}`：可修改标签名称、颜色、类型、属性（属性支持
+  按 `id` 更新、`deleted=true` 删除与新增）；属性字段不可变项、候选值限制、
+  默认值与重名校验对齐 CVAT，非法输入返回 400。
+- 属性 `values` 兼容前端 `string[]` 与字符串，统一按**换行**分隔落库并输出
+  （修正原 `AttributeOut` 按逗号拆分、与 CVAT / 备份导入不一致的问题）；
+  备份导入里的数组或字符串也统一转换。缺失颜色时按标签名自动生成默认色。
+- 标签变化后同步刷新父项目 / 任务及子任务、作业的 `updated_at`
+  （对齐 CVAT `update_child_objects_on_labels_update`）。
+- 行为变化：`POST /api/labels` 与 `DELETE /api/labels/{id}` 补上项目 / 任务
+  可见性校验，不可见或无权限返回 **404**（与 `get_visible_project` /
+  `get_visible_task` 口径一致）。项目内任务的 `labels` 字段按 CVAT 口径处理：
+  创建时与 `project_id` 同时提供返回 400，更新时忽略并记 warning。
+- 删除标签时其属性及已有标注（`labeled_shapes` / `labeled_tags`）按现有外键
+  `ON DELETE CASCADE` 一并删除。
+
 ## [0.0.6beta] - 2026-12-16
 
 ### 变更

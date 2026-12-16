@@ -78,6 +78,7 @@ from app.models import (
 )
 from app.models import Request as LongTask  # noqa: F401  仅供类型提示阅读
 from app.services import storage
+from app.services.labels import normalize_attribute_values
 
 # ``Version.V1``
 BACKUP_VERSION = "1.0"
@@ -840,7 +841,9 @@ async def _create_labels(
                         "text",
                     ),
                     default_value=str(attr.get("default_value") or "")[:128],
-                    values=str(attr.get("values") or "")[:4096],
+                    # CVAT 导出里 values 可能是数组（DataSerializer 字段）或换行字符串，
+                    # 统一按换行落库（与 AttributeOut / services/labels.py 一致）
+                    values=normalize_attribute_values(attr.get("values"))[:4096],
                 )
             )
 

@@ -8,9 +8,10 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
 from app.core.i18n import api_error
-from app.models import AttributeSpec, Job, Label, Project, Task
+from app.models import Job, Label, Project, Task
 from app.schemas.common import Page
-from app.schemas.engine import LabelCreate, LabelOut
+from app.schemas.engine import LabelCreate, LabelOut, LabelWrite
+from app.services import labels as label_service
 from app.services.access import get_visible_project, get_visible_task, require_job
 
 router = APIRouter(prefix="/labels", tags=["labels"])
@@ -109,42 +110,96 @@ async def list_labels(
 
 
 @router.post("", response_model=LabelOut, status_code=status.HTTP_201_CREATED)
-async def create_label(payload: LabelCreate, db: DbSession, _: CurrentUser) -> Label:
+async def create_label(payload: LabelCreate, db: DbSession, user: CurrentUser) -> Label:
     if (payload.project_id is None) == (payload.task_id is None):
         raise api_error(status.HTTP_400_BAD_REQUEST, "label.scope_required")
 
-    label = Label(
-        project_id=payload.project_id,
-        task_id=payload.task_id,
+    # 标签没有自己的负责人，可见性完全由所属项目 / 任务决定；不可见按 404 处理
+    if payload.project_id is not None:
+        project = await get_visible_project(payload.project_id, db, user)
+        task = None
+    else:
+        assert payload.task_id is not None
+        task = await get_visible_task(payload.task_id, db, user)
+        project = None
+
+    write = LabelWrite(
+        id=None,
         name=payload.name,
         color=payload.color,
         type=payload.type,
         parent_id=payload.parent_id,
+        attributes=payload.attributes,
     )
-    db.add(label)
-    await db.flush()  # 取得 label.id
+    try:
+        created = await label_service.create_labels(db, [write], project=project, task=task)
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
 
-    for attr in payload.attributes:
-        db.add(
-            AttributeSpec(
-                label_id=label.id,
-                name=attr.name,
-                input_type=attr.input_type,
-                mutable=attr.mutable,
-                default_value=attr.default_value,
-                values=attr.values,
-            )
-        )
+    label_id = created[0].id
+    return await db.scalar(
+        _label_stmt()
+        .where(Label.id == label_id)
+        .execution_options(populate_existing=True)
+    )
 
-    await db.commit()
-    result = await db.scalar(_label_stmt().where(Label.id == label.id))
-    return result
+
+@router.patch("/{label_id}", response_model=LabelOut)
+async def update_label(
+    label_id: int, payload: LabelWrite, db: DbSession, user: CurrentUser
+) -> Label:
+    label = await db.scalar(_label_stmt().where(Label.id == label_id))
+    if label is None:
+        raise api_error(status.HTTP_404_NOT_FOUND, "label.not_found")
+
+    project = None
+    task = None
+    if label.project_id is not None:
+        project = await get_visible_project(label.project_id, db, user)
+    elif label.task_id is not None:
+        task = await get_visible_task(label.task_id, db, user)
+    else:
+        raise api_error(status.HTTP_404_NOT_FOUND, "label.not_found")
+
+    if payload.deleted:
+        # 对齐 CVAT LabelSerializer.validate：独立端点不能用 deleted=true，走 DELETE
+        raise api_error(status.HTTP_400_BAD_REQUEST, "label.delete_use_delete_endpoint")
+
+    write = payload.model_copy(update={"id": label_id, "deleted": False})
+    try:
+        await label_service.update_labels(db, [write], project=project, task=task)
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
+
+    return await db.scalar(
+        _label_stmt()
+        .where(Label.id == label_id)
+        .execution_options(populate_existing=True)
+    )
 
 
 @router.delete("/{label_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_label(label_id: int, db: DbSession, _: CurrentUser) -> None:
-    label = await db.get(Label, label_id)
+async def delete_label(label_id: int, db: DbSession, user: CurrentUser) -> None:
+    label = await db.scalar(_label_stmt().where(Label.id == label_id))
     if label is None:
         raise api_error(status.HTTP_404_NOT_FOUND, "label.not_found")
-    await db.delete(label)
-    await db.commit()
+
+    project = None
+    task = None
+    if label.project_id is not None:
+        project = await get_visible_project(label.project_id, db, user)
+    elif label.task_id is not None:
+        task = await get_visible_task(label.task_id, db, user)
+    else:
+        raise api_error(status.HTTP_404_NOT_FOUND, "label.not_found")
+
+    try:
+        await label_service.delete_label(db, label, project=project, task=task)
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise

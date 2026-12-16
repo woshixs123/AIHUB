@@ -19,11 +19,61 @@ from app.core.constants import CHUNK_SIZE, CHUNK_TYPE
 from app.schemas.user import UserOut
 
 
+# ---------- 标签（写入 schema 放前面：项目/任务写入会引用 LabelWrite） ----------
+class AttributeSpecIn(BaseModel):
+    """标签属性写入（对齐 CVAT `AttributeSerializer`）。
+
+    新增/更新共用一个结构：``id`` 存在表示更新已有属性（无 ``id`` 为新增），
+    ``deleted=true`` 表示删除已有属性（必须带 ``id``）。``values`` 兼容前端的
+    ``string[]`` 与历史字符串：落库统一用换行分隔（见 ``services/labels.py``）。
+
+    ``extra='forbid'``：仅本项目自带前端与接口测试调用，字段拼错应当立刻报错，
+    而不是静默丢弃导致属性没保存成功。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: int | None = None
+    name: str | None = None
+    input_type: str | None = None
+    mutable: bool | None = None
+    default_value: str | None = None
+    values: list[str] | str = ""
+    deleted: bool = False
+
+
+class LabelWrite(BaseModel):
+    """项目/任务写入时携带的标签条目（对齐 CVAT `LabelSerializer`）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: int | None = None
+    name: str | None = None
+    color: str | None = None
+    type: str | None = None
+    parent_id: int | None = None
+    deleted: bool = False
+    attributes: list[AttributeSpecIn] = Field(default_factory=list)
+
+
+class LabelCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    project_id: int | None = None
+    task_id: int | None = None
+    name: str = Field(min_length=1, max_length=64)
+    color: str = ""
+    type: str = "any"
+    parent_id: int | None = None
+    attributes: list[AttributeSpecIn] = Field(default_factory=list)
+
+
 # ---------- 项目 ----------
 class ProjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=256)
     bug_tracker: str = ""
     status: str = "annotation"
+    labels: list[LabelWrite] = Field(default_factory=list)
 
 
 class ProjectUpdate(BaseModel):
@@ -31,6 +81,7 @@ class ProjectUpdate(BaseModel):
     bug_tracker: str | None = None
     status: str | None = None
     assignee_id: int | None = None  # 传 null 表示取消分配（用 model_fields_set 区分）
+    labels: list[LabelWrite] = Field(default_factory=list)
 
 
 class ProjectOut(BaseModel):
@@ -69,6 +120,7 @@ class TaskCreate(BaseModel):
     overlap: int | None = None
     image_quality: int = 50
     sorting_method: str = "lexicographical"
+    labels: list[LabelWrite] = Field(default_factory=list)
 
 
 class TaskUpdate(BaseModel):
@@ -76,6 +128,7 @@ class TaskUpdate(BaseModel):
     status: str | None = None
     subset: str | None = None
     assignee_id: int | None = None
+    labels: list[LabelWrite] = Field(default_factory=list)
 
 
 class TaskOut(BaseModel):
@@ -188,25 +241,7 @@ class JobOut(BaseModel):
         return self.stop_frame - self.start_frame + 1
 
 
-# ---------- 标签 ----------
-class AttributeSpecIn(BaseModel):
-    name: str
-    input_type: str
-    mutable: bool = True
-    default_value: str = ""
-    values: str = ""
-
-
-class LabelCreate(BaseModel):
-    project_id: int | None = None
-    task_id: int | None = None
-    name: str = Field(min_length=1, max_length=64)
-    color: str = ""
-    type: str = "any"
-    parent_id: int | None = None
-    attributes: list[AttributeSpecIn] = []
-
-
+# ---------- 标签（输出） ----------
 class AttributeOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -220,8 +255,9 @@ class AttributeOut(BaseModel):
     @field_validator("values", mode="before")
     @classmethod
     def split_values(cls, v: object) -> list[str]:
+        # 与 CVAT AttributeSerializer / backup 导入使用的换行分隔保持一致
         if isinstance(v, str):
-            return [x for x in v.split(",") if x]
+            return [x for x in v.split("\n") if x]
         return list(v) if v else []
 
 

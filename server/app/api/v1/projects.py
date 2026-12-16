@@ -15,6 +15,7 @@ from app.models import AnnotationGuide, Job, Project, Task, TrainingRun
 from app.schemas.common import Page
 from app.schemas.engine import ProjectCreate, ProjectOut, ProjectUpdate
 from app.services import guides as guide_storage
+from app.services import labels as label_service
 from app.services import previews, reclaim
 from app.services.access import require_users_exist
 
@@ -90,7 +91,14 @@ async def list_projects(
 async def create_project(payload: ProjectCreate, db: DbSession, user: CurrentUser) -> ProjectOut:
     project = Project(name=payload.name, bug_tracker=payload.bug_tracker, owner_id=user.id)
     db.add(project)
-    await db.commit()
+    try:
+        await db.flush()  # 取得 project.id，标签与项目同事务落库
+        if payload.labels:
+            await label_service.create_labels(db, payload.labels, project=project)
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
     created = await _get_visible_project(project.id, db, user)
     return (await _attach_extras(db, [created]))[0]
 
@@ -119,11 +127,18 @@ async def update_project(
     project_id: int, payload: ProjectUpdate, db: DbSession, user: CurrentUser
 ) -> ProjectOut:
     project = await _get_visible_project(project_id, db, user)
-    changes = payload.model_dump(exclude_unset=True)
+    labels_payload = payload.labels if "labels" in payload.model_fields_set else None
+    changes = payload.model_dump(exclude_unset=True, exclude={"labels"})
     await require_users_exist(db, changes.get("assignee_id"))
-    for field, value in changes.items():
-        setattr(project, field, value)
-    await db.commit()
+    try:
+        for field, value in changes.items():
+            setattr(project, field, value)
+        if labels_payload:
+            await label_service.update_labels(db, labels_payload, project=project)
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
     # expire_on_commit=False 时 identity map 里的 assignee 关系仍是旧值，
     # 显式刷新后再序列化，否则 PATCH 响应把前端选择框清空（库里的值是对的）。
     await db.refresh(project, ["assignee"])
