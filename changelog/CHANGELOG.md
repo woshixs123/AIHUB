@@ -7,12 +7,12 @@
 
 ### 修复
 
-- `server` 容器设置 `shm_size: "8gb"`（Docker 默认 `/dev/shm` 仅 64MB）：
-  PyTorch DataLoader 多进程通过共享内存传递 batch 张量，`workers=4`、
-  `imgsz=1024` 训练在 epoch 开始时失败并报
+- `server` 容器设置 `ipc: host`（对齐 Ultralytics 官方 Docker 文档）：PyTorch
+  DataLoader 多进程通过共享内存传递 batch 张量，Docker 默认 `/dev/shm` 仅 64MB，
+  `workers=4`、`imgsz=1024` 训练在 epoch 开始时失败并报
   `RuntimeError: unable to allocate shared memory(shm) ... No space left on device (28)`。
-  对齐 Ultralytics 官方 Docker 文档的方案（默认 `--ipc=host`，需要隔离时
-  `--shm-size=8g`），无需重建镜像，重建 `server` 容器即生效。
+  共享宿主机 IPC 命名空间后直接使用宿主机 `/dev/shm`，不再受容器 64MB 限制；
+  无需重建镜像，重建 `server` 容器即生效。
 
 ## [0.0.3beta] - 2026-12-16
 

@@ -108,12 +108,12 @@ services:
         - "host.docker.internal:host-gateway"
     container_name: aihub-server
     restart: always
-    # PyTorch DataLoader worker 通过 /dev/shm 共享 batch 张量；Docker 默认 /dev/shm 仅
+    # PyTorch DataLoader worker 通过 /dev/shm 共享 batch 张量，Docker 默认 /dev/shm 仅
     # 64MB，训练 workers=4、imgsz=1024 时在多进程队列写张量处报
     # RuntimeError: unable to allocate shared memory(shm) ... No space left on device (28)。
-    # Ultralytics 官方 Docker 文档用 --ipc=host，并给出隔离场景的 --shm-size=8g 替代；
-    # 这里用 shm_size，在 Docker Desktop / rootful / rootless 下行为一致且保留 IPC 隔离。
-    shm_size: "8gb"
+    # Ultralytics 官方 Docker 文档的方案：--ipc=host 共享宿主机 IPC 命名空间（直接使用
+    # 宿主机 /dev/shm，不再受容器默认 64MB 限制；Docker 23+ rootless 也支持）。
+    ipc: host
     environment:
       # 容器里一律走服务名，不用 localhost。宿主机那份 DATABASE_URL 不参与。
       # trust 模式下连接串不带口令（口令留着也只被忽略，容易让人以为它是防线）。
