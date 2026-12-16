@@ -4,6 +4,7 @@
 
 import React, { useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import { useHistory } from 'react-router';
 import { shallowEqual } from 'utils/redux';
 import { useTranslation } from 'react-i18next';
 import Dropdown from 'antd/lib/dropdown';
@@ -34,6 +35,7 @@ function ProjectActionsComponent(props: Readonly<Props>): JSX.Element {
 
     const { t } = useTranslation();
     const dispatch = useDispatch();
+    const history = useHistory();
     const pluginActions = usePlugins((state: CombinedState) => state.plugins.components.projectActions.items, props);
 
     const {
@@ -65,6 +67,10 @@ function ProjectActionsComponent(props: Readonly<Props>): JSX.Element {
     const onBackupProject = useCallback(() => {
         dispatch(exportActions.openExportBackupModal(projectInstance));
     }, [projectInstance]);
+
+    const onTrainProject = useCallback(() => {
+        history.push(`/trainings/create?project_id=${projectInstance.id}`);
+    }, [history, projectInstance.id]);
 
     const collectObjectsForBulkUpdate = useCallback((): Project[] => {
         const projectIdsToUpdate = selectedIds.includes(projectInstance.id) ? selectedIds : [projectInstance.id];
@@ -151,6 +157,7 @@ function ProjectActionsComponent(props: Readonly<Props>): JSX.Element {
             onExportDataset,
             onImportDataset,
             onBackupProject,
+            onTrainProject,
             onDeleteProject,
             selectedIds,
         }, props);

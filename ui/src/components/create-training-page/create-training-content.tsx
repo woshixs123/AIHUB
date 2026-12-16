@@ -16,7 +16,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
-import { useHistory } from 'react-router';
+import { useLocation, useHistory } from 'react-router';
 import { Col, Row } from 'antd/lib/grid';
 import Form from 'antd/lib/form';
 import Input from 'antd/lib/input';
@@ -54,9 +54,18 @@ export function scaleOfBaseModel(name: string | null | undefined): string {
     return stem.slice(-1).toLowerCase();
 }
 
+function projectIdFromSearch(search: string): number | undefined {
+    const raw = new URLSearchParams(search).get('project_id');
+    if (!raw || !/^\d+$/.test(raw)) return undefined;
+    const id = Number(raw);
+    return Number.isSafeInteger(id) && id > 0 ? id : undefined;
+}
+
 export default function CreateTrainingContent(): JSX.Element {
     const { t } = useTranslation();
+    const location = useLocation();
     const history = useHistory();
+    const requestedProjectId = projectIdFromSearch(location.search);
     const [form] = Form.useForm();
     const inputRef = useRef<InputRef>(null);
     // 创建训练仅管理员；页面外壳已拦过一次，这里只用于决定要不要请求预填接口
@@ -69,6 +78,12 @@ export default function CreateTrainingContent(): JSX.Element {
     const baseModel = Form.useWatch<string | undefined>('base_model', form);
     const scale = scaleOfBaseModel(baseModel);
     const batchHint = BATCH_HINT_BY_SCALE[scale];
+
+    useEffect(() => {
+        if (requestedProjectId) {
+            form.setFieldsValue({ project_id: requestedProjectId });
+        }
+    }, [requestedProjectId, form]);
 
     useEffect(() => {
         let alive = true;
@@ -185,7 +200,13 @@ export default function CreateTrainingContent(): JSX.Element {
                 form={form}
                 layout='vertical'
                 className='cvat-create-training-form'
-                initialValues={{ epochs: 50, imgsz: 640, batch: 8, val_split: 20 }}
+                initialValues={{
+                    epochs: 50,
+                    imgsz: 640,
+                    batch: 8,
+                    val_split: 20,
+                    ...(requestedProjectId ? { project_id: requestedProjectId } : {}),
+                }}
             >
                 <Col span={24}>
                     <Form.Item

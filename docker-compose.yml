@@ -122,6 +122,10 @@ services:
       AIHUB_PUBLIC_PORT: ${AIHUB_PUBLIC_PORT:-8080}
       # 只给容器塞计算库，不塞图形栈（镜像里没有 X11/OpenGL，塞了也白搭）
       NVIDIA_DRIVER_CAPABILITIES: compute,utility
+      # PyTorch 2.14 的 torch/_native 原生算子会把部分形状（如 bmm_outer_product）
+      # 路由到 Triton，首次执行需要 C 编译器编译 launcher；运行镜像不装 gcc。
+      # 用官方总开关关闭这批原生 JIT 算子，回退到常规 ATen/CUDA 实现。
+      TORCH_DISABLE_NATIVE_JIT: "1"
       # 管理员账号**不在这里配**：照 CVAT，容器不自动建号，
       # 由人执行 `docker compose exec server aihub createsuperuser` 当场输入
       # 用户名 / 邮箱 / 口令；改口令用 `aihub changepassword`。

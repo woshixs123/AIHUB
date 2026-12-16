@@ -36,6 +36,14 @@
   混在同一目录。运行期不再下载内置权重，只做只读体检；本机裸跑用
   `aihub fetch-builtin` 补齐。新增清单 `server/builtin_models/manifest.txt` 为唯一
   真源，镜像与本机共用同一个下载器。
+- 多任务项目导出修复：图片与标签统一落在 `images|labels/{train,val}` 下，
+  跨任务用 `task{id}_` 文件名前缀区分，不再写进 `images/task{id}/...` 子目录，
+  修复 ultralytics 按 `data.yaml` 找不到 `images/val` 导致训练立即失败的问题。
+- 打开站点默认跳转到项目页（`/projects`）；项目卡片与项目详情页的三点菜单在
+  「备份项目」下方新增「项目训练」，跳转新建训练页并自动选中当前项目。
+- 运行时容器设置 `TORCH_DISABLE_NATIVE_JIT=1`，关闭 PyTorch 2.14 的原生 Triton
+  JIT 算子（如 `bmm_outer_product`），回退到常规 ATen/CUDA 实现，避免 slim
+  运行镜像因缺少 C 编译器在训练反向传播时报错。
 
 ## [0.0.1] - 2026-12-13
 

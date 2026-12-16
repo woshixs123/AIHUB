@@ -16,6 +16,7 @@ interface MenuItemsData {
     onExportDataset: () => void;
     onImportDataset: () => void;
     onBackupProject: () => void;
+    onTrainProject: () => void;
     onDeleteProject: () => void;
     selectedIds: number[];
 }
@@ -31,6 +32,7 @@ export default function ProjectActionsItems(
         onExportDataset,
         onImportDataset,
         onBackupProject,
+        onTrainProject,
         onDeleteProject,
         selectedIds = [],
     } = menuItemsData;
@@ -62,6 +64,13 @@ export default function ProjectActionsItems(
         label: withCount(i18n.t('Backup Project'), 'backup-project'),
         disabled: isDisabled('backup-project'),
     }, 20]);
+
+    menuItems.push([{
+        key: 'train-project',
+        onClick: onTrainProject,
+        label: i18n.t('Train Project'),
+        disabled: isDisabled('train-project'),
+    }, 25]);
 
     menuItems.push([{
         key: 'edit_assignee',

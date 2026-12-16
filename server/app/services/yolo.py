@@ -620,6 +620,8 @@ async def export_dataset(
     (export_dir / "labels").mkdir(parents=True, exist_ok=True)
 
     multi_task = source_type == "project" and len({r["task_id"] for r in rows}) > 1
+    # 多任务项目必须把 task{id} 放进文件名而不是子目录：ultralytics 只会按 data.yaml
+    # 的 images/train、images/val 找图，写成 images/task{id}/... 会直接报 images not found。
     used_paths: set[str] = set()
     link_stats = _LinkStats()
     manifest_frames: list[dict] = []
@@ -643,16 +645,16 @@ async def export_dataset(
         base = _safe_name(asset.name, f"frame_{asset.frame:06d}")
         stem = Path(base).stem
         ext = Path(base).suffix or ".jpg"
-        rel_dir = f"task{row['task_id']}" if multi_task else ""
-        rel_name = f"{stem}{ext}"
-        key = f"{rel_dir}/{rel_name}"
+        prefix = f"task{row['task_id']}_" if multi_task else ""
+        rel_name = f"{prefix}{stem}{ext}"
+        key = f"{split}/{rel_name}"
         if key in used_paths:
-            rel_name = f"{row['frame']:06d}_{stem}{ext}"
-            key = f"{rel_dir}/{rel_name}"
+            rel_name = f"{prefix}{row['frame']:06d}_{stem}{ext}"
+            key = f"{split}/{rel_name}"
         used_paths.add(key)
 
-        img_rel = Path(*[p for p in (rel_dir, split, rel_name) if p])
-        lbl_rel = Path(*[p for p in (rel_dir, split, f"{Path(rel_name).stem}.txt") if p])
+        img_rel = Path(split) / rel_name
+        lbl_rel = Path(split) / f"{Path(rel_name).stem}.txt"
         img_dst = export_dir / "images" / img_rel
         lbl_dst = export_dir / "labels" / lbl_rel
         if not _link_or_copy(src, img_dst, link_stats):

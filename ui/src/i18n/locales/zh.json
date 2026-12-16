@@ -1346,6 +1346,7 @@
   "Could not delete the model": "删除模型失败",
   "The record, the weights and the logs of this training will be deleted as well. This cannot be undone.": "记录与该次训练的权重、日志会一起删除，且不可恢复。",
   "Trainings": "训练",
+  "Train Project": "项目训练",
   "No available CUDA detected, training is unavailable (this platform does not provide CPU training)": "未检测到可用 CUDA，训练不可用（本平台不提供 CPU 训练）",
   "Import model": "导入模型",
   "Training name cannot be empty": "训练名称不能为空",

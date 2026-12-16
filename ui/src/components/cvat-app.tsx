@@ -490,7 +490,7 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
                                         <Redirect
                                             push
                                             to={{
-                                                pathname: queryParams.get('next') ?? '/tasks',
+                                                pathname: queryParams.get('next') ?? '/projects',
                                                 search: authParams ? new URLSearchParams(authParams).toString() : '',
                                             }}
                                         />
