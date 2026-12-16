@@ -105,7 +105,10 @@ async def test_task_preview_returns_cached_thumbnail_with_cache_header(
     response = await harness.client.get(f"/tasks/{harness.task.id}/preview")
     assert response.status_code == 200, response.text
     assert response.headers["content-type"].startswith("image/jpeg")
-    assert response.headers["cache-control"] == "private, max-age=86400"
+    assert response.headers["cache-control"] == "private, no-cache"
+    etag = response.headers["etag"]
+    assert etag
+    assert response.headers["last-modified"]
     # 原图 1200×800 → 最长边 256 的缩略图，体积远小于原图
     thumb = Image.open(io.BytesIO(response.content))
     assert max(thumb.size) == 256
@@ -116,6 +119,15 @@ async def test_task_preview_returns_cached_thumbnail_with_cache_header(
     assert len(cache_files) == 1
     assert cache_files[0].name == f"{harness.sha256}_256.jpg"
     mtime = cache_files[0].stat().st_mtime_ns
+
+    # 条件请求：内容未变时返回 304，不重复传图
+    not_modified = await harness.client.get(
+        f"/tasks/{harness.task.id}/preview", headers={"If-None-Match": etag}
+    )
+    assert not_modified.status_code == 304, not_modified.text
+    assert not_modified.content == b""
+    assert not_modified.headers["cache-control"] == "private, no-cache"
+    assert not_modified.headers["etag"] == etag
 
     # 第二次请求命中磁盘缓存：内容一致且不重新生成
     again = await harness.client.get(f"/tasks/{harness.task.id}/preview")
@@ -153,5 +165,20 @@ async def test_corrupt_image_preview_falls_back_to_original(harness: Harness) ->
     response = await harness.client.get(f"/tasks/{bad_task.id}/preview")
     assert response.status_code == 200
     assert response.content == bad_bytes
-    assert response.headers["cache-control"] == "private, max-age=86400"
+    assert response.headers["cache-control"] == "private, no-cache"
+    etag = response.headers["etag"]
+    last_modified = response.headers["last-modified"]
+    assert etag and last_modified
     assert list((harness.data_root / "previews").rglob("*.jpg")) == []
+
+    # 退回原图分支同样支持条件请求：If-None-Match / If-Modified-Since 都返回 304
+    by_etag = await harness.client.get(
+        f"/tasks/{bad_task.id}/preview", headers={"If-None-Match": etag}
+    )
+    assert by_etag.status_code == 304, by_etag.text
+    assert by_etag.content == b""
+    assert by_etag.headers["cache-control"] == "private, no-cache"
+    by_time = await harness.client.get(
+        f"/tasks/{bad_task.id}/preview", headers={"If-Modified-Since": last_modified}
+    )
+    assert by_time.status_code == 304, by_time.text

@@ -26,8 +26,9 @@ logger = logging.getLogger(__name__)
 # CVAT prepare_preview_image 的 PREVIEW_SIZE
 THUMBNAIL_SIZE = (256, 256)
 THUMBNAIL_QUALITY = 82
-# 响应头：登录后才可访问，只允许浏览器私有缓存一天（预览可能随首帧变化）
-CACHE_CONTROL = "private, max-age=86400"
+# 响应头：登录后才可访问，且 URL 固定（无版本号）。用 no-cache 要求浏览器每次
+# 使用前按 ETag / Last-Modified 向服务端校验：内容没变返回 304，首帧变化立刻拿新图。
+CACHE_CONTROL = "private, no-cache"
 PREVIEWS_SUBDIR = "previews"
 THUMBNAIL_SUFFIX = "_256.jpg"
 
