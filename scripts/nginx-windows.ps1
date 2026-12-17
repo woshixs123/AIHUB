@@ -4,7 +4,7 @@
 # --------
 #   1. 把 deploy/nginx/windows/nginx.conf 装到 <nginx>\conf\nginx.conf；
 #   2. 把 deploy/nginx/conf.d/aihub.conf 装到 <nginx>\conf\conf.d\aihub.conf，
-#      只替换平台相关的值：静态根（ui\dist 的绝对路径）、后端上游（127.0.0.1:8091）
+#      只替换平台相关的值：静态根（ui\dist 的绝对路径）、监听端口、后端上游
 #      与容器内的 mime.types 绝对路径；
 #   3. 跑一次 nginx -t 校验语法，并打印启动 / 重载 / 停止命令。
 #
@@ -23,7 +23,7 @@
 #   .\scripts\nginx-windows.ps1 -NginxHome E:\tools\nginx   # 临时指定，覆盖 .env
 #   .\scripts\nginx-windows.ps1 -AllowLoopback              # 允许用 localhost/127.0.0.1 访问（本机自测）
 #
-# 前置：先在仓库根执行 npm run build 产出 ui\dist；server 已启动并监听 8091。
+# 前置：先在仓库根执行 npm run build 产出 ui\dist；后端与 nginx 端口在根 .env 配置。
 #
 # 若提示无法执行脚本：
 #   Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
@@ -33,7 +33,7 @@
 param(
     # 不写死目录：优先用 -NginxHome，其次用仓库根 .env 里的 NGINX_HOME。
     [string] $NginxHome = '',
-    [string] $ServerHost = '127.0.0.1:8091',
+    [string] $ServerHost = '',
     [switch] $AllowLoopback
 )
 
@@ -41,34 +41,22 @@ $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 
-# 读取根 .env 中指定键的值。处理 UTF-8 BOM、CRLF、首尾空白与成对引号，
-# 避免 BOM 吞掉第一个变量或路径带引号被写进 nginx 配置。
-function Get-DotEnvValue([string] $Path, [string] $Name) {
-    if (-not (Test-Path $Path)) { return '' }
-    $text = [IO.File]::ReadAllText($Path)
-    if ($text.Length -gt 0 -and $text[0] -eq [char]0xFEFF) {
-        $text = $text.Substring(1)
-    }
-    $found = ''
-    foreach ($line in ($text -split "`r?`n")) {
-        $trimmed = $line.Trim()
-        if (-not $trimmed -or $trimmed.StartsWith('#')) { continue }
-        $eq = $trimmed.IndexOf('=')
-        if ($eq -lt 1) { continue }
-        $key = $trimmed.Substring(0, $eq).Trim()
-        if ($key -ne $Name) { continue }
-        $value = $trimmed.Substring($eq + 1).Trim()
-        if ($value.Length -ge 2) {
-            $first = $value[0]
-            $last = $value[$value.Length - 1]
-            if (($first -eq '"' -and $last -eq '"') -or ($first -eq "'" -and $last -eq "'")) {
-                $value = $value.Substring(1, $value.Length - 2)
-            }
-        }
-        $found = $value
-    }
-    return $found
+. (Join-Path $PSScriptRoot 'windows-env.ps1')
+$envPath = Join-Path $repoRoot '.env'
+$publicPort = Get-AihubPort $envPath 'AIHUB_PUBLIC_PORT' 8080
+if (-not $ServerHost) {
+    $apiPort = Get-AihubPort $envPath 'AIHUB_PORT' 8091
+    $apiHost = Get-DotEnvValue $envPath 'AIHUB_HOST'
+    if (-not $apiHost -or $apiHost -eq '0.0.0.0') { $apiHost = '127.0.0.1' }
+    if ($apiHost -eq '::') { $apiHost = '::1' }
+    if ($apiHost.Contains(':') -and -not $apiHost.StartsWith('[')) { $apiHost = "[$apiHost]" }
+    $ServerHost = '{0}:{1}' -f $apiHost, $apiPort
 }
+if ($ServerHost -notmatch '^(?:[a-zA-Z0-9._-]+|\[[a-fA-F0-9:]+\]):([0-9]{1,5})$' -or
+    [int]$Matches[1] -lt 1 -or [int]$Matches[1] -gt 65535) {
+    throw '后端地址应为 主机:端口。'
+}
+if ([int]$Matches[1] -eq $publicPort) { throw 'nginx 与后端不能共用同一监听端口。' }
 
 if ([string]::IsNullOrWhiteSpace($NginxHome)) {
     $NginxHome = Get-DotEnvValue (Join-Path $repoRoot '.env') 'NGINX_HOME'
@@ -100,26 +88,19 @@ $confDir = Join-Path $NginxHome 'conf'
 $siteDir = Join-Path $confDir 'conf.d'
 New-Item -ItemType Directory -Force -Path $siteDir | Out-Null
 
-# ---- 1. 主配置 ----
-Copy-Item (Join-Path $repoRoot 'deploy\nginx\windows\nginx.conf') (Join-Path $confDir 'nginx.conf') -Force
-Write-Host "[ok] 主配置 -> $(Join-Path $confDir 'nginx.conf')"
-
-# ---- 2. 站点配置（替换 root / upstream / mime.types）----
+# 在写入前检查模板，避免模板变动后直接生成错误配置。
 $site = Get-Content (Join-Path $repoRoot 'deploy\nginx\conf.d\aihub.conf') -Raw -Encoding UTF8
-$rootAbs = $distDir -replace '\\', '/'
-$site = $site -replace 'root /usr/share/nginx/html;', "root $rootAbs;"
-$site = $site -replace 'server server:8091;', "server $ServerHost;"
-# /assets 块里的 mime.types 是容器内的绝对路径，Windows 下换成 conf\mime.types 的绝对路径。
-# 不能删这一行：该 location 自带 types 块会整体覆盖继承的类型表，删了 css/js 会变成
-# application/octet-stream。
-$mimeAbs = (Join-Path $confDir 'mime.types') -replace '\\', '/'
-$site = $site -replace 'include /etc/nginx/mime.types;', "include $mimeAbs;"
-
-# 锚点缺失时旧脚本会静默产出错误配置，这里显式失败并提示按当前 aihub.conf 更新脚本。
-if ($site -match 'root /usr/share/nginx/html;' -or
-    $site -match 'server server:8091;' -or
-    $site -match 'include /etc/nginx/mime.types;') {
-    throw '站点配置锚点未全部替换：deploy/nginx/conf.d/aihub.conf 结构已变化，请按当前配置更新 scripts/nginx-windows.ps1 的替换规则。'
+$rootAbs = $distDir.Replace('\', '/')
+$mimeAbs = (Join-Path $confDir 'mime.types').Replace('\', '/')
+$replacements = @{
+    'root /usr/share/nginx/html;' = ('root "{0}";' -f $rootAbs)
+    'server server:8091;' = "server $ServerHost;"
+    'listen 8080;' = "listen $publicPort;"
+    'include /etc/nginx/mime.types;' = ('include "{0}";' -f $mimeAbs)
+}
+foreach ($anchor in $replacements.Keys) {
+    if (-not $site.Contains($anchor)) { throw "站点模板缺少 $anchor" }
+    $site = $site.Replace($anchor, $replacements[$anchor])
 }
 
 if ($AllowLoopback) {
@@ -129,24 +110,32 @@ if ($AllowLoopback) {
 }
 
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-[IO.File]::WriteAllText((Join-Path $siteDir 'aihub.conf'), $site, $utf8NoBom)
-Write-Host "[ok] 站点配置 -> $(Join-Path $siteDir 'aihub.conf')  (root=$rootAbs, upstream=$ServerHost)"
-
-# ---- 3. 语法校验 ----
+$mainFile = Join-Path $confDir 'nginx.conf'
+$siteFile = Join-Path $siteDir 'aihub.conf'
+$original = @{}
+foreach ($file in @($mainFile, $siteFile)) {
+    if (Test-Path -LiteralPath $file) { $original[$file] = [IO.File]::ReadAllBytes($file) }
+}
 Push-Location $NginxHome
 try {
+    Copy-Item (Join-Path $repoRoot 'deploy\nginx\windows\nginx.conf') $mainFile -Force
+    [IO.File]::WriteAllText($siteFile, $site, $utf8NoBom)
     & $exe -t
-    if ($LASTEXITCODE -ne 0) {
-        throw "nginx -t 校验失败（退出码 $LASTEXITCODE），请按上面的报错修配置。"
+    if ($LASTEXITCODE -ne 0) { throw 'nginx -t 校验失败，恢复原配置。' }
+    Write-Host "[ok] $siteFile (listen=$publicPort, upstream=$ServerHost, root=$rootAbs)"
+}
+catch {
+    foreach ($file in @($mainFile, $siteFile)) {
+        if ($original.ContainsKey($file)) { [IO.File]::WriteAllBytes($file, $original[$file]) }
+        elseif (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
     }
+    throw
 }
-finally {
-    Pop-Location
-}
+finally { Pop-Location }
 
 Write-Host ''
 Write-Host '下一步：' -ForegroundColor Cyan
 Write-Host "  启动  : cd $NginxHome; .\nginx.exe"
 Write-Host '  重载  : .\nginx.exe -s reload'
 Write-Host '  停止  : .\nginx.exe -s stop'
-Write-Host "  访问  : http://<本机局域网IP>:8080   （后端需已监听 $ServerHost）"
+Write-Host "  访问  : http://<本机局域网IP>:$publicPort   （后端需已监听 $ServerHost）"

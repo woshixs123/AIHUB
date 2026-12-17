@@ -134,6 +134,7 @@ export interface InteractionData {
         shapes: {
             shapeType: string;
             points: ArrayLike<number>;
+            maskOutlines?: number[][];
         }[];
     };
     settings?: {

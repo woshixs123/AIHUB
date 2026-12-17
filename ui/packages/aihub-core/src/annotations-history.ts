@@ -52,32 +52,28 @@ export default class AnnotationHistory {
     }
 
     public async undo(count: number): Promise<number[]> {
-        const affectedObjects = [];
-        for (let i = 0; i < count; i++) {
-            const action = this._undo.pop();
-            if (action) {
-                await action.undo();
-                this._redo.push(action);
-                affectedObjects.push(...action.clientIDs);
-            } else {
-                break;
-            }
-        }
-
-        return affectedObjects;
+        return this.replay(count, 'undo');
     }
 
     public async redo(count: number): Promise<number[]> {
-        const affectedObjects = [];
+        return this.replay(count, 'redo');
+    }
+
+    private async replay(count: number, direction: 'undo' | 'redo'): Promise<number[]> {
+        const from = direction === 'undo' ? '_undo' : '_redo';
+        const to = direction === 'undo' ? '_redo' : '_undo';
+        const affectedObjects: number[] = [];
         for (let i = 0; i < count; i++) {
-            const action = this._redo.pop();
-            if (action) {
-                await action.redo();
-                this._undo.push(action);
-                affectedObjects.push(...action.clientIDs);
-            } else {
-                break;
+            const action = this[from].pop();
+            if (!action) break;
+            try {
+                await action[direction]();
+            } catch (error) {
+                this[from].push(action);
+                throw error;
             }
+            this[to].push(action);
+            affectedObjects.push(...action.clientIDs);
         }
 
         return affectedObjects;

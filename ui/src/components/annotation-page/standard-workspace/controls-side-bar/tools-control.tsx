@@ -232,6 +232,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
         latestPostponedEvent: Event | null;
         latestResponse: {
             rle: Int32Array;
+            maskOutlines: number[][];
             points: [number, number][];
             approximatedPoints: [number, number][];
             confidence: number;
@@ -259,7 +260,8 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
             startInteractingWithBox: (localStorage.getItem(startWithBoxStorageItem) ?? 'true') === 'true',
             activeInteractor: props.interactors.length ? props.interactors[0] : null,
             activeTracker: supportedTrackers.length ? supportedTrackers[0] : null,
-            activeLabelID: props.labels.length ? props.labels[0].id as number : null,
+            activeLabelID: props.labels.find((label) => label.id === props.activeLabelID)?.id ??
+                props.labels[0]?.id ?? null,
             approxPolyAccuracy: props.defaultApproxPolyAccuracy,
             thresholdValue: 0.5,
             trackedShapes: [],
@@ -302,6 +304,20 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
         const {
             approxPolyAccuracy, mode, activeTracker, thresholdValue,
         } = this.state;
+
+        const { interactors, labels, trackers } = this.props;
+        if (prevProps.interactors !== interactors || prevProps.trackers !== trackers ||
+            prevProps.labels !== labels) {
+            const supported = this.getSupportedTrackers();
+            this.setState((state) => ({
+                activeInteractor: interactors.find((model) => model.id === state.activeInteractor?.id) ??
+                    interactors[0] ?? null,
+                activeTracker: supported.find((model) => model.id === state.activeTracker?.id) ??
+                    supported[0] ?? null,
+                activeLabelID: labels.find((label) => label.id === state.activeLabelID)?.id ??
+                    labels[0]?.id ?? null,
+            }));
+        }
 
         if (prevProps.states !== states || prevState.activeTracker !== activeTracker) {
             this.setState({
@@ -376,7 +392,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
 
     private getSupportedTrackers(): MLModel[] {
         const { trackers } = this.props;
-        return trackers.filter((tracker: MLModel) => tracker.supportedShapeTypes!.includes(ShapeType.RECTANGLE));
+        return trackers.filter((tracker) => tracker.supportedShapeTypes?.includes(ShapeType.RECTANGLE));
     }
 
     private contextmenuDisabler = (e: MouseEvent): void => {
@@ -439,17 +455,19 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                 const latestResponse: ToolsControlComponent['interaction']['latestResponse'] = [];
                 let showConfidenceControl = false;
                 for (const item of response.shapes) {
-                    const polygonPoints = this.receivePointsFromMask(item.points);
-                    if (polygonPoints.length < 3) {
+                    const contours = this.receiveContoursFromMask(item.points);
+                    const polygonPoints = contours.find((contour) => contour.length >= 3);
+                    if (!polygonPoints) {
                         continue;
                     }
 
-                    const approximated = this.approximateResponsePoints(polygonPoints!);
+                    const approximated = this.approximateResponsePoints(polygonPoints);
                     const confidenceAttr = item.attributes.find((attr) => attr.spec_id === 0);
                     const confidence = confidenceAttr ? +confidenceAttr.value : 1;
                     showConfidenceControl = showConfidenceControl || !!confidenceAttr;
                     latestResponse.push({
                         rle: item.points,
+                        maskOutlines: contours.map((contour) => contour.flat()),
                         points: polygonPoints,
                         approximatedPoints: approximated,
                         confidence,
@@ -634,9 +652,10 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
         }
     };
 
-    private setActiveInteractor = (value: string): void => {
+    private setActiveInteractor = (value: MLModel['id']): void => {
         const { interactors } = this.props;
-        const [interactor] = interactors.filter((_interactor: MLModel) => _interactor.id === value);
+        const interactor = interactors.find((model) => model.id === value);
+        if (!interactor) return;
 
         if (interactor.version < MIN_SUPPORTED_INTERACTOR_VERSION) {
             notification.warning({
@@ -652,10 +671,10 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
         });
     };
 
-    private setActiveTracker = (value: string): void => {
+    private setActiveTracker = (value: MLModel['id']): void => {
         const { trackers } = this.props;
         this.setState({
-            activeTracker: trackers.filter((tracker: MLModel) => tracker.id === value)[0],
+            activeTracker: trackers.find((tracker) => tracker.id === value) ?? null,
         });
     };
 
@@ -665,9 +684,10 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
         const shapesToBeDrawn = this.interaction.latestResponse
             .filter(({ confidence }) => typeof confidence !== 'number' || confidence >= thresholdValue)
             .filter(({ approximatedPoints }) => !convertMasksToPolygons || approximatedPoints.length >= 3)
-            .map(({ rle, approximatedPoints }) => ({
+            .map(({ rle, approximatedPoints, maskOutlines }) => ({
                 shapeType: convertMasksToPolygons ? ShapeType.POLYGON : ShapeType.MASK,
                 points: convertMasksToPolygons ? approximatedPoints.flat() : rle,
+                maskOutlines: convertMasksToPolygons ? undefined : maskOutlines,
             }));
 
         canvasInstance.interact({
@@ -1026,7 +1046,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
         }
     }
 
-    private receivePointsFromMask(mask: Int32Array): [number, number][] {
+    private receiveContoursFromMask(mask: Int32Array): [number, number][][] {
         if (!openCVWrapper.isInitialized) {
             throw new Error(i18n.t('OpenCV was not initialized'));
         }
@@ -1036,12 +1056,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
             return [];
         }
 
-        const polygons = openCVWrapper.getContoursFromStateSync({ points: mask, shapeType: ShapeType.MASK });
-        if (polygons.length) {
-            return polygons[0].map<[number, number]>((val) => [val[0], val[1]]);
-        }
-
-        return [];
+        return openCVWrapper.getContoursFromStateSync({ points: mask, shapeType: ShapeType.MASK });
     }
 
     private approximateResponsePoints(points: [number, number][]): [number, number][] {
@@ -1113,7 +1128,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                     <Col span={24}>
                         <Select
                             style={{ width: '100%' }}
-                            defaultValue={supportedTrackers[0].name}
+                            value={activeTracker?.id}
                             onChange={this.setActiveTracker}
                         >
                             {supportedTrackers.map(
@@ -1132,7 +1147,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                             type='primary'
                             loading={fetching}
                             className='cvat-tools-track-button'
-                            disabled={!activeTracker || fetching || frame === jobInstance.stopFrame}
+                            disabled={!activeTracker || !activeLabelID || fetching || frame === jobInstance.stopFrame}
                             onClick={() => {
                                 if (activeTracker && activeLabelID) {
                                     const { onSwitchToolsBlockerState } = this.props;
@@ -1194,7 +1209,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                     <Col span={22}>
                         <Select
                             style={{ width: '100%' }}
-                            defaultValue={interactors[0].name}
+                            value={activeInteractor?.id}
                             onChange={this.setActiveInteractor}
                         >
                             {interactors.map(
@@ -1228,6 +1243,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                 <div className='cvat-tools-interactor-setups'>
                     <div>
                         <Switch
+                            aria-label={i18n.t('Convert masks to polygons')}
                             checked={convertMasksToPolygons}
                             onChange={(checked: boolean) => {
                                 this.setState({ convertMasksToPolygons: checked });
@@ -1239,6 +1255,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                     {renderStartWithBox && (
                         <div>
                             <Switch
+                                aria-label={i18n.t('Start with a bounding box')}
                                 checked={startInteractingWithBox}
                                 onChange={(value: boolean) => {
                                     localStorage.setItem(startWithBoxStorageItem, value.toString());
@@ -1253,12 +1270,12 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                     {renderedInteractorExtras}
                 </div>
                 <Row align='middle' justify='end'>
-                    <Col>
+                    <Col span={24}>
                         <Button
                             type='primary'
                             loading={fetching}
                             className='cvat-tools-interact-button'
-                            disabled={!activeInteractor ||
+                            disabled={!activeInteractor || !activeLabelID ||
                                 fetching ||
                                 activeInteractor.version < MIN_SUPPORTED_INTERACTOR_VERSION}
                             onClick={() => {
@@ -1394,6 +1411,29 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
     }
 
     private renderPopoverContent(): JSX.Element {
+        const { interactors, detectors } = this.props;
+        const items = [];
+        if (interactors.length) {
+            items.push({
+                key: 'interactors',
+                label: i18n.t('Prompting'),
+                children: <>{this.renderLabelBlock()}{this.renderInteractorBlock()}</>,
+            });
+        }
+        if (detectors.length) {
+            items.push({
+                key: 'detectors',
+                label: i18n.t('Auto-labeling'),
+                children: this.renderDetectorBlock(),
+            });
+        }
+        if (this.getSupportedTrackers().length) {
+            items.push({
+                key: 'trackers',
+                label: i18n.t('Tracking'),
+                children: <>{this.renderLabelBlock()}{this.renderTrackerBlock()}</>,
+            });
+        }
         return (
             <div className='cvat-tools-control-popover-content'>
                 <Row justify='start'>
@@ -1406,29 +1446,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                 <Tabs
                     type='card'
                     tabBarGutter={8}
-                    items={[{
-                        key: 'interactors',
-                        label: i18n.t('Prompting'),
-                        children: (
-                            <>
-                                {this.renderLabelBlock()}
-                                {this.renderInteractorBlock()}
-                            </>
-                        ),
-                    }, {
-                        key: 'detectors',
-                        label: i18n.t('Auto-labeling'),
-                        children: this.renderDetectorBlock(),
-                    }, {
-                        key: 'trackers',
-                        label: i18n.t('Tracking'),
-                        children: (
-                            <>
-                                {this.renderLabelBlock()}
-                                {this.renderTrackerBlock()}
-                            </>
-                        ),
-                    }]}
+                    items={items}
                 />
             </div>
         );
@@ -1436,7 +1454,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
 
     public render(): JSX.Element | null {
         const {
-            interactors, detectors, trackers, isActivated,
+            interactors, detectors, isActivated,
             canvasInstance, labels, frameIsDeleted,
         } = this.props;
         const {
@@ -1444,7 +1462,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
             showConfidenceControl, mode, portals, convertMasksToPolygons,
         } = this.state;
 
-        if (![...interactors, ...detectors, ...trackers].length) return null;
+        if (!interactors.length && !detectors.length && !this.getSupportedTrackers().length) return null;
 
         const dynamicPopoverProps = isActivated ?
             {
@@ -1507,7 +1525,21 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
         return showAnyContent ? (
             <>
                 <CustomPopover {...dynamicPopoverProps} placement='right' content={this.renderPopoverContent()}>
-                    <Icon {...dynamicIconProps} component={AIToolsIcon} />
+                    <Icon
+                        {...dynamicIconProps}
+                        component={AIToolsIcon}
+                        aria-label={i18n.t('AI assistance')}
+                        role='button'
+                        tabIndex={0}
+                        aria-pressed={isActivated}
+                        onKeyDown={(event) => {
+                            if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                if (!event.repeat) event.currentTarget.click();
+                            }
+                        }}
+                    />
                 </CustomPopover>
                 {interactionContent}
                 {detectionContent}

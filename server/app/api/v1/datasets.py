@@ -64,16 +64,19 @@ def _failed_request(
     source_id: int,
     message: str,
     started: datetime,
+    *,
+    action: str,
+    subresource: str = "dataset",
 ) -> None:
     """失败也落一条 request，前端轮询/列表里能看到原因，而不是静默 500。"""
     now = datetime.now(UTC)
     db.add(
         LongTask(
             owner_id=user.id,
-            action="export",
+            action=action,
             target_type=source_type,
             target_id=source_id,
-            subresource="dataset",
+            subresource=subresource,
             status="failed",
             progress=0,
             message=message[:1000],
@@ -107,7 +110,7 @@ async def _export(
             filename=filename,
         )
     except yolo.DatasetError as exc:
-        _failed_request(db, user, source_type, source_id, str(exc), started)
+        _failed_request(db, user, source_type, source_id, str(exc), started, action="export")
         await db.commit()
         raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
 
@@ -252,7 +255,9 @@ async def _import_annotations(
         )
     except yolo.DatasetError as exc:
         tmp_zip.unlink(missing_ok=True)
-        _failed_request(db, user, "task", task.id, str(exc), started)
+        _failed_request(
+            db, user, "task", task.id, str(exc), started, action="import", subresource="annotations"
+        )
         await db.commit()
         raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
 
@@ -370,19 +375,31 @@ async def import_project_dataset(
 
     started = datetime.now(UTC)
     try:
-        result = await yolo.import_dataset_zip(
-            db,
-            project=project,
-            filename=filename or "dataset.zip",
-            data=data,
-            owner=user,
-        )
+        async with db.begin_nested():
+            result = await yolo.import_dataset_zip(
+                db,
+                project=project,
+                filename=filename or "dataset.zip",
+                data=data,
+                owner=user,
+            )
     except yolo.DatasetError as exc:
-        tmp_zip.unlink(missing_ok=True)
-        _failed_request(db, user, "project", project_id, str(exc), started)
+        _failed_request(db, user, "project", project_id, str(exc), started, action="import")
         await db.commit()
         raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
+    finally:
+        tmp_zip.unlink(missing_ok=True)
 
+    message = translate(
+        "dataset.imported_dataset",
+        frames=result.size,
+        shapes=result.shapes,
+        labels=len(result.labels),
+    )
+    if result.skipped:
+        message += translate(
+            "dataset.skipped_images", count=len(result.skipped), example=result.skipped[0]
+        )
     now = datetime.now(UTC)
     rq = LongTask(
         owner_id=user.id,
@@ -392,12 +409,7 @@ async def import_project_dataset(
         subresource="dataset",
         status="finished",
         progress=1,
-        message=translate(
-            "dataset.imported_dataset",
-            frames=result.size,
-            shapes=result.shapes,
-            labels=len(result.labels),
-        ),
+        message=message[:1000],
         started_at=started,
         ended_at=now,
     )

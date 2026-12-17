@@ -71,7 +71,7 @@ Windows 上放行 8080：管理员终端执行 `.\scripts\allow-lan.ps1`（`-Che
 Copy-Item .env.windows.example .env
 ```
 
-编辑根 `.env`：`JWT_SECRET` 换成随机串，`DATABASE_URL` 填本机 PostgreSQL 口令，`NGINX_HOME` 填 nginx 解压目录（如 `D:\nginx-1.30.8`），`AIHUB_PUBLIC_IP` 填本机局域网 IP。
+编辑根 `.env`：`JWT_SECRET` 换成随机串，`DATABASE_URL` 填本机 PostgreSQL 口令，`NGINX_HOME` 填 nginx 解压目录（如 `D:\nginx-1.30.8`），`AIHUB_PUBLIC_IP` 可留空自动探测或指定本机局域网 IP。
 
 **2. 准备 PostgreSQL**
 
@@ -108,7 +108,7 @@ cd D:\nginx-1.30.8                 # 换成 .env 里 NGINX_HOME 指向的目录
 .\nginx.exe
 ```
 
-nginx 对外监听端口固定 8080（与 Docker 版一致，不开放配置）。`localhost` / `127.0.0.1` 同样被拒绝，请用局域网 IP 访问。
+Windows nginx 监听根 .env 的 AIHUB_PUBLIC_PORT（默认 8080）。改端口后重新运行安装脚本并在 nginx 安装目录执行 nginx.exe -s reload。首次启动用 nginx.exe。默认通过局域网 IP 访问。
 
 **6. 创建管理员**
 
@@ -119,7 +119,7 @@ uv run aihub createsuperuser
 
 **7. 访问**
 
-浏览器打开 `http://<局域网IP>:8080`。
+浏览器打开 `http://<局域网IP>:<AIHUB_PUBLIC_PORT>`。
 
 ## 配置
 
@@ -127,13 +127,13 @@ uv run aihub createsuperuser
 
 | 项 | 说明 |
 |---|---|
-| 访问地址 | `AIHUB_PUBLIC_IP`（局域网 IP，仅用于打印）与 `AIHUB_PUBLIC_PORT`（对外端口，默认 8080），不影响服务监听 |
+| 访问地址 | AIHUB_PUBLIC_IP 只用于显示，留空时原生运行自动探测。AIHUB_PUBLIC_PORT 控制 Windows nginx 监听或 Docker 映射，默认 8080 |
 | 数据目录 | Docker：`AIHUB_DATA_DIR=./server/data`、`AIHUB_SHARE_DIR=./server/share`，备份即拷目录；Windows 原生：`DATA_ROOT=./data`、`SHARE_ROOT=./share`（以 `server/` 为基准） |
 | 数据库 | Docker：trust 免密，不发布 5432；数据在 named volume，`docker compose down -v` 会清库，备份用 `pg_dump`；Windows 原生：`DATABASE_URL` 指向本机 PostgreSQL |
 | 构建代理 | 拉不到 GitHub 权重时填 `BUILD_HTTP_PROXY`；pip 源由 `UV_INDEX` 控制（两者只作用于 Docker 构建） |
 | 旧数据迁移 | 独立 postgres 容器，与宿主库无关：宿主 `pg_dump` → `docker compose exec -T db psql` |
 
-Windows 原生运行另需 `AIHUB_HOST` / `AIHUB_PORT` / `AIHUB_WORKERS` 与 `NGINX_HOME`；改 `AIHUB_PORT` 时需同步改 `ui/vite.config.ts` 的代理目标（只影响 `npm run dev:ui`）与 `scripts/nginx-windows.ps1` 的 `-ServerHost`。
+Windows 原生运行时，NGINX_HOME 指向 nginx.exe 所在目录。AIHUB_HOST 与 AIHUB_PORT 控制后端监听，Windows nginx 配置生成脚本与 Vite 自动读取两项。修改后重启后端和开发服务器，重新生成并重载 nginx 配置。脚本参数 -ServerHost 可单独覆盖上游。数据库地址、端口和库名在 DATABASE_URL 中设置，数据库物理目录由 PostgreSQL 服务管理。
 
 ## 内置模型
 

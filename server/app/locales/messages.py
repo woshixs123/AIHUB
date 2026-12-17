@@ -507,8 +507,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "The archive contains no images (jpg/png/bmp/webp/tif are supported)",
     },
     "dataset.unreadable_images": {
-        "zh": "压缩包里的图片都无法解析",
-        "en": "None of the images in the archive can be decoded",
+        "zh": "压缩包里的图片都无法解析。{example}",
+        "en": "None of the images in the archive can be decoded. {example}",
     },
     "dataset.no_label_files": {
         "zh": "压缩包里没有 YOLO 标签文件（*.txt）",
@@ -524,6 +524,10 @@ MESSAGES: dict[str, dict[str, str]] = {
             "Occluded and outside objects were skipped; "
             "polygons are exported as their bounding rectangles"
         ),
+    },
+    "dataset.skipped_images": {
+        "zh": " 已跳过 {count} 张图片。{example}",
+        "en": " Skipped {count} image(s). {example}",
     },
     "dataset.image_unreadable": {
         "zh": "{name}: 无法识别的图片",

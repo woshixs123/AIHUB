@@ -5,19 +5,20 @@ from __future__ import annotations
 import asyncio
 from logging.config import fileConfig
 
-from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 import app.models  # noqa: F401  确保所有模型注册到 Base.metadata
+from alembic import context
 from app.core.config import settings
 from app.db.base import Base
 
 config = context.config
 
 # 用应用配置覆盖 alembic.ini 里的占位 URL
-config.set_main_option("sqlalchemy.url", settings.database_url)
+# ConfigParser 对百分号做插值，需保留 URL 编码的口令。
+config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

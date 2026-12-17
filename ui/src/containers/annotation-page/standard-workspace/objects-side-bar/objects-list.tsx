@@ -322,7 +322,12 @@ function sortAndMap(objectStates: ObjectState[], ordering: StatesOrdering): numb
     } else if (ordering === StatesOrdering.UPDATED) {
         sorted = [...objectStates].sort((a: ObjectState, b: ObjectState): number => b.updated - a.updated);
     } else if (ordering === StatesOrdering.Z_ORDER) {
-        sorted = [...objectStates].sort((a: ObjectState, b: ObjectState): number => a.zOrder - b.zOrder);
+        sorted = [...objectStates].sort((a: ObjectState, b: ObjectState): number => {
+            if (a.objectType === ObjectType.TAG || b.objectType === ObjectType.TAG) {
+                return Number(b.objectType === ObjectType.TAG) - Number(a.objectType === ObjectType.TAG);
+            }
+            return a.zOrder - b.zOrder;
+        });
     } else if (ordering === StatesOrdering.LABEL_NAME) {
         sorted = [...objectStates].sort((a: ObjectState, b: ObjectState): number => {
             const labelComparison = a.label.name.localeCompare(b.label.name);
@@ -434,20 +439,27 @@ class ObjectsListContainer extends React.PureComponent<Props, State> {
         updateAnnotations(filteredStates);
     }
 
-    private hideAllStates(hidden: boolean): void {
+    private hideAllStates(hidden: boolean, layer?: number): void {
         const { updateAnnotations, editedState, changeHideEditedState } = this.props;
         const { filteredStates } = this.state;
 
-        if (editedState?.shapeType === ShapeType.MASK) {
+        const affected = layer === undefined ? filteredStates :
+            filteredStates.filter((state) => state.objectType !== ObjectType.TAG && state.zOrder === layer);
+        if (editedState?.shapeType === ShapeType.MASK &&
+            (layer === undefined || affected.some((state) => state.clientID === editedState.clientID))) {
             changeHideEditedState(hidden);
         }
 
-        for (const objectState of filteredStates) {
+        for (const objectState of affected) {
             objectState.hidden = hidden;
         }
 
-        updateAnnotations(filteredStates);
+        updateAnnotations(affected);
     }
+
+    private setLayerHidden = (layer: number, hidden: boolean): void => {
+        this.hideAllStates(hidden, layer);
+    };
 
     private collapseAllStates(collapsed: boolean): void {
         const { collapseStates } = this.props;
@@ -700,6 +712,7 @@ class ObjectsListContainer extends React.PureComponent<Props, State> {
                     collapseAllStates={this.onCollapseAllStates}
                     expandAllStates={this.onExpandAllStates}
                     hideAllStates={this.onHideAllStates}
+                    setLayerHidden={this.setLayerHidden}
                     showAllStates={this.onShowAllStates}
                     changeShowGroundTruth={this.changeShowGroundTruth}
                 />

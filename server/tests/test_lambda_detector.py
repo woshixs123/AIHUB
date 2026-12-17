@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
@@ -68,3 +69,19 @@ def test_call_detector_requires_task_and_frame(payload):
     with pytest.raises(HTTPException) as excinfo:
         asyncio.run(lambda_api._call_detector(None, None, None, payload))
     assert excinfo.value.status_code == 400
+
+
+async def test_detector_preserves_occlusion(monkeypatch, tmp_path):
+    image = tmp_path / "frame.jpg"
+    image.touch()
+    db = SimpleNamespace(scalar=AsyncMock(return_value=SimpleNamespace(rel_path=image)))
+    monkeypatch.setattr(lambda_api, "get_visible_task", AsyncMock())
+    monkeypatch.setattr(lambda_api.inference, "_label_map", AsyncMock(return_value={"A": 9}))
+    shape = {"label_name": "A", "type": "rectangle", "points": [1, 2, 3, 4], "rotation": 0}
+    monkeypatch.setattr(
+        lambda_api.inference, "predict_frame", lambda *_: [dict(shape, occluded=True), shape]
+    )
+    result = await lambda_api._call_detector(
+        db, None, SimpleNamespace(weights_ref="test"), {"task": 10, "frame": 0}
+    )
+    assert [item["occluded"] for item in result["shapes"]] == [True, False]

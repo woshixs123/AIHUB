@@ -238,6 +238,42 @@
     }
 }
 
+.cvat-tools-control-popover-content {
+    min-width: min(300px, calc(100vw - 72px));
+    max-width: calc(100vw - 72px);
+    max-height: calc(100vh - 32px);
+    overflow: auto;
+    padding: $grid-unit-size * 2;
+
+    .ant-tabs {
+        margin-top: $grid-unit-size * 1.5;
+    }
+
+    .ant-tabs-tab {
+        width: auto;
+        min-width: $grid-unit-size * 10;
+    }
+
+    .cvat-tools-interactor-extras:empty {
+        display: none;
+    }
+
+    .cvat-tools-interact-button {
+        margin-top: $grid-unit-size * 2;
+    }
+}
+
+.cvat-draw-shape-popover-drawing-method-selector {
+    display: flex;
+    width: 100%;
+
+    .ant-radio-button-wrapper {
+        flex: 1;
+        text-align: center;
+        padding: 0 $grid-unit-size;
+    }
+}
+
 .cvat-opencv-initialization-button {
     width: 100%;
     margin: $grid-unit-size 0;

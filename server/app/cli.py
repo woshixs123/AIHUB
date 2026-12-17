@@ -202,11 +202,9 @@ def access_url(port: int | None = None) -> str | None:
         if in_container():
             return None
         ip = lan_ip()
-    if port is not None:
-        return f"http://{ip}:{port}"
-    if in_container():
+    if settings.aihub_public_port or in_container():
         return f"http://{ip}:{settings.aihub_public_port or 8080}"
-    return f"http://{ip}:{settings.aihub_port}"
+    return f"http://{ip}:{port or settings.aihub_port}"
 
 
 # --------------------------------------------------------------------------- 迁移与目录
@@ -553,7 +551,7 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     info(f"监听 http://{host}:{port}  workers={workers}  reload={reload}")
     info(f"OpenAPI 文档 http://{host}:{port}{settings.api_prefix}/docs")
-    # 容器里 8091 只在 compose 网络内，用户从 ui(nginx) 的对外端口进；裸跑就是本端口。
+    # 容器里 8091 只在 compose 网络内，用户从 ui(nginx) 的对外端口进；未配置反向代理端口时显示后端端口。
     url = access_url(None if in_container() else port)
     if url:
         info(f"用户访问 {url}")
@@ -580,7 +578,7 @@ def cmd_doctor(_: argparse.Namespace) -> int:
     info(f"数据库（已隐去口令）：{_mask_dsn(settings.database_url)}")
     info(f"监听：{settings.aihub_host}:{settings.aihub_port}  workers={settings.aihub_workers}")
     info(f"数据目录：{settings.data_root}")
-    # 用户实际打开的地址：容器里是 ui(nginx) 的对外端口，裸跑是后端自己的端口。
+    # 用户实际打开的地址：容器里是 ui(nginx) 的对外端口，Windows 原生 nginx 也使用对外端口。
     url = access_url()
     if url:
         info(f"用户访问：{url}（localhost / 127.0.0.1 被 Nginx 刻意拒绝）")

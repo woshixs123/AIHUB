@@ -31,6 +31,7 @@ import tempfile
 import zipfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from io import BytesIO
 from pathlib import Path
 
 from PIL import Image
@@ -1041,11 +1042,13 @@ async def import_dataset_zip(
         for image_path in images:
             try:
                 raw = image_path.read_bytes()
-                with Image.open(image_path) as im:
+                with Image.open(BytesIO(raw)) as im:
+                    im.load()
                     width, height = im.size
                     fmt = (im.format or image_path.suffix.lstrip(".")).lower()
-            except Exception:
-                skipped.append(translate("dataset.image_unreadable", name=image_path.name))
+            except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+                name = image_path.relative_to(work).as_posix()
+                skipped.append(translate("dataset.image_unreadable", name=name))
                 continue
 
             rel_path, sha256 = storage.save_image(raw, fmt)
@@ -1097,7 +1100,7 @@ async def import_dataset_zip(
             frame += 1
 
         if frame == 0:
-            raise DatasetError("dataset.unreadable_images")
+            raise DatasetError("dataset.unreadable_images", example=skipped[0])
 
         if frame:
             from app.services.task_media import chunk_size
@@ -1108,7 +1111,7 @@ async def import_dataset_zip(
         task.stop_frame = frame - 1
         job.stop_frame = frame - 1
 
-        await db.commit()
+        await db.flush()
         return ImportResult(
             task_id=task.id,
             task_name=task.name,

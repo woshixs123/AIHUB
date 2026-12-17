@@ -467,7 +467,7 @@ async def _run_annotation(
                                     source="auto",
                                     points=det["points"],
                                     attributes=[],
-                                    occluded=False,
+                                    occluded=det.get("occluded", False),
                                     outside=False,
                                     z_order=0,
                                     rotation=det["rotation"],

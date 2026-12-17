@@ -219,7 +219,30 @@
 }
 
 .cvat-objects-sidebar-z-layer-mark {
-    text-align: center;
+    display: flex;
+
+    > button {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 8px;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+
+        &:hover {
+            background: rgba(128, 128, 128, 0.1);
+        }
+
+        &:first-child {
+            flex: 1;
+
+            > :last-child {
+                margin-left: auto;
+            }
+        }
+    }
 }
 
 .cvat-objects-sidebar-state-item.cvat-objects-sidebar-state-active-item {

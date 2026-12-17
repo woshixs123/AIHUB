@@ -422,6 +422,28 @@ async def test_tasks_filter_operators_search_sort(harness: Harness) -> None:
     assert by_project.json()["count"] == 3
 
 
+@pytest.mark.parametrize(
+    "rule",
+    [
+        {"var": " "},
+        {"==": [{"var": "id"}, 2**63]},
+        {"<": [{"var": "updated_date"}, 10**30]},
+        {"==": [{"var": "dimension"}, {"var": []}]},
+        {"in": [{"var": "mode"}, ["annotation", {}]]},
+        {"in": [{"var": "name"}, "foo"]},
+        {"in": [["foo"], {"var": "name"}]},
+        {"in": [True, {"var": "name"}]},
+        {"in": ["bad\x00value", {"var": "name"}]},
+        {"==": [{"var": "name"}, "\ud800"]},
+    ],
+)
+async def test_invalid_filter_operands(harness: Harness, rule: dict) -> None:
+    harness.as_user(await harness.user())
+    response = await harness.get("/tasks", filter=json.dumps(rule))
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"]
+
+
 async def test_filter_errors_are_422_not_500(harness: Harness) -> None:
     owner = await harness.user()
     harness.as_user(owner)

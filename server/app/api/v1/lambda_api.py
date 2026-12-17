@@ -152,7 +152,7 @@ async def _call_detector(db: DbSession, user: CurrentUser, model, payload: dict)
                 "attributes": [],
                 "group": None,
                 "type": det["type"],
-                "occluded": False,
+                "occluded": det.get("occluded", False),
                 "outside": False,
                 "points": det["points"],
                 "z_order": 0,

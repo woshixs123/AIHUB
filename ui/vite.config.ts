@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import tsconfigPaths from 'vite-tsconfig-paths';
@@ -38,7 +38,21 @@ function adminEntry(): Plugin {
     };
 }
 
-// https://vite.dev/config/
+function localBackend(): string {
+    const env = loadEnv('development', path.resolve(__dirname, '..'), ['AIHUB_HOST', 'AIHUB_PORT']);
+    const port = env.AIHUB_PORT || '8091';
+    if (!/^[0-9]{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
+        throw new Error('AIHUB_PORT 必须是 1 到 65535 的端口号');
+    }
+    let host = env.AIHUB_HOST || '127.0.0.1';
+    if (host === '0.0.0.0') host = '127.0.0.1';
+    if (host === '::') host = '::1';
+    if (host.includes(':') && !host.startsWith('[')) host = '[' + host + ']';
+    return host + ':' + port;
+}
+
+const backend = localBackend();
+
 export default defineConfig({
   plugins: [
     svgComponent(),
@@ -109,15 +123,15 @@ export default defineConfig({
       // 即"和页面同源"的绝对地址。dev 下若改写 Host，logo_url 会变成 localhost:8091，
       // 局域网用 IP 访问时 <img> 指向错误的机器；保持原始 Host + 代理 /static 才能同源。
       '/api': {
-        target: 'http://localhost:8091',
+        target: 'http://' + backend,
         changeOrigin: false,
       },
       '/static': {
-        target: 'http://localhost:8091',
+        target: 'http://' + backend,
         changeOrigin: false,
       },
       '/ws': {
-        target: 'ws://localhost:8091',
+        target: 'ws://' + backend,
         ws: true,
       },
     },

@@ -1,4 +1,4 @@
-﻿﻿# AIHUB —— 放行局域网访问对外端口（Windows 宿主，一次性操作）
+﻿# AIHUB —— 放行局域网访问对外端口（Windows 宿主，一次性操作）
 #
 # 为什么需要它
 # ------------
@@ -13,7 +13,7 @@
 #
 # 用法（必须用**管理员**终端；脚本只做检查，不会自己提权）
 # --------------------------------------------------------
-#   .\scripts\allow-lan.ps1              # 放行 TCP 8080
+#   .\scripts\allow-lan.ps1              # 从 .env 读取对外端口
 #   .\scripts\allow-lan.ps1 -Port 9000   # 改了 AIHUB_PUBLIC_PORT 就跑对应端口
 #   .\scripts\allow-lan.ps1 -Check       # 只看现状，不改
 #   .\scripts\allow-lan.ps1 -Remove      # 撤销本脚本建的规则
@@ -24,7 +24,7 @@
 #Requires -Version 5.1
 [CmdletBinding()]
 param(
-    [int] $Port = 8080,
+    [ValidateRange(1,65535)] [int] $Port,
     [string] $DisplayName = '',
     [switch] $Remove,
     # 只读：打印当前规则与网络配置文件，不修改任何东西
@@ -32,6 +32,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+if (-not $PSBoundParameters.ContainsKey('Port')) {
+    . (Join-Path $PSScriptRoot 'windows-env.ps1')
+    $Port = Get-AihubPort (Join-Path (Split-Path -Parent $PSScriptRoot) '.env') 'AIHUB_PUBLIC_PORT' 8080
+}
 
 if ([string]::IsNullOrWhiteSpace($DisplayName)) {
     $DisplayName = "AIHUB LAN $Port"
@@ -98,5 +103,5 @@ else {
 
 Show-State
 Write-Host ''
-Write-Host '验证：用另一台设备打开 http://<本机IP>:8080/api/health，返回 {"status":"ok"} 即通。' -ForegroundColor Cyan
+Write-Host ('验证：用另一台设备打开 http://<本机IP>:{0}/api/health，返回 {{"status":"ok"}} 即通。' -f $Port) -ForegroundColor Cyan
 Write-Host '注意 127.0.0.1 / localhost 会被站点配置挡成 404（刻意的），本机自测请用局域网 IP。'

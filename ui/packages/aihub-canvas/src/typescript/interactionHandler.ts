@@ -62,6 +62,7 @@ export class InteractionHandlerImpl implements InteractionHandler {
     private allPrompts: SupportedShapes[];
     private deletionButtons: Map<SupportedShapes, SVG.G>;
     private intermediateShapes: (SVG.Image | SVG.Polygon)[];
+    private intermediateMaskOutlines: SVG.Polygon[] = [];
     private onInteraction: (interactionResult: InteractionResult[], finished?: boolean) => void;
     private onMessage: (messages: CanvasHint[] | null, topic: string) => void;
     private geometry: Geometry;
@@ -148,6 +149,8 @@ export class InteractionHandlerImpl implements InteractionHandler {
             }
             shape.remove();
         });
+        this.intermediateMaskOutlines.forEach((outline) => outline.remove());
+        this.intermediateMaskOutlines = [];
         this.intermediateShapes = [];
     }
 
@@ -290,6 +293,18 @@ export class InteractionHandlerImpl implements InteractionHandler {
                 image.move(this.geometry.offset + left, this.geometry.offset + top);
                 this.container.node.prepend(image.node);
                 this.intermediateShapes.push(image);
+
+                for (const contour of shape.maskOutlines ?? []) {
+                    if (contour.length < 6) continue;
+                    const outline = this.container
+                        .polygon(stringifyPoints(translateToCanvas(this.geometry.offset, contour)))
+                        .fill('none')
+                        .stroke({ color: '#000', width: this.effectiveStrokeWidth })
+                        .attr('pointer-events', 'none')
+                        .addClass('cvat_canvas_interact_mask_outline');
+                    image.node.after(outline.node);
+                    this.intermediateMaskOutlines.push(outline);
+                }
 
                 imageDataToDataURL(
                     imageBitmap,
@@ -535,6 +550,9 @@ export class InteractionHandlerImpl implements InteractionHandler {
 
         this.intermediateShapes.forEach((shape) => {
             shape.fill({ opacity: this.effectiveShapeOpacity });
+        });
+        this.intermediateMaskOutlines.forEach((outline) => {
+            outline.stroke({ width: this.effectiveStrokeWidth });
         });
     }
 

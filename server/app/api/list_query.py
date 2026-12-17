@@ -1,6 +1,6 @@
 """列表接口的查询契约：分页、搜索、JSONLogic 过滤与排序。
 
-对齐 CVAT（参考基线 2.84.1-alpha，路径相对 `cvat-src/`）：
+对齐 CVAT（筛选参考 2.86.0，路径相对 `cvat-src/`）：
 
 * 分页：`cvat/apps/engine/pagination.py::CustomPagination`
   —— `page` / `page_size`，默认 10、上限 500；非法值上游报 400，
@@ -25,6 +25,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -263,7 +264,12 @@ def training_spec() -> ListSpec:
 
 
 def _is_var(node: Any) -> bool:
-    return isinstance(node, dict) and set(node) == {"var"} and isinstance(node["var"], str)
+    return (
+        isinstance(node, dict)
+        and set(node) == {"var"}
+        and isinstance(node["var"], str)
+        and bool(node["var"].strip())
+    )
 
 
 def _lookup_field(spec: ListSpec, name: str) -> tuple[Field, str]:
@@ -284,8 +290,11 @@ def _parse_datetime(value: Any, field_name: str) -> datetime:
     if isinstance(value, datetime):
         parsed = value
     elif isinstance(value, (int, float)) and not isinstance(value, bool):
-        seconds = value / 1000 if abs(value) > 1e11 else value
-        parsed = datetime.fromtimestamp(seconds, tz=UTC)
+        try:
+            seconds = value / 1000 if abs(value) > 1e11 else value
+            parsed = datetime.fromtimestamp(seconds, tz=UTC)
+        except (ValueError, OverflowError, OSError) as exc:
+            raise api_error(422, "list.filter_invalid_value", field=field_name) from exc
     elif isinstance(value, str) and value.strip():
         text = value.strip()
         if text.endswith("Z"):
@@ -302,18 +311,22 @@ def _parse_datetime(value: Any, field_name: str) -> datetime:
 
 
 def _coerce(field: Field, value: Any, field_name: str) -> Any:
+    if isinstance(value, float) and not math.isfinite(value):
+        raise api_error(422, "list.filter_invalid_value", field=field_name)
+    if isinstance(value, str) and "\x00" in value:
+        raise api_error(422, "list.filter_invalid_value", field=field_name)
     if field.kind == "int":
-        if isinstance(value, bool):
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
             raise api_error(422, "list.filter_invalid_value", field=field_name)
-        if isinstance(value, int):
-            return value
-        if isinstance(value, float) and value.is_integer():
-            return int(value)
-        if isinstance(value, str):
-            try:
-                return int(value.strip())
-            except ValueError as exc:
-                raise api_error(422, "list.filter_invalid_value", field=field_name) from exc
+        if isinstance(value, float) and not value.is_integer():
+            raise api_error(422, "list.filter_invalid_value", field=field_name)
+        try:
+            number = int(value)
+        except ValueError as exc:
+            raise api_error(422, "list.filter_invalid_value", field=field_name) from exc
+        # All integer filter fields are PostgreSQL BIGINT identifiers.
+        if -(2**63) <= number < 2**63:
+            return number
         raise api_error(422, "list.filter_invalid_value", field=field_name)
     if field.kind == "datetime":
         return _parse_datetime(value, field_name)
@@ -329,15 +342,14 @@ def _compare(field: Field, op: str, value: Any, field_name: str) -> Any:
         return not_(_compare(field, "==", value, field_name))
 
     if field.constant is not None:
+        operand = _coerce(field, value, field_name) if value is not None else None
         if op == "==":
-            matched = value is not None and (
-                value == field.constant or str(value) == field.constant
-            )
+            matched = operand == field.constant
             return true() if matched else false()
         if op in _COMPARE_FLIP or op in ("<", ">", "<=", ">="):
-            if value is None or not isinstance(value, (str, int, float)):
+            if operand is None:
                 raise api_error(422, "list.filter_invalid_value", field=field_name)
-            left, right = str(field.constant), str(value)
+            left, right = field.constant, operand
             matched = {
                 "<": left < right,
                 "<=": left <= right,
@@ -366,16 +378,12 @@ def _compare(field: Field, op: str, value: Any, field_name: str) -> Any:
 def _field_in(field: Field, values: Any, field_name: str) -> Any:
     if not isinstance(values, list):
         raise _invalid_condition()
-    if field.constant is not None:
-        matched = any(
-            item is not None and (item == field.constant or str(item) == field.constant)
-            for item in values
-        )
-        return true() if matched else false()
     if not values:
         return false()
     has_null = any(value is None for value in values)
     coerced = [_coerce(field, value, field_name) for value in values if value is not None]
+    if field.constant is not None:
+        return true() if field.constant in coerced else false()
     clauses = []
     if coerced:
         clauses.append(field.expr.in_(coerced))
@@ -387,32 +395,20 @@ def _field_in(field: Field, values: Any, field_name: str) -> Any:
 
 
 def _field_contains(field: Field, value: Any, field_name: str) -> Any:
-    if value is None or isinstance(value, (dict, list)):
+    if field.kind != "str" or isinstance(value, bool) or not isinstance(value, (str, int)):
         raise api_error(422, "list.filter_invalid_value", field=field_name)
+    value = _coerce(field, value, field_name)
     if field.constant is not None:
-        return true() if str(value) in field.constant else false()
-    if field.kind != "str":
-        raise api_error(422, "list.filter_invalid_value", field=field_name)
-    pattern = f"%{_escape_like(str(value))}%"
+        return true() if value in field.constant else false()
+    pattern = f"%{_escape_like(value)}%"
     return field.expr.ilike(pattern, escape="\\")
 
 
 def _compile_in(args: Any, spec: ListSpec) -> Any:
-    if not isinstance(args, list) or len(args) != 2:
-        raise _invalid_condition()
-    first, second = args
-    if _is_var(first) and not _is_var(second):
-        field, name = _lookup_field(spec, first["var"])
-        if isinstance(second, list):
-            return _field_in(field, second, name)
-        # CVAT 的 `in` 也承接查询构造器的 "like"：文本包含写成 `{"in": ["x", {"var": "name"}]}`
-        return _field_contains(field, second, name)
-    if _is_var(second) and not _is_var(first):
-        field, name = _lookup_field(spec, second["var"])
-        if isinstance(first, list):
-            return _field_in(field, first, name)
-        return _field_contains(field, first, name)
-    raise _invalid_condition()
+    field, name, operand, reversed_side = _var_and_operand(args, spec)
+    if reversed_side:
+        return _field_contains(field, operand, name)
+    return _field_in(field, operand, name)
 
 
 def _var_and_operand(args: Any, spec: ListSpec) -> tuple[Field, str, Any, bool]:
@@ -478,11 +474,12 @@ def apply_filter(stmt: Any, raw: str | None, spec: ListSpec) -> Any:
         return stmt
     try:
         rules = json.loads(raw)
-    except json.JSONDecodeError as exc:
+        # Escaped lone surrogates cannot be sent to PostgreSQL or returned in JSON errors.
+        json.dumps(rules, ensure_ascii=False).encode("utf-8")
+        condition = _compile_rule(rules, spec)
+    except (ValueError, RecursionError) as exc:
         raise api_error(422, "list.filter_parse_error", detail=str(exc)) from exc
-    if not isinstance(rules, dict) or not rules:
-        raise _invalid_condition()
-    return stmt.where(_compile_rule(rules, spec))
+    return stmt.where(condition)
 
 
 # --------------------------------------------------------------------------- #

@@ -14,7 +14,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # server/ 与仓库根，供路径默认值与 CLI 复用。
@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         # 元组按顺序读取、后者覆盖前者：根 .env 是真源，server/.env 作兼容兜底。
         env_file=(BACKEND_DIR / ".env", PROJECT_ROOT / ".env"),
-        env_file_encoding="utf-8",
+        env_file_encoding="utf-8-sig",
         extra="ignore",
     )
 
@@ -48,7 +48,7 @@ class Settings(BaseSettings):
     # 绑回环会连不上，所以默认放开所有网卡。8091 不对公网开放靠防火墙与 nginx 层控制。
     # 想收回回环：把 .env 的 AIHUB_HOST 改回 127.0.0.1（容器里也一样，Dockerfile 已设 0.0.0.0）。
     aihub_host: str = "0.0.0.0"
-    aihub_port: int = 8091
+    aihub_port: int = Field(8091, ge=1, le=65535)
     aihub_workers: int = 1
 
     # ---- 对外访问地址（只影响打印，不影响监听）----
@@ -58,7 +58,7 @@ class Settings(BaseSettings):
     #   aihub_public_ip    本机局域网 IP（如 192.168.9.138）；留空则自动探测出口网卡
     #   aihub_public_port  宿主对外端口；0 表示未配置，容器里按 8080 兜底
     aihub_public_ip: str = ""
-    aihub_public_port: int = 0
+    aihub_public_port: int = Field(0, ge=0, le=65535)
 
     # ---- 数据库（PostgreSQL）----
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/aihub_dev"

@@ -107,18 +107,18 @@ function DrawShapePopoverComponent(props: Props): JSX.Element {
                         </Col>
                     </Row>
                     <Row justify='space-around'>
-                        <Col>
+                        <Col span={24}>
                             <Radio.Group
-                                style={{ display: 'flex' }}
+                                className='cvat-draw-shape-popover-drawing-method-selector'
                                 value={rectDrawingMethod}
                                 onChange={onChangeRectDrawingMethod}
                             >
-                                <Radio value={RectDrawingMethod.CLASSIC} style={{ width: 'auto' }}>
+                                <Radio.Button value={RectDrawingMethod.CLASSIC}>
                                     {t('2 Points')}
-                                </Radio>
-                                <Radio value={RectDrawingMethod.EXTREME_POINTS} style={{ width: 'auto' }}>
+                                </Radio.Button>
+                                <Radio.Button value={RectDrawingMethod.EXTREME_POINTS}>
                                     {t('4 Points')}
-                                </Radio>
+                                </Radio.Button>
                             </Radio.Group>
                         </Col>
                     </Row>
