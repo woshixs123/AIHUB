@@ -414,6 +414,36 @@ async def test_delete_training_removes_run_dir(db_session: AsyncSession, roots):
     assert await db_session.get(TrainingRun, run.id) is None
 
 
+async def test_delete_training_retries_export_cleanup(db_session: AsyncSession, roots):
+    from app.api.v1.admin import _counts
+
+    before = await _counts(db_session)
+    run, dataset, export = await _make_run_with_dataset(db_session, roots, status="finished")
+    standalone = Dataset(name="manual.zip", source_type="project", source_id=1, status="finished")
+    db_session.add(standalone)
+    await db_session.commit()
+    counts = await _counts(db_session)
+    assert counts["datasets"] == counts["trainings"] == before["trainings"] + 1
+    await trainings.delete_training(run.id, db_session, _admin())
+    assert not export.exists()
+    assert await db_session.get(Dataset, dataset.id) is None
+    assert await db_session.get(Dataset, standalone.id) is not None
+    assert await _counts(db_session) == before
+
+
+async def test_shared_training_export_survives_until_last_delete(db_session: AsyncSession, roots):
+    run, dataset, export = await _make_run_with_dataset(db_session, roots, status="finished")
+    other = TrainingRun(name="shared", status="failed", dataset_id=dataset.id, config={})
+    db_session.add(other)
+    await db_session.commit()
+    await trainings.delete_training(run.id, db_session, _admin())
+    assert export.exists()
+    await db_session.refresh(other)
+    assert other.dataset_id == dataset.id
+    await trainings.delete_training(other.id, db_session, _admin())
+    assert not export.exists()
+
+
 async def test_delete_training_rejects_running_with_409(db_session: AsyncSession, roots):
     run = TrainingRun(name="running", status="running", config={"pid": os.getpid()})
     db_session.add(run)

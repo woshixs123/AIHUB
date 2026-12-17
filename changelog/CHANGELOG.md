@@ -5,6 +5,8 @@
 
 ## [0.0.14beta] - 2026-12-17
 
+- 删除训练时重试清理临时导出，保留其他训练仍在引用的数据。后台按现存训练统计训练数据集，返回浏览器标签时刷新概览，磁盘容量明确标注为数据目录所在文件系统的可用空间。
+
 - Windows、Linux 和 WSL 原生部署统一运行 `python run.py`。启动器同步依赖，按需构建前端，执行数据库迁移，启动 FastAPI 和 Nginx，检查首页和接口后打印访问地址。按 Ctrl+C 停止。
 - Python 取代 `scripts/deploy.ps1` 和 `scripts/nginx-windows.ps1`。Nginx 直接托管 `ui/dist`，配置、日志和临时文件位于 `.cache/native-nginx`，保留系统原有配置。
 - 原生和 Docker 配置模板分别改名为 `.env.native.example` 和 `.env.docker.example`。已有根目录 `.env` 可继续使用，Nginx 在 PATH 中时可留空 `NGINX_HOME`。

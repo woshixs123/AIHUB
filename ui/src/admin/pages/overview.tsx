@@ -39,7 +39,7 @@ const COUNT_LABELS: Record<string, string> = {
     tasks: markKey('Tasks'),
     jobs: markKey('Jobs'),
     models: markKey('Models'),
-    datasets: markKey('Datasets'),
+    datasets: markKey('Training datasets'),
     trainings: markKey('Trainings'),
     requests: markKey('Requests'),
 };
@@ -51,7 +51,7 @@ const TASK_LABELS: Record<string, string> = {
 };
 
 function bytes(value: number): string {
-    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
     let size = value;
     let unit = 0;
     while (size >= 1024 && unit < units.length - 1) {
@@ -132,8 +132,10 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
         };
 
         const onVisibilityChange = () => {
-            if (document.visibilityState === 'visible') start();
-            else stop();
+            if (document.visibilityState === 'visible') {
+                onRefresh();
+                start();
+            } else stop();
         };
 
         if (document.visibilityState === 'visible') start();
@@ -143,7 +145,7 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
             stop();
             document.removeEventListener('visibilitychange', onVisibilityChange);
         };
-    }, []);
+    }, [onRefresh]);
 
     const handleRefresh = () => {
         setRefreshing(true);
@@ -250,7 +252,7 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
                             <dd className='break-all font-mono text-xs'>{overview.disk.data_root}</dd>
                         </div>
                         <div className='flex flex-col gap-1 sm:col-span-2'>
-                            <dt className='text-muted-foreground'>{t('Disk')}</dt>
+                            <dt className='text-muted-foreground'>{t('Data directory filesystem')}</dt>
                             <dd className='flex items-center gap-2'>
                                 <HardDrive className='size-4 text-muted-foreground' />
                                 {t('{{free}} free of {{total}}', {

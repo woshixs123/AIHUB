@@ -465,6 +465,9 @@ async def delete_training(run_id: int, db: DbSession, user: CurrentUser) -> None
             id=blocking[0].id,
             name=blocking[0].name,
         )
+    # 终态清理可能因子进程尚未退出而跳过。删除前利用仍在的关联重试一次。
+    if run.dataset_id is not None:
+        await reclaim.cleanup_run_export(db, run)
     # 先删行再删目录：行是「有这条训练」的唯一真源，目录删失败只留孤儿，
     # 由 aihub prune / 定时兜底按 TTL 收掉；反过来会让「行没了但目录还在」变成常态。
     pid = (run.config or {}).get("pid")

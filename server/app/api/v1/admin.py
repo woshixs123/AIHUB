@@ -37,7 +37,6 @@ from app.core.password import validate_password
 from app.core.security import hash_password
 from app.models import (
     AuditLog,
-    Dataset,
     Job,
     Model,
     Project,
@@ -124,18 +123,13 @@ def _gpu_info() -> list[dict[str, str]]:
 
 
 async def _counts(db) -> dict[str, int]:
-    """八张表的人行数一次查完。
-
-    原实现是 8 个 ``select count(*)`` 串行 await，等于 8 次数据库往返；
-    这里用一条带标量子查询的 SQL 拿全部结果，语义完全一致，往返降到 1 次。
-    """
+    """一次查询概览计数。每次提交的训练对应一份数据快照，终态会回收临时导出。"""
     pairs = (
         ("users", User),
         ("projects", Project),
         ("tasks", Task),
         ("jobs", Job),
         ("models", Model),
-        ("datasets", Dataset),
         ("trainings", TrainingRun),
         ("requests", LongTask),
     )
@@ -143,7 +137,10 @@ async def _counts(db) -> dict[str, int]:
         f"(SELECT count(*) FROM {model.__tablename__}) AS {name}" for name, model in pairs
     )
     row = (await db.execute(text(f"SELECT {columns}"))).mappings().first()
-    return {name: int((row or {}).get(name) or 0) for name, _ in pairs}
+    counts = {name: int((row or {}).get(name) or 0) for name, _ in pairs}
+    # datasets 表还包含独立导出和未回收的临时记录，训练的帧数和类别快照保存在 run.config。
+    counts["datasets"] = counts["trainings"]
+    return counts
 
 
 async def _db_version(db) -> str:

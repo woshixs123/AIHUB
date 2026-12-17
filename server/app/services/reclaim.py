@@ -353,6 +353,12 @@ async def cleanup_run_export(
     """
     try:
         dataset: Dataset | None = await db.get(Dataset, run.dataset_id) if run.dataset_id else None
+        if dataset is not None and await db.scalar(
+            select(TrainingRun.id)
+            .where(TrainingRun.dataset_id == dataset.id, TrainingRun.id != run.id)
+            .limit(1)
+        ):
+            return  # 其他训练仍引用这份导出，留给最后一条训练清理。
         export_dir = (dataset.export_dir if dataset is not None else "") or ""
 
         if export_dir and not await _await_child_exit(run, wait_seconds):
@@ -367,7 +373,12 @@ async def cleanup_run_export(
             path = Path(export_dir)
             if path.exists():
                 _copy_manifest(path, run.id)
-                removed = remove_dir(path, Path(settings.datasets_root))
+                try:
+                    removed = remove_dir(path, Path(settings.datasets_root))
+                except OSError:
+                    # 尚未改动数据库，保留关联以便删除训练时重试。
+                    logger.warning("无法清理训练 %s 的导出目录 %s", run.id, path, exc_info=True)
+                    return
                 if removed is None:
                     return  # 越界/删除失败：保留 datasets 行，下一轮再试
         if dataset is not None:
@@ -378,6 +389,8 @@ async def cleanup_run_export(
         logger.warning("清理训练 %s 的导出目录失败，已跳过", getattr(run, "id", "?"), exc_info=True)
         try:
             await db.rollback()
+            # 回滚会把 ORM 属性标记为过期，异步调用方无法通过普通属性访问隐式加载。
+            await db.refresh(run)
         except Exception:  # noqa: BLE001
             pass
 

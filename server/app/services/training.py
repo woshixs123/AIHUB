@@ -620,7 +620,13 @@ def _pid_alive(pid: int) -> bool:
     try:
         import psutil  # ultralytics 的依赖，训练环境一定有
 
-        return psutil.pid_exists(pid)
+        # Linux 的僵尸进程仍有 PID，但已经退出，不再读写训练导出目录。
+        try:
+            return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+        except psutil.NoSuchProcess:
+            return False
+        except psutil.AccessDenied:
+            return True
     except ImportError:
         pass
     if os.name == "nt":
