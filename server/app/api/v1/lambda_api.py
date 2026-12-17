@@ -14,11 +14,13 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, status
 from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DbSession
+from app.core import request_ttl
 from app.core.i18n import api_error, api_error_from, translate
 from app.models import Request as RequestRow
 from app.models import Task, User
@@ -64,7 +66,9 @@ async def create_request(payload: dict, db: DbSession, user: CurrentUser) -> dic
 
 @router.get("/requests")
 async def list_requests(db: DbSession, user: CurrentUser) -> list[dict]:
-    stmt = select(RequestRow).where(RequestRow.action == "autoannotate")
+    stmt = select(RequestRow).where(
+        RequestRow.action == "autoannotate", ~request_ttl.expired_condition(datetime.now(UTC))
+    )
     if user.role != "superuser":
         stmt = stmt.where(RequestRow.owner_id == user.id)
     rows = list(await db.scalars(stmt.order_by(RequestRow.id.desc())))
@@ -74,7 +78,10 @@ async def list_requests(db: DbSession, user: CurrentUser) -> list[dict]:
 @router.get("/requests/{request_id}")
 async def get_request(request_id: int, db: DbSession, user: CurrentUser) -> dict:
     item = await db.get(RequestRow, request_id)
-    if item is None or item.action != "autoannotate":
+    if (
+        item is None or item.action != "autoannotate"
+        or request_ttl.is_expired(item.action, item.status, item.ended_at)
+    ):
         raise api_error(status.HTTP_404_NOT_FOUND, "request.not_found")
     if user.role != "superuser" and item.owner_id != user.id:
         raise api_error(status.HTTP_404_NOT_FOUND, "request.not_found")
@@ -84,13 +91,20 @@ async def get_request(request_id: int, db: DbSession, user: CurrentUser) -> dict
 @router.delete("/requests/{request_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def cancel_request(request_id: int, db: DbSession, user: CurrentUser) -> None:
     item = await db.get(RequestRow, request_id)
-    if item is None or item.action != "autoannotate":
+    if (
+        item is None or item.action != "autoannotate"
+        or request_ttl.is_expired(item.action, item.status, item.ended_at)
+    ):
         raise api_error(status.HTTP_404_NOT_FOUND, "request.not_found")
     if user.role != "superuser" and item.owner_id != user.id:
         raise api_error(status.HTTP_404_NOT_FOUND, "request.not_found")
-    if item.status in ("queued", "started"):
+    if item.status == "queued":
+        await db.delete(item)
+        await db.commit()
+    elif item.status == "started":
         # 后台循环会在下一次 commit 时看到 failed 状态并提前退出
         item.status = "failed"
+        item.ended_at = datetime.now(UTC)
         item.message = translate("request.cancelled")
         await db.commit()
 

@@ -27,10 +27,11 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Query, Request, status
-from sqlalchemy import delete, func, or_, select, text
+from sqlalchemy import delete, func, or_, select
 
 from app.api.deps import DbSession, SuperUser
 from app.api.v1 import server as server_api
+from app.core import request_ttl
 from app.core.config import settings
 from app.core.i18n import LocalizedError, api_error, api_error_from, label_of, translate
 from app.core.password import validate_password
@@ -133,10 +134,13 @@ async def _counts(db) -> dict[str, int]:
         ("trainings", TrainingRun),
         ("requests", LongTask),
     )
-    columns = ", ".join(
-        f"(SELECT count(*) FROM {model.__tablename__}) AS {name}" for name, model in pairs
-    )
-    row = (await db.execute(text(f"SELECT {columns}"))).mappings().first()
+    columns = []
+    for name, model in pairs:
+        count = select(func.count()).select_from(model)
+        if model is LongTask:
+            count = count.where(~request_ttl.expired_condition(datetime.now(UTC)))
+        columns.append(count.scalar_subquery().label(name))
+    row = (await db.execute(select(*columns))).mappings().one()
     counts = {name: int((row or {}).get(name) or 0) for name, _ in pairs}
     # datasets 表还包含独立导出和未回收的临时记录，训练的帧数和类别快照保存在 run.config。
     counts["datasets"] = counts["trainings"]

@@ -40,7 +40,7 @@ router = APIRouter(tags=["cvat-compat"])
 # 对外暴露的是 AIHUB 自己的版本号（关于弹窗「服务器版本」、后台概览都读它）。
 # 上游 CVAT 的版本只在注释里标注对照基线（2.84.1-alpha @ e13066f），不对外显示 ——
 # 之前这里写 2.64.0 是为了对齐移植基线，但界面上会误导成「这是 CVAT 2.64.0」。
-VERSION = "0.0.14beta"
+VERSION = "0.0.15beta"
 
 
 def _page(results: list[Any], total: int | None = None) -> dict[str, Any]:
@@ -456,18 +456,11 @@ def _request_to_json(item: LongTask, owner: User | None) -> dict[str, Any]:
 
 @router.get("/requests")
 async def list_requests(db: DbSession, user: CurrentUser) -> dict[str, Any]:
-    stmt = select(LongTask)
+    stmt = select(LongTask).where(~request_ttl.expired_condition(datetime.now(UTC)))
     if user.role != "superuser":
         stmt = stmt.where(LongTask.owner_id == user.id)
 
     rows = list(await db.scalars(stmt.order_by(LongTask.id.desc())))
-
-    # 对齐 CVAT：job 过了 TTL 就被 Redis 删掉，列表里查不到。
-    # 这里在读取时按同一份 expiry_date 规则过滤（行本身由后台清理任务删除）。
-    now = datetime.now(UTC)
-    rows = [
-        r for r in rows if not request_ttl.is_expired(r.action, r.status, r.ended_at, now)
-    ]
 
     owner_ids = {r.owner_id for r in rows if r.owner_id}
     owners: dict[int, User] = {}
@@ -518,8 +511,14 @@ async def cancel_request(request_id: int, db: DbSession, user: CurrentUser) -> N
     item = await db.get(LongTask, request_id)
     if item is None or (user.role != "superuser" and item.owner_id != user.id):
         raise api_error(status.HTTP_404_NOT_FOUND, "request.not_found")
-    if item.status in ("queued", "started"):
+    if request_ttl.is_expired(item.action, item.status, item.ended_at):
+        raise api_error(status.HTTP_404_NOT_FOUND, "request.expired")
+    if item.status == "queued":
+        await db.delete(item)
+        await db.commit()
+    elif item.status == "started":
         item.status = "failed"
+        item.ended_at = datetime.now(UTC)
         item.message = f"{item.message}\n{translate('request.cancelled')}".strip()
         await db.commit()
 

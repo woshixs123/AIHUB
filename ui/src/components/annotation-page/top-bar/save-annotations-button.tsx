@@ -2,11 +2,12 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { shallowEqual } from 'utils/redux';
 import Icon from '@ant-design/icons';
 import Button from 'antd/lib/button';
+import message from 'antd/lib/message';
 
 import { CombinedState } from 'reducers';
 import { registerComponentShortcuts } from 'actions/shortcuts-actions';
@@ -40,12 +41,29 @@ function SaveAnnotationsButton() {
         normKeyMap: state.shortcuts.normalizedKeyMap,
     }), shallowEqual);
 
+    const pending = useRef(false);
+    const save = async (): Promise<void> => {
+        if (pending.current || isSaving) return;
+        pending.current = true;
+        message.destroy('annotation-save');
+        try {
+            await dispatch(saveAnnotationsAsync());
+            message.success({
+                key: 'annotation-save',
+                content: t('Annotations saved'),
+                duration: 2,
+            });
+        } catch {
+            // SAVE_ANNOTATIONS_FAILED already displays the server error.
+        } finally {
+            pending.current = false;
+        }
+    };
+
     const handlers: Record<keyof typeof componentShortcuts, (event?: KeyboardEvent) => void> = {
         SAVE_JOB: (event: KeyboardEvent | undefined) => {
             event?.preventDefault();
-            if (!isSaving) {
-                dispatch(saveAnnotationsAsync());
-            }
+            void save();
         },
     };
 
@@ -55,7 +73,9 @@ function SaveAnnotationsButton() {
             <CVATTooltip overlay={t('Save current changes {{normKeyMap_SAVE_JOB}}', { normKeyMap_SAVE_JOB: normKeyMap.SAVE_JOB })}>
                 <Button
                     type='link'
-                    onClick={isSaving ? undefined : () => dispatch(saveAnnotationsAsync())}
+                    onClick={save}
+                    aria-busy={isSaving}
+                    disabled={isSaving}
                     className={isSaving ? 'cvat-annotation-header-save-button cvat-annotation-disabled-header-button' :
                         'cvat-annotation-header-save-button cvat-annotation-header-button'}
                 >

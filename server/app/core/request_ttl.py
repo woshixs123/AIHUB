@@ -1,4 +1,4 @@
-"""请求生命周期（TTL / 到期时间），逐条移植自 CVAT v2.64.0。
+"""请求生命周期（TTL / 到期时间），对照 CVAT v2.86.0。
 
 CVAT 的请求本体就是 Redis 里的一个 RQ job：
 
@@ -15,7 +15,7 @@ CVAT 的请求本体就是 Redis 里的一个 RQ job：
 对照的 CVAT 源码：
 
 - ``cvat/apps/lambda_manager/views.py::LambdaQueue.RESULT_TTL / FAILED_TTL``
-- ``cvat/apps/engine/background.py::AbstractRequestManager.job_result_ttl / job_failed_ttl``
+- ``cvat/apps/redis_handler/background.py::AbstractRequestManager.job_result_ttl / job_failed_ttl``
   及其子类 ``ExportRQMeta`` / ``ImportRQMeta`` / ``TaskCreator``
 - ``cvat/settings/base.py::IMPORT_CACHE_SUCCESS_TTL / IMPORT_CACHE_FAILED_TTL``
 - ``cvat/apps/engine/default_settings.py::default_export_cache_ttl``
@@ -26,6 +26,9 @@ CVAT 的请求本体就是 Redis 里的一个 RQ job：
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import and_, or_
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.config import settings
 
@@ -82,7 +85,7 @@ def get_job_ttl(action: str) -> tuple[int | None, int | None]:
     - autoannotate → ``LambdaQueue`` 显式传入两档
     - import       → ``ImportRQMeta.job_result_ttl / job_failed_ttl``
     - export       → ``ExportRQMeta``：成功与失败都取导出缓存期
-    - create       → ``TaskCreator`` 只覆写 ``failure_ttl``，成功走 RQ 默认值
+    - create       → TaskCreator 定义的是 job_failure_ttl，入队读取 job_failed_ttl，走默认值
     """
     if action == AUTOANNOTATE:
         return (
@@ -98,7 +101,7 @@ def get_job_ttl(action: str) -> tuple[int | None, int | None]:
         ttl = int(get_export_cache_ttl().total_seconds())
         return ttl, ttl
     if action == CREATE:
-        return None, int(IMPORT_CACHE_FAILED_TTL.total_seconds())
+        return None, None
 
     # TRAIN：CVAT 没有训练请求。训练产物与导出产物同性质（落盘、可下载），
     # 因此按 ExportRQMeta 的缓存期处理。
@@ -152,3 +155,21 @@ def is_expired(
     if expiry_date is None:
         return False
     return (now or datetime.now(UTC)) >= expiry_date
+
+
+def expired_condition(now: datetime) -> ColumnElement[bool]:
+    """列表、后台统计和删除使用同一到期边界，避免加载全表及逐行删除。"""
+    from app.models import Request
+
+    predicates = []
+    for action in (AUTOANNOTATE, CREATE, IMPORT, EXPORT, TRAIN):
+        for status in (FINISHED, FAILED):
+            # 用同一份有效期算法反推截止时间，包含恰好到期的请求。
+            expiry = get_expiry_date(action, status, now)
+            if expiry is not None:
+                predicates.append(and_(
+                    Request.action == action,
+                    Request.status == status,
+                    Request.ended_at <= now - (expiry - now),
+                ))
+    return and_(Request.ended_at.is_not(None), or_(*predicates))

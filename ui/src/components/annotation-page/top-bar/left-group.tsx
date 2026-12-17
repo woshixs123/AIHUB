@@ -127,7 +127,7 @@ function LeftGroup(props: Props): JSX.Element {
                     closable={false}
                     footer={[]}
                 >
-                    <Text>{t('CVAT is saving your annotations, please wait ')} </Text>
+                    <Text>{t('Saving annotations, please wait…')} </Text>
                     <LoadingOutlined />
                 </Modal>
             )}

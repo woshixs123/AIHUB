@@ -5,8 +5,6 @@ CVAT 的请求就是 RQ job，到期后 Redis 直接删 key，请求接口再也
 ``app/services/cache_cleanup.py`` 按 ``ExportCacheDirectoryCleaner`` 的规则
 （mtime + export cache ttl，每天 0 点/12 点）单独清理，与上游职责划分一致。
 
-结构照 ``_BaseCronCleaner``：``cron_cleanup()`` 返回删除条数，
-``_is_outdated()`` / ``_remove_if_outdated()`` 各管一段判断。
 """
 
 from __future__ import annotations
@@ -15,7 +13,7 @@ import asyncio
 import logging
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import delete
 
 from app.core import request_ttl
 from app.models import Request
@@ -28,34 +26,18 @@ CLEANUP_INTERVAL = 60
 
 
 class RequestCleaner:
-    """照 ``cvat/apps/dataset_manager/cron.py::_BaseCronCleaner`` 的结构。"""
-
-    def _is_outdated(self, item: Request, now: datetime) -> bool:
-        return request_ttl.is_expired(item.action, item.status, item.ended_at, now)
-
-    def _remove_if_outdated(self, item: Request, now: datetime) -> bool:
-        """过期则返回 True（由调用方删行）；否则返回 False。"""
-        return self._is_outdated(item, now)
-
     async def cron_cleanup(self) -> int:
-        """删除所有过期请求，返回删除条数。"""
+        """只删除终态且已经到期的请求，返回数据库实际删除的行数。"""
         from app.db.base import async_session_factory
 
-        removed = 0
-        now = datetime.now(UTC)
-
         async with async_session_factory() as session:
-            rows = list(await session.scalars(select(Request)))
-            for item in rows:
-                try:
-                    if self._remove_if_outdated(item, now):
-                        await session.delete(item)
-                        removed += 1
-                except Exception:
-                    logger.exception("清理请求 #%s 失败", item.id)
+            result = await session.execute(
+                delete(Request)
+                .where(request_ttl.expired_condition(datetime.now(UTC)))
+                .execution_options(synchronize_session=False)
+            )
             await session.commit()
-
-        return removed
+            return result.rowcount
 
 
 async def watch_loop() -> None:
