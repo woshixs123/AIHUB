@@ -172,7 +172,7 @@ class Settings(BaseSettings):
     def _resolve_relative_path(cls, value: str) -> str:
         """相对路径按 server/ 解析，而不是按进程 cwd。
 
-        ``.env.example`` 里写的是 ``DATA_ROOT=./data``。若直接交给 Path，从仓库根
+        ``.env.native.example`` 里写的是 ``DATA_ROOT=./data``。若直接交给 Path，从仓库根
         或容器里启动就会指向不同目录，图片会被写到两个地方。这里统一钉到 server/，
         与改动前的默认值（server/data）保持一致。
         """

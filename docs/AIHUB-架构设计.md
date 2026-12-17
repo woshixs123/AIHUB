@@ -11,7 +11,7 @@
 | 前端 | React 18 + TypeScript + Vite + antd 5 + Redux；画布 `aihub-canvas` 移植自 CVAT（去 3D / 视频 / 轨迹） |
 | 管理后台 | `ui/admin.html` 独立入口，Tailwind + shadcn |
 | 推理 / 训练 | Ultralytics YOLO（detect / segment / obb）与 SAM2，走 CUDA |
-| 部署 | Docker Compose（db + server + ui，GPU 预留写在 compose）或 Windows 原生运行（本机 PostgreSQL + nginx + 后端） |
+| 部署 | Docker Compose（db + server + ui，GPU 预留写在 compose）或 Windows、Linux、WSL 原生运行（`python run.py`，需已有 PostgreSQL 和 Nginx） |
 
 ## 目录结构
 
@@ -23,7 +23,7 @@ server/                     FastAPI 后端与 aihub CLI
   builtin_models/           内置权重清单与出厂封面（权重构建期下载，不入库）
   data/ share/              运行时数据（映射到宿主）
 ui/                         前端（npm workspaces：aihub-core / canvas / data）
-deploy/nginx/               nginx 配置（ui 镜像用；windows/ 为 Windows 原生运行版）
+deploy/nginx/               nginx 配置（native/ 为原生部署主配置，conf.d/ 为两种部署共用的站点模板）
 deploy/db/aihub-schema.sql  DDL 基线
 Dockerfile.server / Dockerfile.ui / docker-compose.yml
 scripts/                    校验与工具脚本

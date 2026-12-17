@@ -1,0 +1,230 @@
+"""跨平台原生启动入口。运行 python run.py，按 Ctrl+C 停止。"""
+
+import argparse
+import http.client
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import subprocess as sp
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+SERVER = ROOT / "server"
+NGINX = ROOT / "deploy/nginx"
+RUNTIME = ROOT / ".cache/native-nginx"
+
+
+def prepare_ui(skip: bool, rebuild: bool) -> None:
+    index = ROOT / "ui/dist/index.html"
+    if skip:
+        if not index.is_file():
+            raise RuntimeError("缺少 ui/dist/index.html，请去掉 --skip-build。")
+        return
+    lock = ROOT / "package-lock.json"
+    installed = ROOT / "node_modules/.package-lock.json"
+    npm = shutil.which("npm")
+    if not npm:
+        raise RuntimeError("前端构建需要 Node.js 和 npm。")
+    install = not installed.exists() or lock.stat().st_mtime_ns > installed.stat().st_mtime_ns
+    if install or not shutil.which("vite", path=str(ROOT / "node_modules/.bin")):
+        sp.run([npm, "ci"], cwd=ROOT, check=True)
+        rebuild = True
+
+    if not rebuild and index.exists():
+        # 检查被删除的文件及源码更新，忽略构建产物和依赖目录。
+        modified = index.stat().st_mtime_ns
+        inputs = [lock, ROOT / "package.json", ROOT / "scripts/i18n-check.mjs"]
+        for directory, dirs, files in os.walk(ROOT / "ui"):
+            dirs[:] = [d for d in dirs if d not in {"dist", "node_modules", "build", ".cache"}]
+            inputs.extend(Path(directory) / f for f in files if not f.endswith(".tsbuildinfo"))
+            inputs.extend(Path(directory) / d for d in dirs)
+        if all(p.stat().st_mtime_ns <= modified for p in inputs):
+            print("复用 ui/dist。需要强制重建时加 --rebuild。", flush=True)
+            return
+    sp.run([npm, "run", "build"], cwd=ROOT, check=True)
+
+
+def check_port(host: str, port: int) -> None:
+    try:
+        family, _, _, _, addr = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)[0]
+        with socket.socket(family) as sock:
+            if hasattr(socket, "SO_REUSEPORT"):
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind(addr)
+            sock.listen()
+    except OSError as exc:
+        raise RuntimeError(f"{host}:{port} 不可用，请检查是否已启动或修改根 .env。") from exc
+
+
+def nginx_files(home: str) -> tuple[str, Path]:
+    prefix = ROOT / Path(home).expanduser() if home else None
+    search = os.pathsep.join(str(prefix / d) for d in ("", "sbin", "bin")) if prefix else None
+    exe = shutil.which("nginx", path=search)
+    if not exe:
+        raise RuntimeError("未找到 nginx，请检查 PATH 或在根 .env 设置 NGINX_HOME。")
+    folder = Path(exe).resolve().parent
+    for base in (prefix, folder, folder.parent, Path("/etc/nginx"), Path("/usr/local/etc/nginx")):
+        if base:
+            for rel in ("conf/mime.types", "mime.types", "etc/nginx/mime.types"):
+                if (base / rel).is_file():
+                    return exe, base / rel
+    raise RuntimeError("未找到 nginx 的 mime.types，请检查 NGINX_HOME 和 Nginx 安装。")
+
+
+def prepare_nginx(home: str, upstream: str, port: int, public_port: int) -> list[str]:
+    exe, mime = nginx_files(home)
+    if not re.fullmatch(r"[a-zA-Z0-9._-]+|[a-fA-F0-9:]+", upstream):
+        raise RuntimeError("请检查后端主机名或 IP 地址。")
+    address = f"[{upstream}]:{port}" if ":" in upstream else f"{upstream}:{port}"
+    dist = (ROOT / "ui/dist").as_posix()
+    if any(c in dist for c in '"$\\\r\n'):
+        raise RuntimeError("项目目录含有 Nginx 路径不支持的字符。")
+    site = (NGINX / "conf.d/aihub.conf").read_text(encoding="utf-8")
+    replacements = {
+        "root /usr/share/nginx/html;": f'root "{dist}";',
+        "server server:8091;": f"server {address};",
+        "listen 8080;": f"listen {public_port};",
+        "include /etc/nginx/mime.types;": "include mime.types;",
+        "proxy_temp_path /tmp/nginx 1 2;": "proxy_temp_path temp/api 1 2;",
+    }
+    for anchor, value in replacements.items():
+        if site.count(anchor) != 1:
+            raise RuntimeError(f"Nginx 站点模板中的指令缺失或重复：{anchor}")
+        site = site.replace(anchor, value)
+
+    conf = RUNTIME / "conf"
+    for directory in (conf, RUNTIME / "logs", RUNTIME / "temp"):
+        directory.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(NGINX / "native/nginx.conf", conf / "nginx.conf")
+    shutil.copyfile(mime, conf / "mime.types")
+    (conf / "aihub.conf").write_text(site, encoding="utf-8")
+    nginx = [exe, "-p", RUNTIME.as_posix() + "/", "-c", "conf/nginx.conf", "-e", "stderr"]
+    sp.run([*nginx, "-t"], cwd=RUNTIME, check=True)
+    return nginx
+
+
+def wait_ready(process: sp.Popen, host: str, port: int, path: str) -> None:
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError(f"服务提前退出，请检查端口 {port} 和上方日志。")
+        client = http.client.HTTPConnection(host, port, timeout=2)
+        try:
+            client.request("GET", path, headers={"Host": f"aihub.local:{port}"})
+            response = client.getresponse()
+            if response.status == 200:
+                return
+        except (OSError, http.client.HTTPException):
+            pass
+        finally:
+            client.close()
+        time.sleep(0.25)
+    raise RuntimeError(f"服务未就绪，检查 {host}:{port}{path}。")
+
+
+def stop_process(process: sp.Popen, timeout: int) -> None:
+    try:
+        process.wait(timeout=timeout)
+    except sp.TimeoutExpired:
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except sp.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
+def start(args: argparse.Namespace) -> None:
+    env = ROOT / ".env"
+    if not env.exists():
+        shutil.copyfile(ROOT / ".env.native.example", env)
+        raise RuntimeError("已生成根 .env，请填写数据库和 JWT_SECRET 并检查 Nginx 路径后重试。")
+
+    # 使用项目环境加载配置，启动入口本身只依赖 Python 标准库。
+    if not shutil.which("uv"):
+        raise RuntimeError("请先安装 uv，并确认终端可以运行 uv。")
+    if not args.skip_sync:
+        sp.run(["uv", "sync", "--frozen", "--extra", "train", "--inexact"], cwd=SERVER, check=True)
+    config = sp.check_output(
+        [
+            "uv",
+            "run",
+            "--no-sync",
+            "python",
+            "-c",
+            """
+import json, sys
+from dotenv import dotenv_values
+from app.cli import settings, lan_ip, PROJECT_ROOT
+env = dotenv_values(PROJECT_ROOT / ".env", encoding="utf-8-sig")
+if not all(env.get(key) and 'CHANGE_ME' not in env[key] for key in ('DATABASE_URL', 'JWT_SECRET')):
+    raise SystemExit("请按 .env.native.example 配置根 .env 中的数据库和 JWT_SECRET。")
+print(json.dumps([sys.executable, env.get('NGINX_HOME') or '', settings.aihub_host, settings.aihub_port,
+                  settings.aihub_public_ip or lan_ip(), settings.aihub_public_port or 8080]))
+""",
+        ],
+        cwd=SERVER,
+    )
+    python, home, host, port, public_ip, public_port = json.loads(config)
+    host = args.host or host
+    port = args.port if args.port is not None else port
+    upstream = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
+    if port == public_port or not 1 <= port <= 65535:
+        raise RuntimeError("请检查后端端口，必须在 1 到 65535 之间且与 Nginx 端口不同。")
+    check_port(host, port)
+    check_port("0.0.0.0", public_port)
+    nginx = prepare_nginx(home, upstream, port, public_port)
+    prepare_ui(args.skip_build, args.rebuild)
+    cli = [python, "-m", "app.cli"]
+    if not args.skip_init:
+        sp.run([*cli, "init"], cwd=SERVER, check=True)
+
+    api = sp.Popen([*cli, "run", "--host", host, "--port", str(port)], cwd=SERVER)
+    proxy = None
+    try:
+        wait_ready(api, upstream, port, "/api/health")
+        proxy = sp.Popen(nginx, cwd=RUNTIME, start_new_session=True)
+        wait_ready(proxy, "127.0.0.1", public_port, "/")
+        wait_ready(proxy, "127.0.0.1", public_port, "/api/health")
+        print(f"\nAIHUB 已就绪  http://{public_ip}:{public_port}  按 Ctrl+C 停止。", flush=True)
+        while api.poll() is None and proxy.poll() is None:
+            time.sleep(0.5)
+        raise RuntimeError("后端或 Nginx 已退出，请检查日志。")
+    finally:
+        try:
+            if proxy is not None and proxy.poll() is None:
+                try:
+                    sp.run(
+                        [*nginx, "-s", "quit"],
+                        cwd=RUNTIME,
+                        timeout=5,
+                        check=False,
+                    )
+                finally:
+                    stop_process(proxy, 10)
+        finally:
+            stop_process(api, 5)
+        print("AIHUB 已停止。")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    builds = parser.add_mutually_exclusive_group()
+    builds.add_argument("--rebuild", action="store_true", help="强制重建前端")
+    builds.add_argument("--skip-build", action="store_true", help="复用已有前端")
+    parser.add_argument("--skip-sync", action="store_true", help="复用已安装的后端依赖")
+    parser.add_argument("--skip-init", action="store_true", help="跳过数据库初始化")
+    parser.add_argument("--host", help="临时覆盖后端监听地址")
+    parser.add_argument("--port", type=int, help="临时覆盖后端端口")
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        start(parser.parse_args())
+    except KeyboardInterrupt:
+        pass
+    except (OSError, RuntimeError, sp.SubprocessError) as error:
+        sys.exit(str(error))

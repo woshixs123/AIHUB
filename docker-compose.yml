@@ -3,7 +3,7 @@
 # 一条命令起完整系统（跨平台，Windows / macOS / Linux 行为一致）：
 #
 #   # 1. 在仓库根目录准备配置（只做一次）
-#   cp .env.example .env        # Windows: Copy-Item .env.example .env
+#   cp .env.docker.example .env        # Windows: Copy-Item .env.docker.example .env
 #   #   只需要填 JWT_SECRET 一处 CHANGE_ME（数据库免密，POSTGRES_PASSWORD 已不需要）
 #
 #   # 2. 起全部服务（必须在仓库根执行，compose 才读得到根 .env）

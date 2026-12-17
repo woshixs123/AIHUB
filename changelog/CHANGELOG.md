@@ -3,6 +3,12 @@
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)，格式参考
 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.0.14beta] - 2026-12-17
+
+- Windows、Linux 和 WSL 原生部署统一运行 `python run.py`。启动器同步依赖，按需构建前端，执行数据库迁移，启动 FastAPI 和 Nginx，检查首页和接口后打印访问地址。按 Ctrl+C 停止。
+- Python 取代 `scripts/deploy.ps1` 和 `scripts/nginx-windows.ps1`。Nginx 直接托管 `ui/dist`，配置、日志和临时文件位于 `.cache/native-nginx`，保留系统原有配置。
+- 原生和 Docker 配置模板分别改名为 `.env.native.example` 和 `.env.docker.example`。已有根目录 `.env` 可继续使用，Nginx 在 PATH 中时可留空 `NGINX_HOME`。
+
 ## [0.0.13beta] - 2026-12-17
 
 - 精简 Docker 和 Windows 配置模板，保留密钥生成、管理员初始化和改密命令。

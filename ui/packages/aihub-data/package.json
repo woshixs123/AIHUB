@@ -1,6 +1,6 @@
 {
   "name": "aihub-data",
-  "version": "0.0.13beta",
+  "version": "0.0.14beta",
   "description": "AIHUB 数据加载与解码（移植自 CVAT cvat-data，MIT License，仅图片）",
   "type": "module",
   "main": "src/index.ts",
