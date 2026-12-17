@@ -1,6 +1,7 @@
 """跨平台原生启动入口。运行 python run.py，按 Ctrl+C 停止。"""
 
 import argparse
+import hashlib
 import http.client
 import json
 import os
@@ -52,6 +53,55 @@ def run_step(label: str, command: list[str], cwd: Path, verbose: bool) -> None:
     print(f"{label}完成（{time.monotonic() - started:.1f} 秒）", flush=True)
 
 
+def ui_dependency_state(lock: Path) -> tuple[str, dict]:
+    """只记录安装输入，忽略项目自身的版本号和构建命令。"""
+    data = json.loads(lock.read_text(encoding="utf-8"))
+    packages = data["packages"]
+    manifests = {}
+    fields = (
+        "name", "workspaces", "dependencies", "devDependencies", "optionalDependencies",
+        "peerDependencies", "overrides", "allowScripts",
+    )
+    paths = [ROOT / "package.json", ROOT / "ui/package.json", *ROOT.glob("ui/packages/*/package.json")]
+    for path in paths:
+        key = path.parent.relative_to(ROOT).as_posix() if path.parent != ROOT else ""
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        manifests[key] = {field: manifest[field] for field in fields if field in manifest}
+        if key in packages:
+            packages[key].pop("version", None)
+    data.pop("version", None)
+    content = json.dumps([data, manifests], sort_keys=True).encode()
+    return hashlib.sha256(content).hexdigest(), packages
+
+
+def matches_existing_install(packages: dict, installed: Path) -> bool:
+    """首次使用新版启动器时核对 npm 已安装清单，兼容平台可选包。"""
+    try:
+        actual = json.loads(installed.read_text(encoding="utf-8"))["packages"]
+        if not isinstance(actual, dict) or not actual or actual.keys() - packages.keys():
+            return False
+        for path, expected in packages.items():
+            if not path or expected.get("extraneous"):
+                continue
+            if path not in actual:
+                if expected.get("optional"):
+                    continue
+                return False
+            entry = actual[path]
+            if not isinstance(entry, dict):
+                return False
+            if "node_modules/" not in path:
+                entry.pop("version", None)
+            # npm 的隐藏锁文件有时会省略 peer 标记。
+            if {k: v for k, v in entry.items() if k != "peer"} != {
+                k: v for k, v in expected.items() if k != "peer"
+            }:
+                return False
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return True
+
+
 def prepare_ui(skip: bool, rebuild: bool, verbose: bool = False) -> None:
     index = ROOT / "ui/dist/index.html"
     if skip:
@@ -64,10 +114,18 @@ def prepare_ui(skip: bool, rebuild: bool, verbose: bool = False) -> None:
     npm = shutil.which("npm")
     if not npm:
         raise RuntimeError("前端构建需要 Node.js 和 npm。")
-    install = not installed.exists() or lock.stat().st_mtime_ns > installed.stat().st_mtime_ns
-    if install or not shutil.which("vite", path=str(ROOT / "node_modules/.bin")):
+    fingerprint, packages = ui_dependency_state(lock)
+    stamp = installed.with_name(".aihub-dependencies")
+    ready = installed.is_file() and shutil.which("vite", path=str(ROOT / "node_modules/.bin")) is not None
+    if ready and stamp.is_file():
+        ready = stamp.read_bytes() == fingerprint.encode()
+    elif ready:
+        ready = matches_existing_install(packages, installed)
+    if not ready:
         run_step("安装前端依赖", [npm, "ci"], ROOT, verbose)
         rebuild = True
+    if not ready or not stamp.is_file():
+        stamp.write_bytes(fingerprint.encode())
 
     if not rebuild and index.exists():
         # 检查被删除的文件及源码更新，忽略构建产物和依赖目录。

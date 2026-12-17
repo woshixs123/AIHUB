@@ -77,6 +77,8 @@ Linux 和 WSL 也可使用 `python3 run.py`。首次运行若缺少根目录的 
 
 Nginx 直接托管 `ui/dist`，运行配置、日志和 PID 位于 `.cache/native-nginx`。更改根目录的 `.env` 后重启即可。需要强制重建时运行 `python run.py --rebuild`。已准备好依赖和前端产物时可用 `python run.py --skip-sync --skip-build`。
 
+原生启动按依赖清单内容判断是否执行 `npm ci`。仅修改项目版本号、构建命令或界面代码时会复用现有依赖，仍按需重新构建前端。
+
 默认显示启动进度、耗时和访问地址，准备步骤失败时会打印该步骤的完整输出。需要查看构建明细、目录路径和后端请求日志时，运行 `python run.py --verbose`。
 
 首次创建管理员可在另一窗口进入 `server` 目录执行 `uv run aihub createsuperuser`。需要补齐内置权重时执行 `uv run aihub fetch-builtin`。
