@@ -106,7 +106,7 @@ export default defineConfig({
   css: {
     preprocessorOptions: {
       scss: {
-        // cvat-ui 的 `@import 'base'` 依赖 sass 加载路径指向 src/；Vite6 走 Dart Sass，用 loadPaths（非 includePaths）
+        // 从 src/ 解析 @use 'base' 等共享 Sass 模块。
         loadPaths: [path.resolve(__dirname, 'src')],
       },
     },

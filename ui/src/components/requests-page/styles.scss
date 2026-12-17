@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-@import 'base';
+@use 'base' as *;
 
 .cvat-requests-page {
     @include cvat-resource-page;

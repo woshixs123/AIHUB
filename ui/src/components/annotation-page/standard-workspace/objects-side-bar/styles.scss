@@ -3,7 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-@import 'base';
+@use 'base' as *;
 
 .cvat-objects-appearance-collapse.ant-collapse {
     width: 100%;

@@ -3,7 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-@import 'base';
+@use 'base' as *;
 
 textarea.ant-input.cvat-raw-labels-viewer {
     border-color: $border-color-1;

@@ -3,7 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-@import 'base';
+@use 'base' as *;
 
 .cvat-create-work-form-wrapper {
     text-align: center;

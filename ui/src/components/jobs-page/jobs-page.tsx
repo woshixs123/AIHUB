@@ -145,7 +145,7 @@ function JobsPageComponent(): JSX.Element {
                     });
                 }}
             />
-            {fetching && !bulkFetching && (!isMounted || !count) ? <Spin size='large' className='cvat-spinner' /> : content}
+            {!isMounted || (fetching && !bulkFetching) ? <Spin delay={150} size='large' className='cvat-spinner' /> : content}
         </div>
     );
 }

@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-@import 'base';
+@use 'base' as *;
 
 .cvat-organization-selector {
     min-width: $grid-unit-size * 32;

@@ -19,11 +19,45 @@ NGINX = ROOT / "deploy/nginx"
 RUNTIME = ROOT / ".cache/native-nginx"
 
 
-def prepare_ui(skip: bool, rebuild: bool) -> None:
+def console_env() -> dict[str, str]:
+    # 重定向到文件或管道时，子进程沿用启动器的输出编码。
+    return {**os.environ, "PYTHONIOENCODING": sys.stdout.encoding or "utf-8"}
+
+
+def run_step(label: str, command: list[str], cwd: Path, verbose: bool) -> None:
+    print(f"{label}…", flush=True)
+    started = time.monotonic()
+    if verbose:
+        sp.run(command, cwd=cwd, check=True, env=console_env())
+    else:
+        # 子进程在 Windows 重定向输出时也使用 UTF-8，保留失败时的完整诊断。
+        result = sp.run(
+            command,
+            cwd=cwd,
+            check=False,
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+            stdout=sp.PIPE,
+            stderr=sp.STDOUT,
+            encoding="utf-8",
+            errors="replace",
+        )
+        if result.returncode:
+            print(result.stdout, file=sys.stderr, flush=True)
+            raise RuntimeError(f"{label}失败（退出码 {result.returncode}）。")
+        warnings = re.compile(r"\b(?:warn(?:ing)?|error|fatal)\b|\(!\)|警告|注意|失败", re.IGNORECASE)
+        for line in result.stdout.splitlines():
+            # 翻译检查会在末尾汇总未使用的词条。
+            if warnings.search(line) and not line.startswith("[warn] 未被使用:"):
+                print(line, file=sys.stderr, flush=True)
+    print(f"{label}完成（{time.monotonic() - started:.1f} 秒）", flush=True)
+
+
+def prepare_ui(skip: bool, rebuild: bool, verbose: bool = False) -> None:
     index = ROOT / "ui/dist/index.html"
     if skip:
         if not index.is_file():
             raise RuntimeError("缺少 ui/dist/index.html，请去掉 --skip-build。")
+        print("按参数复用已构建的前端。", flush=True)
         return
     lock = ROOT / "package-lock.json"
     installed = ROOT / "node_modules/.package-lock.json"
@@ -32,7 +66,7 @@ def prepare_ui(skip: bool, rebuild: bool) -> None:
         raise RuntimeError("前端构建需要 Node.js 和 npm。")
     install = not installed.exists() or lock.stat().st_mtime_ns > installed.stat().st_mtime_ns
     if install or not shutil.which("vite", path=str(ROOT / "node_modules/.bin")):
-        sp.run([npm, "ci"], cwd=ROOT, check=True)
+        run_step("安装前端依赖", [npm, "ci"], ROOT, verbose)
         rebuild = True
 
     if not rebuild and index.exists():
@@ -44,9 +78,9 @@ def prepare_ui(skip: bool, rebuild: bool) -> None:
             inputs.extend(Path(directory) / f for f in files if not f.endswith(".tsbuildinfo"))
             inputs.extend(Path(directory) / d for d in dirs)
         if all(p.stat().st_mtime_ns <= modified for p in inputs):
-            print("复用 ui/dist。需要强制重建时加 --rebuild。", flush=True)
+            print("前端无变更，复用 ui/dist。", flush=True)
             return
-    sp.run([npm, "run", "build"], cwd=ROOT, check=True)
+    run_step("构建前端", [npm, "run", "build"], ROOT, verbose)
 
 
 def check_port(host: str, port: int) -> None:
@@ -76,7 +110,9 @@ def nginx_files(home: str) -> tuple[str, Path]:
     raise RuntimeError("未找到 nginx 的 mime.types，请检查 NGINX_HOME 和 Nginx 安装。")
 
 
-def prepare_nginx(home: str, upstream: str, port: int, public_port: int) -> list[str]:
+def prepare_nginx(
+    home: str, upstream: str, port: int, public_port: int, verbose: bool = False
+) -> list[str]:
     exe, mime = nginx_files(home)
     if not re.fullmatch(r"[a-zA-Z0-9._-]+|[a-fA-F0-9:]+", upstream):
         raise RuntimeError("请检查后端主机名或 IP 地址。")
@@ -104,7 +140,7 @@ def prepare_nginx(home: str, upstream: str, port: int, public_port: int) -> list
     shutil.copyfile(mime, conf / "mime.types")
     (conf / "aihub.conf").write_text(site, encoding="utf-8")
     nginx = [exe, "-p", RUNTIME.as_posix() + "/", "-c", "conf/nginx.conf", "-e", "stderr"]
-    sp.run([*nginx, "-t"], cwd=RUNTIME, check=True)
+    sp.run([*nginx, "-t"] if verbose else [*nginx, "-t", "-q"], cwd=RUNTIME, check=True)
     return nginx
 
 
@@ -149,7 +185,12 @@ def start(args: argparse.Namespace) -> None:
     if not shutil.which("uv"):
         raise RuntimeError("请先安装 uv，并确认终端可以运行 uv。")
     if not args.skip_sync:
-        sp.run(["uv", "sync", "--frozen", "--extra", "train", "--inexact"], cwd=SERVER, check=True)
+        run_step(
+            "检查后端依赖",
+            ["uv", "sync", "--frozen", "--extra", "train", "--inexact"],
+            SERVER,
+            args.verbose,
+        )
     config = sp.check_output(
         [
             "uv",
@@ -178,13 +219,17 @@ print(json.dumps([sys.executable, env.get('NGINX_HOME') or '', settings.aihub_ho
         raise RuntimeError("请检查后端端口，必须在 1 到 65535 之间且与 Nginx 端口不同。")
     check_port(host, port)
     check_port("0.0.0.0", public_port)
-    nginx = prepare_nginx(home, upstream, port, public_port)
-    prepare_ui(args.skip_build, args.rebuild)
+    nginx = prepare_nginx(home, upstream, port, public_port, args.verbose)
+    prepare_ui(args.skip_build, args.rebuild, args.verbose)
     cli = [python, "-m", "app.cli"]
     if not args.skip_init:
-        sp.run([*cli, "init"], cwd=SERVER, check=True)
+        run_step("准备数据目录和数据库", [*cli, "init"], SERVER, args.verbose)
 
-    api = sp.Popen([*cli, "run", "--host", host, "--port", str(port)], cwd=SERVER)
+    print("启动后端和 Nginx…", flush=True)
+    command = [*cli, "run", "--host", host, "--port", str(port)]
+    if not args.verbose:
+        command.append("--quiet")
+    api = sp.Popen(command, cwd=SERVER, env=console_env())
     proxy = None
     try:
         wait_ready(api, upstream, port, "/api/health")
@@ -219,6 +264,7 @@ if __name__ == "__main__":
     builds.add_argument("--skip-build", action="store_true", help="复用已有前端")
     parser.add_argument("--skip-sync", action="store_true", help="复用已安装的后端依赖")
     parser.add_argument("--skip-init", action="store_true", help="跳过数据库初始化")
+    parser.add_argument("--verbose", action="store_true", help="显示完整启动输出和请求日志")
     parser.add_argument("--host", help="临时覆盖后端监听地址")
     parser.add_argument("--port", type=int, help="临时覆盖后端端口")
     signal.signal(signal.SIGTERM, signal.default_int_handler)

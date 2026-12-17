@@ -3,8 +3,8 @@
 //
 // SPDX-License-Identifier: MIT
 
-@import 'base';
-@import '../../styles';
+@use 'base' as *;
+@use '../../styles' as *;
 
 .cvat-tasks-page {
     @include cvat-resource-page;

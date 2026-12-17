@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-@import 'base';
+@use 'base' as *;
 
 .cvat-md-guide-control-wrapper {
     margin-top: $grid-unit-size;

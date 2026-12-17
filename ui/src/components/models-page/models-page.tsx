@@ -47,6 +47,7 @@ function ModelsPageComponent(): JSX.Element {
 
     const updatedQuery = useResourceQuery<ModelsQuery>(query, { pageSize: 12 });
     // 「导入模型」弹窗的开关（上传 .onnx / .pt，见 import-model-modal.tsx）
+    const [isMounted, setIsMounted] = useState(false);
     const [importOpen, setImportOpen] = useState(false);
 
     // 与上游一致：数据一次取全，搜索/筛选/排序都在浏览器端算（见 model-list.ts）。
@@ -67,14 +68,15 @@ function ModelsPageComponent(): JSX.Element {
 
     useEffect(() => {
         dispatch(getModelsAsync());
+        setIsMounted(true);
     }, []);
 
     useEffect(() => {
         const pages = Math.ceil(filteredModels.length / updatedQuery.pageSize);
-        if (!fetching && pages && updatedQuery.page > pages) {
+        if (isMounted && !fetching && pages && updatedQuery.page > pages) {
             setQuery({ ...updatedQuery, page: 1 });
         }
-    }, [fetching, filteredModels.length, updatedQuery.page, updatedQuery.pageSize]);
+    }, [isMounted, fetching, filteredModels.length, updatedQuery.page, updatedQuery.pageSize]);
 
     const onSelectAll = useCallback(() => {
         dispatch(selectionActions.selectResources(
@@ -125,9 +127,9 @@ function ModelsPageComponent(): JSX.Element {
                 }}
                 onImportModel={() => setImportOpen(true)}
             />
-            { fetching && !bulkFetching ? (
+            { !isMounted || (fetching && !bulkFetching) ? (
                 <div className='cvat-empty-models-list'>
-                    <Spin size='large' className='cvat-spinner' />
+                    <Spin delay={150} size='large' className='cvat-spinner' />
                 </div>
             ) : content }
 

@@ -37,7 +37,7 @@ export default function RequestsPageComponent(): JSX.Element {
         <div className='cvat-requests-page'>
             { fetching ? (
                 <div>
-                    <Spin size='large' className='cvat-spinner' />
+                    <Spin delay={150} size='large' className='cvat-spinner' />
                 </div>
             ) : content }
         </div>

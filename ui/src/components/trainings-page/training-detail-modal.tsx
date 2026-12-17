@@ -15,12 +15,12 @@ import dayjs from 'dayjs';
 import { getCore } from 'cvat-core-wrapper';
 import i18n from 'i18n';
 import { markKey } from 'i18n/mark-key';
-import TrainingCurvesComponent from './training-curves';
 import { formatDuration } from './training-item';
 import {
     TrainingCurves, TrainingRun, TrainingStatus, isActive,
 } from './types';
 
+const TrainingCurvesComponent = React.lazy(() => import('./training-curves'));
 const core = getCore();
 
 const STATUS_META: Record<TrainingStatus, { text: string; color: string }> = {
@@ -50,6 +50,7 @@ export default function TrainingDetailModal(props: Readonly<Props>): JSX.Element
         initialTab,
     } = props;
     const { t } = useTranslation();
+    const curvesLoading = <div className='cvat-training-curves-empty'><Text type='secondary'>{t('Loading…')}</Text></div>;
     const [curves, setCurves] = useState<TrainingCurves | null>(null);
     const [log, setLog] = useState('');
     const [activeTab, setActiveTab] = useState('overview');
@@ -203,9 +204,11 @@ export default function TrainingDetailModal(props: Readonly<Props>): JSX.Element
                         {
                             key: 'curves',
                             label: t('Curves'),
-                            children: curves ?
-                                <TrainingCurvesComponent curves={curves} active={activeTab === 'curves'} /> :
-                                <div className='cvat-training-curves-empty'><Text type='secondary'>{t('Loading…')}</Text></div>,
+                            children: (
+                                <React.Suspense fallback={curvesLoading}>
+                                    {curves ? <TrainingCurvesComponent curves={curves} active={activeTab === 'curves'} /> : curvesLoading}
+                                </React.Suspense>
+                            ),
                         },
                         {
                             key: 'log',

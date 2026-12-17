@@ -91,7 +91,8 @@ export function useCardHeightHOC(params: ICardHeightHOC): () => string {
 
     return (): string => {
         const [height, setHeight] = useState('auto');
-        useEffect(() => {
+        // Measure before paint so newly mounted cards never flash at their intrinsic height.
+        useLayoutEffect(() => {
             const resize = (): void => {
                 const container = window.document.getElementsByClassName(containerClassName)[0];
                 const siblings = siblingClassNames.map(

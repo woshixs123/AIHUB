@@ -77,6 +77,8 @@ Linux 和 WSL 也可使用 `python3 run.py`。首次运行若缺少根目录的 
 
 Nginx 直接托管 `ui/dist`，运行配置、日志和 PID 位于 `.cache/native-nginx`。更改根目录的 `.env` 后重启即可。需要强制重建时运行 `python run.py --rebuild`。已准备好依赖和前端产物时可用 `python run.py --skip-sync --skip-build`。
 
+默认显示启动进度、耗时和访问地址，准备步骤失败时会打印该步骤的完整输出。需要查看构建明细、目录路径和后端请求日志时，运行 `python run.py --verbose`。
+
 首次创建管理员可在另一窗口进入 `server` 目录执行 `uv run aihub createsuperuser`。需要补齐内置权重时执行 `uv run aihub fetch-builtin`。
 
 ## 配置
@@ -144,6 +146,8 @@ Docker Desktop 的 `builder.gc.defaultKeepStorage` 用于[构建缓存定期回�
 cd server && uv run aihub run      # 后端 8091，改代码需重启
 npm run dev:ui                     # 前端 5173，代理 /api 与 /static 到 8091
 ```
+
+日常修改界面用 `npm run dev:ui` 热更新。正式构建用 `npm run build`，统一检查 UI 与三个子包，增量信息保存在 `.cache/typescript`。仅检查类型可运行 `npm run typecheck`。
 
 首次需训练依赖时执行 `cd server && uv sync --extra train`。提交前门禁：`ruff check`、`pytest`、`npm run build`（含 i18n 校验）、`npm run api:check`。
 

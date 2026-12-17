@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: MIT
 
-@import 'base';
-@import '../../styles';
+@use 'base' as *;
+@use '../../styles' as *;
 
 .cvat-profile-page {
     height: 100%;

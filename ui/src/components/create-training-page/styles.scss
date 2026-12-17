@@ -1,4 +1,4 @@
-@import 'base';
+@use 'base' as *;
 
 // 创建训练页。外壳（cvat-create-work-form-wrapper / cvat-title）来自全局样式，
 // 这里只补「内容卡片」「字段排布」「模型下拉行」三块局部规则。

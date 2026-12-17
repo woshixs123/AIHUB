@@ -549,13 +549,13 @@ def cmd_run(args: argparse.Namespace) -> int:
     # uvicorn 的 worker 子进程要能 import app，工作目录必须在 server/
     os.chdir(BACKEND_DIR)
 
-    info(f"监听 http://{host}:{port}  workers={workers}  reload={reload}")
-    info(f"OpenAPI 文档 http://{host}:{port}{settings.api_prefix}/docs")
-    # 容器里 8091 只在 compose 网络内，用户从 ui(nginx) 的对外端口进；未配置反向代理端口时显示后端端口。
-    url = access_url(None if in_container() else port)
-    if url:
-        info(f"用户访问 {url}")
-    print(flush=True)
+    if not args.quiet:
+        info(f"监听 http://{host}:{port}  workers={workers}  reload={reload}")
+        info(f"OpenAPI 文档 http://{host}:{port}{settings.api_prefix}/docs")
+        url = access_url(None if in_container() else port)
+        if url:
+            info(f"用户访问 {url}")
+        print(flush=True)
 
     uvicorn.run(
         "app.main:app",
@@ -563,7 +563,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         port=port,
         workers=workers,
         reload=reload,
-        log_level="debug" if settings.debug else "info",
+        log_level="warning" if args.quiet else ("debug" if settings.debug else "info"),
     )
     return 0
 
@@ -902,6 +902,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--port", type=int, help="监听端口（默认取 AIHUB_PORT）")
     p_run.add_argument("--workers", type=int, help="进程数（默认取 AIHUB_WORKERS）")
     p_run.add_argument("--reload", action="store_true", help="代码变更自动重载（仅开发用）")
+    p_run.add_argument(
+        "--quiet", action="store_true", help="省略启动信息和访问日志，保留警告和错误"
+    )
     p_run.set_defaults(func=cmd_run)
 
     p_super = sub.add_parser(

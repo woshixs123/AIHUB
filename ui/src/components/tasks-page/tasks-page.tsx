@@ -134,9 +134,9 @@ function TasksPageComponent(props: Readonly<Props>): JSX.Element {
                 selectedCount={selectedCount}
                 onSelectAll={onSelectAll}
             />
-            { fetching && !bulkFetching && (!isMounted || !count) ? (
+            { !isMounted || (fetching && !bulkFetching) ? (
                 <div className='cvat-empty-tasks-list'>
-                    <Spin size='large' className='cvat-spinner' />
+                    <Spin delay={150} size='large' className='cvat-spinner' />
                 </div>
             ) : content }
         </div>

@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-@import '../../styles';
+@use '../../styles' as *;
 
 $heading-font: 'Sora', sans-serif;
 $signing-font: 'Roboto Flex', sans-serif;

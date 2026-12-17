@@ -9,7 +9,8 @@ import { AnnotationActionTypes } from 'actions/annotation-actions';
 import { JobsActionTypes } from 'actions/jobs-actions';
 import { AuthActionTypes } from 'actions/auth-actions';
 import { BoundariesActionTypes } from 'actions/boundaries-actions';
-import { Canvas, CanvasMode } from 'cvat-canvas-wrapper';
+import type { Canvas } from 'cvat-canvas-wrapper';
+import { Mode as CanvasMode } from 'aihub-canvas/src/typescript/canvasModel';
 import { Canvas3d } from 'cvat-canvas3d-wrapper';
 import {
     DimensionType, JobStage, Label, LabelType, ObjectType, ShapeType,
@@ -283,7 +284,7 @@ export default (state = defaultState, action: AnyAction): AnnotationState => {
                 },
                 canvas: {
                     ...state.canvas,
-                    instance: job.dimension === DimensionType.DIMENSION_2D ? new Canvas() : new Canvas3d(),
+                    instance: job.dimension === DimensionType.DIMENSION_2D ? new action.payload.Canvas2D() : new Canvas3d(),
                 },
                 colors,
                 workspace: isReview && job.dimension === DimensionType.DIMENSION_2D ?

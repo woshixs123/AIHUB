@@ -106,9 +106,9 @@ export default function ProjectsPageComponent(): JSX.Element {
                 selectedCount={selectedCount}
                 onSelectAll={onSelectAll}
             />
-            { fetching && !bulkFetching && (!isMounted || !count) ? (
+            { !isMounted || (fetching && !bulkFetching) ? (
                 <div className='cvat-empty-project-list'>
-                    <Spin size='large' className='cvat-spinner' />
+                    <Spin delay={150} size='large' className='cvat-spinner' />
                 </div>
             ) : content }
         </div>

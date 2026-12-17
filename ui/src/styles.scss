@@ -3,7 +3,8 @@
 //
 // SPDX-License-Identifier: MIT
 
-@import './base';
+@forward './base';
+@use './base' as *;
 
 hr {
     border: none;

@@ -1,4 +1,4 @@
-@import 'base';
+@use 'base' as *;
 
 // 训练页：顶栏 + 卡片网格 + 分页。容器上的 @include cvat-resource-page 提供高度/滚动/
 // 背景，是卡片网格能正常撑开的前提（与 models-page 同款）。
@@ -151,7 +151,7 @@
     margin-top: $grid-unit-size;
 
     .cvat-training-advanced-list {
-        margin-top: $grid-unit-size / 2;
+        margin-top: $grid-unit-size * 0.5;
     }
 }
 

@@ -38,7 +38,7 @@ function TrainingsPage(): JSX.Element {
     const isAdmin = !!user?.isStaff;
     const [runs, setRuns] = useState<TrainingRun[]>([]);
     const [count, setCount] = useState(0);
-    const [fetching, setFetching] = useState(false);
+    const [fetching, setFetching] = useState(true);
     const [query, setQuery] = useState<TrainingsQuery>({
         page: 1,
         pageSize: 10,
@@ -275,7 +275,7 @@ function TrainingsPage(): JSX.Element {
             )}
             { fetching && !runs.length ? (
                 <div className='cvat-empty-trainings-list'>
-                    <Spin size='large' className='cvat-spinner' />
+                    <Spin delay={150} size='large' className='cvat-spinner' />
                 </div>
             ) : content }
 

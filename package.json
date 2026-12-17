@@ -1,6 +1,6 @@
 {
   "name": "aihub",
-  "version": "0.0.15beta",
+  "version": "0.0.16beta",
   "private": true,
   "packageManager": "npm@11.20.0",
   "description": "AIHUB - 图片标注 + YOLO 训练一体化平台（仿 CVAT，server + ui）",
@@ -13,8 +13,8 @@
   ],
   "scripts": {
     "dev:ui": "npm run dev -w aihub-ui",
-    "build": "npm run build -w aihub-data && npm run build -w aihub-core && npm run build -w aihub-canvas && npm run build -w aihub-ui",
-    "typecheck": "npm run typecheck -ws --if-present",
+    "build": "npm run build -w aihub-ui",
+    "typecheck": "tsc -p ui",
     "api:check": "node scripts/api-check.mjs"
   },
   "allowScripts": {
