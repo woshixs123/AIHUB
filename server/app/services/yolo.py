@@ -627,7 +627,7 @@ async def export_dataset(
     multi_task = source_type == "project" and len({r["task_id"] for r in rows}) > 1
     # 多任务项目必须把 task{id} 放进文件名而不是子目录：ultralytics 只会按 data.yaml
     # 的 images/train、images/val 找图，写成 images/task{id}/... 会直接报 images not found。
-    used_paths: set[str] = set()
+    used_paths: set[tuple[str, str]] = set()
     link_stats = _LinkStats()
     manifest_frames: list[dict] = []
     shape_count = 0
@@ -652,10 +652,12 @@ async def export_dataset(
         ext = Path(base).suffix or ".jpg"
         prefix = f"task{row['task_id']}_" if multi_task else ""
         rel_name = f"{prefix}{stem}{ext}"
-        key = f"{split}/{rel_name}"
-        if key in used_paths:
-            rel_name = f"{prefix}{row['frame']:06d}_{stem}{ext}"
-            key = f"{split}/{rel_name}"
+        key = (split, Path(rel_name).stem.casefold())
+        suffix = 0
+        while key in used_paths:
+            suffix += 1
+            rel_name = f"{prefix}{row['frame']:06d}_{suffix}_{stem}{ext}"
+            key = (split, Path(rel_name).stem.casefold())
         used_paths.add(key)
 
         img_rel = Path(split) / rel_name
@@ -698,6 +700,7 @@ async def export_dataset(
                 "task_id": row["task_id"],
                 "job_id": row["job_id"],
                 "frame": row["frame"],
+                "original_name": asset.name,
                 "image": str(img_rel).replace("\\", "/"),
                 "label": str(lbl_rel).replace("\\", "/"),
                 "split": split,
@@ -939,7 +942,9 @@ def _label_for_image(
     for cand in candidates:
         if cand.exists():
             return cand
-    matches = txt_index.get(image.stem)
+    matches = txt_index.get(image.stem, [])
+    if len(matches) > 1:
+        raise DatasetError("dataset.ambiguous", name=image.name)
     return matches[0] if matches else None
 
 
@@ -1132,6 +1137,61 @@ class ImportAnnotationsResult:
     unmatched_files: int
 
 
+def _annotation_pairs(work, assets, label_files, task_id):
+    """CVAT bindings.match_frame / match_frame_fuzzy with unique suffixes only."""
+    def parts(name):
+        path = Path(name.replace("\\", "/")).with_suffix("")
+        return tuple(p.casefold() for p in path.parts)
+
+    def relative(key):
+        for i, part in enumerate(key):
+            if part in ("images", "labels"):
+                return key[i + 1:]
+        return key
+
+    exact, suffix, by_frame = {}, {}, {}
+    for asset in assets:
+        by_frame[asset.frame] = asset
+        key = parts(asset.name)
+        exact.setdefault(key, set()).add(asset.frame)
+        for i in range(len(key)):
+            suffix.setdefault(key[i:], set()).add(asset.frame)
+
+    exported = {}
+    manifest = work / "manifest.json"
+    if manifest.is_file():
+        try:
+            body = json.loads(manifest.read_text(encoding="utf8"))
+            for row in body.get("frames", []):
+                if row.get("task_id") != task_id:
+                    continue
+                asset = by_frame[row["frame"]]
+                if row.get("original_name", asset.name) != asset.name:
+                    raise ValueError
+                exported.setdefault(parts(row["label"]), set()).add(asset.frame)
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise DatasetError("dataset.ambiguous", name="manifest.json") from exc
+
+    assigned = set()
+    for txt in label_files:
+        path = txt.relative_to(work).as_posix()
+        key = parts(path)
+        tail = relative(key)
+        matches = exported.get(tail) or exact.get(key) or exact.get(("images", *tail))
+        if not matches:
+            for i in range(len(tail)):
+                matches = suffix.get(tail[i:])
+                if matches:
+                    break
+        if not matches:
+            yield txt, None
+            continue
+        if len(matches) != 1 or assigned.intersection(matches):
+            raise DatasetError("dataset.ambiguous", name=path)
+        assigned.update(matches)
+        yield txt, next(iter(matches))
+
+
 async def import_annotations_zip(
     db: AsyncSession,
     *,
@@ -1179,21 +1239,15 @@ async def import_annotations_zip(
             ordered = [lb.id for lb in labels]
             label_ids = {i: lid for i, lid in enumerate(ordered)}
 
-        # 帧号 ← 文件名（不含扩展名）
         assets = list(await db.scalars(select(Asset).where(Asset.task_id == task.id)))
-        frame_by_stem: dict[str, int] = {}
-        for asset in assets:
-            frame_by_stem.setdefault(Path(asset.name).stem.lower(), asset.frame)
-
         jobs = list(await db.scalars(select(Job).where(Job.task_id == task.id)))
         if job_id is not None:
             jobs = [j for j in jobs if j.id == job_id]
 
-        by_stem = {p.stem.lower(): p for p in label_files}
         matched: dict[int, list[LabeledShape]] = {}
         unmatched = 0
-        for stem, txt in by_stem.items():
-            frame = frame_by_stem.get(stem)
+        assets_by_frame = {a.frame: a for a in assets}
+        for txt, frame in _annotation_pairs(work, assets, label_files, task.id):
             if frame is None:
                 unmatched += 1
                 continue
@@ -1214,7 +1268,7 @@ async def import_annotations_zip(
                 if label_id is None:
                     continue
                 # 归一化坐标 → 绝对像素
-                asset = next((a for a in assets if a.frame == frame), None)
+                asset = assets_by_frame.get(frame)
                 w = (asset.width if asset else None) or 0
                 h = (asset.height if asset else None) or 0
                 if not (w and h):

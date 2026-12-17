@@ -34,17 +34,13 @@ from app.api.deps import CurrentUser, DbSession
 from app.core.config import settings
 from app.core.i18n import api_error, api_error_from, translate
 from app.models import Request as LongTask
-from app.services import backup
+from app.services import backup, uploads
 from app.services.access import get_visible_project, get_visible_task
 
 router = APIRouter(tags=["backup"])
 
 # 分块上传的暂存目录：{data_root}/tmp/backups/user{id}/{file_id}.bin
 TUS_ROOT = Path(settings.data_root) / "tmp" / "backups"
-
-# 与上游 _base_tus_headers 的必需项对齐（同源部署用不到 CORS 那几条）
-_TUS_HEADERS = {"Tus-Resumable": "1.0.0", "Tus-Version": "1.0.0", "Cache-Control": "no-store"}
-
 
 def _safe_filename(name: str) -> str:
     """上传文件名只取 basename 并过滤 Windows 非法字符，避免路径穿越。"""
@@ -57,13 +53,6 @@ def _tus_path(user_id: int, file_id: str) -> Path:
     return TUS_ROOT / f"user{user_id}" / f"{file_id}.bin"
 
 
-def _tus_response(status_code: int, extra: dict[str, str] | None = None) -> Response:
-    headers = dict(_TUS_HEADERS)
-    if extra:
-        headers.update(extra)
-    return Response(status_code=status_code, headers=headers)
-
-
 def _init_tus(user: CurrentUser, *, suffix: str) -> Response:
     """``UploadMixin.init_tus_upload``：建一个上传会话并返回 Location。"""
     file_id = uuid4().hex
@@ -72,7 +61,7 @@ def _init_tus(user: CurrentUser, *, suffix: str) -> Response:
     path.write_bytes(b"")
 
     api_prefix = settings.api_prefix.rstrip("/")
-    return _tus_response(
+    return uploads.response(
         status.HTTP_201_CREATED,
         {
             "Location": f"{api_prefix}/{suffix}/{file_id}",
@@ -87,30 +76,9 @@ async def _append_tus_chunk(
     file_id: str, request: Request, user: CurrentUser
 ) -> Response:
     """``UploadMixin.append_tus_chunk``：HEAD 查偏移，PATCH 追加分块。"""
-    path = _tus_path(user.id, file_id)
-    if not path.parent.is_dir():
-        return _tus_response(status.HTTP_404_NOT_FOUND)
-
-    offset = path.stat().st_size if path.is_file() else 0
-    if request.method == "HEAD":
-        return _tus_response(status.HTTP_200_OK, {"Upload-Offset": str(offset)})
-
-    if not path.is_file():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.touch()
-
-    chunk_offset = int(request.headers.get("Upload-Offset") or 0)
-    if chunk_offset != offset:
-        # tus 要求偏移不一致时返回 409
-        return _tus_response(status.HTTP_409_CONFLICT, {"Upload-Offset": str(offset)})
-
-    body = await request.body()
-    with path.open("ab") as handle:
-        handle.write(body)
-
-    return _tus_response(
-        status.HTTP_204_NO_CONTENT, {"Upload-Offset": str(offset + len(body))}
-    )
+    if not re.fullmatch(r"[0-9a-f]{32}", file_id):
+        return uploads.response(404)
+    return await uploads.append(_tus_path(user.id, file_id), request)
 
 
 def _failed_request(
@@ -396,7 +364,7 @@ async def import_task_backup(request: Request, db: DbSession, user: CurrentUser)
         if stale.is_dir():
             for item in stale.glob("*.bin"):
                 item.unlink(missing_ok=True)
-        return Response(status_code=status.HTTP_201_CREATED, headers=_TUS_HEADERS)
+        return Response(status_code=status.HTTP_201_CREATED, headers=uploads.HEADERS)
     return await _import(db, user, request, target_type="task")
 
 
@@ -411,7 +379,7 @@ async def import_project_backup(request: Request, db: DbSession, user: CurrentUs
         if stale.is_dir():
             for item in stale.glob("*.bin"):
                 item.unlink(missing_ok=True)
-        return Response(status_code=status.HTTP_201_CREATED, headers=_TUS_HEADERS)
+        return Response(status_code=status.HTTP_201_CREATED, headers=uploads.HEADERS)
     return await _import(db, user, request, target_type="project")
 
 

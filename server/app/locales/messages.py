@@ -345,6 +345,46 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "仅支持 type=chunk",
         "en": "Only type=chunk is supported",
     },
+    "upload.space": {
+        "zh": "磁盘空间不足，可用 {free} MiB，写入并保留安全空间需要 {need} MiB",
+        "en": "Insufficient storage. Available {free} MiB, required including reserve {need} MiB",
+    },
+    "upload.limit": {
+        "zh": "文件大小、图片像素或压缩包容量超限，请检查 {name}",
+        "en": "Size, pixel or archive limit exceeded for {name}",
+    },
+    "upload.invalid": {
+        "zh": "图片或 ZIP 文件无效，请检查 {name}",
+        "en": "Invalid image or ZIP file {name}",
+    },
+    "upload.encrypted": {
+        "zh": "请先解密压缩包，受保护的文件为 {name}",
+        "en": "Decrypt the archive before uploading {name}",
+    },
+    "upload.empty": {
+        "zh": "未找到可用图片，请检查图片格式和压缩包内容",
+        "en": "No supported images found. Check the formats and archive contents.",
+    },
+    "upload.duplicate": {
+        "zh": "文件路径重复，请检查 {name}",
+        "en": "Duplicate path {name}",
+    },
+    "upload.incomplete": {
+        "zh": "上传尚未完成，请继续上传 {name}",
+        "en": "Upload incomplete for {name}",
+    },
+    "upload.order": {
+        "zh": "图片清单或上传顺序与实际文件不一致，请检查 {name}",
+        "en": "Manifest or upload order mismatch for {name}",
+    },
+    "upload.summary": {
+        "zh": "已导入 {count} 张图片，跳过 {skipped} 个文件（含 {nested} 个内嵌压缩包），创建 {jobs} 个作业",
+        "en": "Imported {count} images, skipped {skipped} files including {nested} nested archives, created {jobs} jobs",
+    },
+    "dataset.ambiguous": {
+        "zh": "无法唯一匹配标注文件 {name}，请检查目录结构和同名图片",
+        "en": "Cannot uniquely match {name}. Check directory structure and duplicate image names.",
+    },
     "data.invalid_options": {
         "zh": "请检查任务数据或参数（{field}）",
         "en": "Check task data or option ({field})",

@@ -19,7 +19,7 @@ import { StorageLocation } from 'cvat-core-wrapper';
 import LabelsEditor from 'components/labels-editor/labels-editor';
 import FileManagerComponent, { Files } from 'components/file-manager/file-manager';
 import { RemoteFile } from 'components/file-manager/remote-browser';
-import { getFileContentType, getContentTypeRemoteFile, getFileNameFromPath } from 'utils/files';
+import { getContentTypeRemoteFile, getFileNameFromPath } from 'utils/files';
 
 import { formFieldsError } from 'utils/validation';
 import BasicConfigurationForm, { BaseConfiguration } from './basic-configuration-form';
@@ -39,12 +39,6 @@ export interface CreateTaskData {
     labels: any[];
     files: Files;
     activeFileManagerTab: TabName;
-}
-
-enum SupportedShareTypes {
-    IMAGE = 'image',
-    DIR = 'DIR',
-    VIDEO = 'video',
 }
 
 interface Props {
@@ -98,57 +92,16 @@ const defaultState: State = {
 
 // 函数而不是常量：类组件拿不到 useTranslation，但至少在每次校验/渲染时按当前语言取，
 // 不会把 import 时刻的语言固定下来。
-const uploadFileErrorMessages = (): { one: string; multi: string } => ({
-    one: i18n.t('Upload images or a ZIP archive of images'),
-    multi: i18n.t('Wrong list of files. You can upload one or more videos. '),
-});
-
-function receiveExtensions(files: RemoteFile[]): string[] {
-    const fileTypes = files.filter((file: RemoteFile) => file.name.includes('.'))
-        .map((file: RemoteFile) => `.${file.name.split('.').pop()}`);
-    return fileTypes;
-}
-
-function checkFiles(files: RemoteFile[], type: SupportedShareTypes, baseError: string): string {
-    const erroredFiles = files.filter(
-        (it) => it.mimeType !== type,
-    );
-    if (erroredFiles.length !== 0) {
-        const unsupportedTypes = receiveExtensions(erroredFiles);
-        const extensionList = Array.from(new Set(unsupportedTypes));
-        return extensionList.length ?
-        i18n.t('{{baseError}} Found unsupported types: {{types}}. ', { baseError, types: extensionList.join(', ') }) :
-        baseError;
+function validateTaskFiles(files: string[], many: boolean, isImage: (name: string, index: number) => boolean): string {
+    const manifests = files.filter((name) => /\.jsonl$/i.test(name));
+    const count = files.length - manifests.length;
+    if (manifests.length <= (many ? 0 : 1) && (!files.length || count > 0) &&
+        files.every((name, index) => /\.jsonl$/i.test(name) ||
+            (/\.zip$/i.test(name) ? (many || count === 1) : isImage(name, index)))) {
+        return '';
     }
-    return '';
-}
-
-function validateRemoteFiles(remoteFiles: RemoteFile[], many: boolean): string {
-    let uploadFileErrorMessage = '';
-    const regFiles = remoteFiles.filter((file) => file.type === 'REG');
-    const excludedManifests = regFiles.filter((file) => !file.key.endsWith('.jsonl'));
-    if (!many && excludedManifests.length > 1) {
-        uploadFileErrorMessage = checkFiles(
-            excludedManifests,
-            SupportedShareTypes.IMAGE,
-            uploadFileErrorMessages().one,
-        );
-    } else if (many) {
-        uploadFileErrorMessage = checkFiles(
-            regFiles,
-            SupportedShareTypes.VIDEO,
-            uploadFileErrorMessages().multi,
-        );
-    }
-    return uploadFileErrorMessage;
-}
-
-function filterFiles(remoteFiles: RemoteFile[], many: boolean): RemoteFile[] {
-    if (many) {
-        return remoteFiles.filter((file: RemoteFile) => file.mimeType === 'video');
-    }
-
-    return remoteFiles;
+    return many ? i18n.t('Select images or ZIP archives. Each file creates a separate task.') :
+        i18n.t('Select one or more images or a single ZIP archive of images.');
 }
 
 class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps, State> {
@@ -189,9 +142,7 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
     private validateFiles = (): boolean => {
         const { activeFileManagerTab, files } = this.state;
 
-        const totalLen = Object.keys(files).reduce((acc, key: string) => acc + files[(key as TabName)].length, 0);
-
-        return !!totalLen;
+        return files[activeFileManagerTab].length > 0 && !this.state.uploadFileErrorMessage;
     };
 
     private startLoading = (): void => {
@@ -245,6 +196,7 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
     private changeFileManagerTab = (value: TabName): void => {
         this.setState({
             activeFileManagerTab: value,
+            uploadFileErrorMessage: '',
         });
     };
 
@@ -253,99 +205,35 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
     };
 
     private handleUploadLocalFiles = (uploadedFiles: File[]): void => {
-        const { many } = this.props;
-        const { files } = this.state;
-
-        let uploadFileErrorMessage = '';
-
-        const excludedManifests = uploadedFiles.filter((x: File) => !x.name.endsWith('.jsonl'));
-        if (!many && excludedManifests.length > 1) {
-            uploadFileErrorMessage = excludedManifests.every((it) => (
-                getFileContentType(it) === SupportedShareTypes.IMAGE
-            )) ? '' : uploadFileErrorMessages().one;
-        } else if (many) {
-            uploadFileErrorMessage = excludedManifests.every(
-                (it) => getFileContentType(it) === SupportedShareTypes.VIDEO,
-            ) ? '' : uploadFileErrorMessages().multi;
-        }
-
-        this.setState({
+        const uploadFileErrorMessage = validateTaskFiles(
+            uploadedFiles.map((file) => file.name), this.props.many,
+            (name) => /\.(jpe?g|png|bmp|webp|tiff?)$/i.test(name),
+        );
+        this.setState(({ files }) => ({
             uploadFileErrorMessage,
-        });
-
-        if (!uploadFileErrorMessage) {
-            this.setState({
-                files: {
-                    ...files,
-                    local: uploadedFiles,
-                },
-            });
-        }
+            files: { ...files, local: uploadFileErrorMessage ? [] : uploadedFiles },
+        }));
     };
 
     private handleUploadRemoteFiles = (urls: string[]): void => {
-        const { many } = this.props;
-
-        const { files } = this.state;
-        const { length } = urls;
-
-        let uploadFileErrorMessage = '';
-
-        try {
-            if (!many && length > 1) {
-                let index = 0;
-                while (index < length) {
-                    const isImageFile = getContentTypeRemoteFile(urls[index]) === 'image';
-                    if (!isImageFile) {
-                        uploadFileErrorMessage = uploadFileErrorMessages().one;
-                        break;
-                    }
-                    index++;
-                }
-            } else if (many) {
-                let index = 0;
-                while (index < length) {
-                    const isVideoFile = getContentTypeRemoteFile(urls[index]) === 'video';
-                    if (!isVideoFile) {
-                        uploadFileErrorMessage = uploadFileErrorMessages().multi;
-                        break;
-                    }
-                    index++;
-                }
-            }
-        } catch (err) {
-            uploadFileErrorMessage = i18n.t('Could not process: {{error}}', { error: err as any });
-        }
-
-        this.setState({
+        const uploadFileErrorMessage = validateTaskFiles(
+            urls, this.props.many, (url) => getContentTypeRemoteFile(url) === 'image',
+        );
+        this.setState(({ files }) => ({
             uploadFileErrorMessage,
-        });
-
-        if (!uploadFileErrorMessage) {
-            this.setState({
-                files: {
-                    ...files,
-                    remote: urls,
-                },
-            });
-        }
+            files: { ...files, remote: uploadFileErrorMessage ? [] : urls },
+        }));
     };
 
     private handleUploadShareFiles = (shareFiles: RemoteFile[]): void => {
-        const { files } = this.state;
-        const { many } = this.props;
-        const uploadFileErrorMessage = validateRemoteFiles(shareFiles, many);
-        const filteredFiles = filterFiles(shareFiles, many);
-        this.setState({ uploadFileErrorMessage });
-
-        if (!uploadFileErrorMessage) {
-            this.setState({
-                files: {
-                    ...files,
-                    share: filteredFiles.map((it) => it.key),
-                },
-            });
-        }
+        const uploadFileErrorMessage = validateTaskFiles(
+            shareFiles.map((file) => file.name), this.props.many,
+            (name, index) => shareFiles[index].type === 'DIR' || /\.(jpe?g|png|bmp|webp|tiff?)$/i.test(name),
+        );
+        this.setState(({ files }) => ({
+            uploadFileErrorMessage,
+            files: { ...files, share: uploadFileErrorMessage ? [] : shareFiles.map((file) => file.key) },
+        }));
     };
 
     private editor = React.createRef<LabelsEditor>();
@@ -639,7 +527,7 @@ class CreateTaskContent extends React.PureComponent<Props & RouteComponentProps,
 
     private renderBasicBlock(): JSX.Element {
         const { many } = this.props;
-        const exampleMultiTaskName = many ? this.getTaskName(0, 'local', 'fileName.mp4') : '';
+        const exampleMultiTaskName = many ? this.getTaskName(0, 'local', 'images.zip') : '';
 
         return (
             <Col span={24}>

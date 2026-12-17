@@ -65,6 +65,12 @@ class Settings(BaseSettings):
 
     # ---- 本地图片存储（局域网：图片单份、内容寻址去重）----
     # 物理布局：{data_root}/images/{sha256[:2]}/{sha256}.{ext}
+    upload_max_bytes: int = 21474836480
+    upload_image_bytes: int = 536870912
+    upload_zip_bytes: int = 53687091200
+    upload_zip_members: int = 200000
+    upload_min_free_bytes: int = 10737418240
+    upload_ttl_hours: int = 24
     chunk_cache_bytes: int = 2 * 1024**3
     chunk_cache_min_free_bytes: int = 10 * 1024**3
     data_root: str = str(BACKEND_DIR / "data")

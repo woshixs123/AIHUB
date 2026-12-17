@@ -8,13 +8,14 @@ import shutil
 import tempfile
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager, suppress
+from contextlib import suppress
 from pathlib import Path
 
 from PIL import Image, ImageOps
 
 from app.core.config import settings
 from app.models import Asset, Job, Task
+from app.services.file_lock import file_lock as _lock
 from app.services.storage import resolve_path
 
 _pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="image-chunk")
@@ -22,21 +23,6 @@ _pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="image-chunk")
 
 def _root() -> Path:
     return Path(settings.data_root) / "cache" / "chunks"
-
-
-@contextmanager
-def _lock(root: Path, name: str):
-    # Lock a bounded set of files. Kernel locks are released on process exit.
-    with (root / name).open("a+b") as handle:
-        if os.name == "nt":
-            import msvcrt
-
-            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        yield
 
 
 _encoders = ThreadPoolExecutor(max_workers=4, thread_name_prefix="image-encode")

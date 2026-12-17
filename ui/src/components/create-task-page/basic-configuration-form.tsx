@@ -118,7 +118,7 @@ export default class BasicConfigurationForm extends React.PureComponent<Props> {
                                 </ul>
                                 {i18n.t('Example:')}&nbsp;
                                 <i>
-                                    {exampleMultiTaskName || i18n.t('Task name 1 - video_1.mp4')}
+                                    {exampleMultiTaskName || i18n.t('Task name 1 - images.zip')}
                                 </i>
                             </>
                         )}

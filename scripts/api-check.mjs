@@ -88,7 +88,7 @@ const UNUSED_ALLOW = new Map([
     ['/api/openapi.json', 'FastAPI 自带的 OpenAPI 文档'],
     ['/api/docs', 'Swagger UI'],
     ['/api/redoc', 'ReDoc'],
-    ['/api/tus', 'tus 分片协议未实现，前端走一次性 multipart 上传'],
+    ['/api/tasks/{p}/data/{p}', 'tus-js-client 根据创建响应中的 Location 动态调用 HEAD 和 PATCH'],
     ['/api/events', '事件上报空桩（前端不发）'],
     ['/api/webhooks', '按产品决策不做 webhook，仅保留空桩'],
     ['/api/webhooks/{p}', '按产品决策不做 webhook，仅保留空桩'],

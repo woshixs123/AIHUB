@@ -12,6 +12,7 @@ import {
 import { filterNull } from 'utils/filter-null';
 import { ThunkDispatch, ThunkAction } from 'utils/redux';
 import i18n from 'i18n';
+import notification from 'antd/lib/notification';
 
 import { ResourceUpdateTypes } from 'utils/enums';
 import { getInferenceStatusAsync } from './models-actions';
@@ -270,9 +271,9 @@ ThunkAction {
             serverFiles: string[];
             remoteFiles: string[];
         } = {
-            clientFiles: data.files.local,
-            serverFiles: data.files.share,
-            remoteFiles: data.files.remote,
+            clientFiles: data.activeFileManagerTab === 'local' ? data.files.local : [],
+            serverFiles: data.activeFileManagerTab === 'share' ? data.files.share : [],
+            remoteFiles: data.activeFileManagerTab === 'remote' ? data.files.remote : [],
         };
 
         const taskInstance = new cvat.classes.Task(description);
@@ -280,6 +281,9 @@ ThunkAction {
             const savedTask = await taskInstance.save(extras, {
                 updateStatusCallback(updateData: Request | UpdateStatusData) {
                     let { message } = updateData;
+                    if (updateData.status === RQStatus.FINISHED && message) {
+                        notification.success({ message });
+                    }
                     const { status, progress } = updateData;
                     let helperMessage = '';
                     if (!message) {

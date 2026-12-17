@@ -19,14 +19,15 @@ interface Props {
 export default function LocalFiles(props: Props): JSX.Element {
     const { files, onUpload, many } = props;
     const { t } = useTranslation();
-    // 上游这里由调用方传 hint=UploadFileHints.{multi,one}（create-task-content.tsx）
-    const hintText = many ? t('You can upload one or more videos') :
-        t('Upload images or a ZIP archive of images');
+    const hintText = many ? t('Select images or ZIP archives. Each file creates a separate task.') :
+        t('Select one or more images or a single ZIP archive of images.');
 
     return (
         <>
             <Upload.Dragger
                 multiple
+                accept={many ? '.jpg,.jpeg,.bmp,.png,.webp,.tif,.tiff,.zip' :
+                    '.jpg,.jpeg,.bmp,.png,.webp,.tif,.tiff,.zip,.jsonl'}
                 listType='text'
                 fileList={files as any[]}
                 showUploadList={
@@ -41,6 +42,8 @@ export default function LocalFiles(props: Props): JSX.Element {
                 </p>
                 <p className='ant-upload-text'>{t('Click or drag files to this area')}</p>
                 <p className='ant-upload-hint'>{ hintText }</p>
+                <p className='ant-upload-hint'>{t('Folders in ZIP archives are scanned. Nested archives are skipped.')}</p>
+                {!many && <p className='ant-upload-hint'>{t('Predefined order uses an optional JSONL manifest or ZIP entry order.')}</p>}
             </Upload.Dragger>
             {files.length >= 5 && (
                 <>

@@ -1,5 +1,9 @@
 {
-  "Upload images or a ZIP archive of images": "Upload images or a ZIP archive of images",
+  "Folders in ZIP archives are scanned. Nested archives are skipped.": "Folders in ZIP archives are scanned. Nested archives are skipped.",
+  "Predefined order uses an optional JSONL manifest or ZIP entry order.": "Predefined order uses an optional JSONL manifest or ZIP entry order.",
+  "Select one or more images or a single ZIP archive of images.": "Select one or more images or a single ZIP archive of images.",
+  "Select images or ZIP archives. Each file creates a separate task.": "Select images or ZIP archives. Each file creates a separate task.",
+  "Task name 1 - images.zip": "Task name 1 - images.zip",
   "Enter a name of 1 to 64 characters": "Enter a name of 1 to 64 characters",
   "Check the JSON syntax": "Check the JSON syntax",
   "Save and return": "Save and return",

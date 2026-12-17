@@ -171,7 +171,8 @@ async function chunkUpload(file: File, uploadConfig): Promise<{ uploadSentSize: 
                 return false;
             },
             onError(error) {
-                reject(error);
+                const detail = ((error as tus.DetailedError).originalResponse?.getUnderlyingObject() as any)?.data?.detail;
+                reject(typeof detail === 'string' ? new Error(detail) : error);
             },
             onProgress(bytesUploaded) {
                 if (onUpdate && Number.isInteger(totalSentSize) && Number.isInteger(totalSize)) {
@@ -1259,6 +1260,9 @@ async function createTask(
         totalSize += file.size;
     }
     delete taskDataSpec.client_files;
+    // CVAT TaskViewSet._sort_uploaded_files restores the pre-split order at finish.
+    const uploadOrder = taskDataSpec.sorting_method === 'predefined' && clientFiles.length ?
+        { upload_file_order: clientFiles.map((file: File) => file.name) } : {};
 
     const taskData = new FormData();
     for (const [key, value] of Object.entries(taskDataSpec)) {
@@ -1328,6 +1332,7 @@ async function createTask(
         }
     }
 
+    let uncertainFinish = false;
     let rqID = null;
     try {
         await Axios.post(`${backendAPI}/tasks/${response.data.id}/data`,
@@ -1356,14 +1361,26 @@ async function createTask(
         if (bulkFiles.length > 0) {
             await bulkUpload(response.data.id, bulkFiles);
         }
-        const dataResponse = await Axios.post(`${backendAPI}/tasks/${response.data.id}/data`,
-            taskDataSpec,
+        const finish = () => Axios.post(`${backendAPI}/tasks/${response.data.id}/data`,
+            { ...taskDataSpec, ...uploadOrder },
             {
                 ...params,
                 headers: { 'Upload-Finish': true },
             });
+        // Upload-Finish is idempotent. A lost response can follow a successful commit.
+        const dataResponse = await finish().catch((error) => {
+            const status = error.response?.status;
+            if (!status || status >= 500 || status === 408) {
+                uncertainFinish = true;
+                return finish();
+            }
+            throw error;
+        });
         rqID = dataResponse.data.rq_id;
     } catch (errorData) {
+        if (uncertainFinish) {
+            throw generateError(errorData);
+        }
         try {
             await deleteTask(response.data.id, params.org || null);
         } catch (_) {

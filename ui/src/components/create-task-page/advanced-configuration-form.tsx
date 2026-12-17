@@ -165,7 +165,6 @@ class AdvancedConfigurationForm extends React.PureComponent<Props> {
                         message: i18n.t('The field is required.'),
                     },
                 ]}
-                help={i18n.t('Specify how to sort images. It is not relevant for videos.')}
             >
                 <Radio.Group buttonStyle='solid' onChange={(e) => onChangeSortingMethod(e.target.value)}>
                     <Radio.Button value={SortingMethod.LEXICOGRAPHICAL} key={SortingMethod.LEXICOGRAPHICAL}>

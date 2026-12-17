@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections import defaultdict
 
@@ -15,7 +16,7 @@ from app.core.i18n import api_error
 from app.models import AnnotationGuide, Job, Project, Task
 from app.schemas.common import Page
 from app.schemas.engine import TaskCreate, TaskOut, TaskUpdate
-from app.services import chunks, previews, reclaim
+from app.services import chunks, previews, reclaim, uploads
 from app.services import guides as guide_storage
 from app.services import labels as label_service
 from app.services.access import require_users_exist
@@ -214,6 +215,7 @@ async def delete_task(task_id: int, db: DbSession, user: CurrentUser) -> None:
     await db.delete(task)
     await db.commit()
     # 缩略图随任务/作业删除：commit 之后再删文件，线程池执行，失败只记日志
+    await asyncio.to_thread(uploads.remove, [task_id])
     await chunks.remove([task_id])
     await previews.remove_previews("task", [task_id])
     await previews.remove_previews("job", job_ids)

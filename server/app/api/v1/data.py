@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import io
+import lzma
+import re
 import zipfile
+import zlib
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Request, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import Response
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
@@ -19,7 +22,7 @@ from app.api.deps import CurrentUser, DbSession
 from app.core.i18n import api_error, api_error_from, translate
 from app.models import Asset, Job, Task
 from app.models import Request as LongTask
-from app.services import chunks, share, storage, task_media
+from app.services import chunks, share, storage, task_media, uploads
 from app.services.access import get_visible_task, require_job
 
 router = APIRouter(tags=["data"])
@@ -46,50 +49,76 @@ async def _job_assets(job: Job, db: DbSession) -> list[Asset]:
     return list(result)
 
 
-async def _store_uploaded(task: Task, files: list, db: DbSession) -> int:
-    """把一批上传文件落盘并登记为 assets，返回新增帧数。
+def _ingest(folder, server_files, order, predefined):
+    report = share.Report()
+    local = uploads.pending(folder)
+    names = [name for name, _ in local] + server_files
+    media = [n for n in names if not n.lower().endswith(".jsonl")]
+    if len(media) > 1 and any(n.lower().endswith(".zip") for n in media):
+        raise api_error(400, "data.invalid_options", field="ZIP")
+    if order and predefined:
+        if (
+            not isinstance(order, list)
+            or not all(isinstance(n, str) for n in order)
+            or sorted(order) != sorted(n for n, _ in local)
+        ):
+            raise api_error(400, "upload.order", name="upload_file_order")
+        positions = {name: i for i, name in enumerate(order)}
+        local.sort(key=lambda entry: positions[entry[0]])
 
-    帧号按「当前 task.size 往后顺延」分配。CVAT 前端是按批串行发送的
-    （`Upload-Multiple` 每批一次 POST，await 完再发下一批），因此到达顺序
-    与帧顺序一致。
-    """
-    start_frame = task.size or 0
-    created = 0
+    def images():
+        for name, path in local:
+            yield from share.file_images(path, share.normalized(name), report)
+        yield from share.iter_images(server_files, report)
 
-    for idx, file in enumerate(files):
-        name = file.filename or f"image_{start_frame + idx}.jpg"
-        rows = await asyncio.to_thread(_ingest_local, name, file.file, start_frame + created)
-        for row in rows:
-            db.add(Asset(task_id=task.id, **row))
-        created += len(rows)
-    task.size = start_frame + created
-    task.stop_frame = task.size - 1
-    return created
-
-
-def _ingest_local(name, stream, start_frame: int) -> list[dict]:
-    if not name.lower().endswith(".zip"):
-        return _images(start_frame, [(name, stream.read())])
     try:
-        with zipfile.ZipFile(stream) as archive:
-            return _images(start_frame, share.archive_images(archive))
-    except (zipfile.BadZipFile, RuntimeError, share.ShareError) as exc:
-        raise api_error(400, "data.image_unrecognized", name=name) from exc
+        rows = _images(0, images())
+    except share.ShareError as exc:
+        raise api_error_from(400, exc) from exc
+    except (
+        zipfile.BadZipFile,
+        RuntimeError,
+        EOFError,
+        zlib.error,
+        lzma.LZMAError,
+        UnicodeError,
+    ) as exc:
+        raise api_error(400, "upload.invalid", name="ZIP") from exc
+    if not rows:
+        raise api_error(400, "upload.empty")
+    if report.manifest:
+        index = {row["name"]: row for row in rows}
+        if set(index) != set(report.manifest):
+            raise api_error(400, "upload.order", name="manifest.jsonl")
+        if predefined:
+            rows = [index[n] for n in report.manifest]
+            for frame, row in enumerate(rows):
+                row["frame"] = frame
+    return rows, report
 
 
 def _images(start_frame: int, images) -> list[dict]:
     rows = []
+    seen = set()
     for idx, (name, data) in enumerate(images):
+        if name in seen:
+            raise api_error(400, "upload.duplicate", name=name)
+        seen.add(name)
         try:
             with Image.open(io.BytesIO(data)) as img:
                 width, height = img.size
+                if width * height > Image.MAX_IMAGE_PIXELS or getattr(img, "n_frames", 1) != 1:
+                    raise ValueError
+                if img.format not in {"JPEG", "PNG", "BMP", "WEBP", "TIFF"}:
+                    raise ValueError
                 if img.getexif().get(274) in (5, 6, 7, 8):
                     width, height = height, width
                 ext = (img.format or "jpg").lower()
                 img.load()
         except Exception as exc:
             raise api_error(400, "data.image_unrecognized", name=name) from exc
-        rel_path, sha256 = storage.save_image(data, ext)
+        with uploads.reserve(len(data)):
+            rel_path, sha256 = storage.save_image(data, ext)
         rows.append(
             dict(
                 frame=start_frame + idx,
@@ -105,36 +134,22 @@ def _images(start_frame: int, images) -> list[dict]:
     return rows
 
 
-def _ingest_share_files(start_frame: int, server_files: list[str]) -> list[dict]:
-    return _images(start_frame, share.iter_images(server_files))
+async def _upload_task(task_id, db, user):
+    task = await _get_visible_task(task_id, db, user)
+    await db.refresh(task, with_for_update=True)
+    if user.role != "superuser" and user.id not in (task.owner_id, task.assignee_id):
+        raise api_error(403, "data.upload_forbidden")
+    return task
 
 
-async def _store_share_files(task: Task, server_files: list[str], db: DbSession) -> int:
-    """把共享目录 / zip 里的图片登记为任务数据（等价 CVAT 的 server_files + copy_data）。"""
-    start_frame = task.size or 0
-    try:
-        rows = await asyncio.to_thread(_ingest_share_files, start_frame, server_files)
-    except (zipfile.BadZipFile, RuntimeError) as exc:
-        raise api_error(400, "data.invalid_options", field="ZIP") from exc
-    except share.ShareError as exc:
-        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
-
-    for row in rows:
-        db.add(Asset(task_id=task.id, **row))
-
-    created = len(rows)
-    task.size = start_frame + created
-    task.stop_frame = start_frame + created - 1
-    return created
-
-
+@router.post("/tasks/{task_id}/data/", include_in_schema=False, status_code=202)
 @router.post("/tasks/{task_id}/data", status_code=status.HTTP_202_ACCEPTED)
 async def upload_images(
     task_id: int,
     request: Request,
     db: DbSession,
     user: CurrentUser,
-) -> dict:
+):
     """任务数据上传：兼容 CVAT 的 Upload-Start / Upload-Multiple / Upload-Finish 三段式。
 
     cvat-core 的 `tasks.create()` 时序：
@@ -144,17 +159,14 @@ async def upload_images(
       4. POST /tasks/{id}/data  (Upload-Finish)   → JSON taskDataSpec，无文件
     第 4 步的返回必须带 rq_id，前端会拿它轮询 /api/requests/{id} 判断就绪。
     """
-    task = await _get_visible_task(task_id, db, user)
-    if user.role != "superuser" and task.owner_id != user.id and task.assignee_id != user.id:
-        raise api_error(status.HTTP_403_FORBIDDEN, "data.upload_forbidden")
-
-    if request.headers.get("Upload-Start") and not request.headers.get("Upload-Finish"):
+    task = await _upload_task(task_id, db, user)
+    folder = uploads.directory(task_id, user.id)
+    finish = "Upload-Finish" in request.headers
+    tus = "Upload-Length" in request.headers and not finish
+    if "Upload-Start" in request.headers and not finish:
+        # A repeated handshake may belong to a partially transferred TUS file.
         return {"status": "ok", "created": 0, "size": task.size or 0}
-
-    is_finish = bool(request.headers.get("Upload-Finish")) or not request.headers.get(
-        "Upload-Multiple"
-    )
-    await db.refresh(task, with_for_update=True)
+    is_finish = finish or ("Upload-Multiple" not in request.headers and not tus)
     existing = await db.scalar(select(Job.id).where(Job.task_id == task.id))
     if existing is not None:
         previous = await db.scalar(
@@ -176,6 +188,8 @@ async def upload_images(
             }
         raise api_error(409, "data.invalid_options", field="Upload-Finish")
 
+    if tus:
+        return await asyncio.to_thread(uploads.init_task, task_id, user.id, request)
     form = await request.form()
     files = [v for _, v in form.multi_items() if isinstance(v, StarletteUploadFile)]
     payload = {k: v for k, v in form.multi_items() if isinstance(v, str)}
@@ -187,21 +201,54 @@ async def upload_images(
         except ValueError as exc:
             raise api_error(400, "data.invalid_options", field="JSON") from exc
     elif form:
-        for key in ("server_files", "remote_files"):
+        for key in ("server_files", "remote_files", "upload_file_order"):
             payload[key] = [v for k, v in form.multi_items() if k == key or k.startswith(key + "[")]
     if payload.get("remote_files") or payload.get("cloud_storage_id"):
+        await form.close()
         raise api_error(400, "data.remote_unsupported")
 
-    created = await _store_uploaded(task, files, db) if files else 0
+    try:
+        for file in files:
+            await asyncio.to_thread(
+                uploads.stage, folder, file.filename or "", file.size, file.file
+            )
+    except HTTPException:
+        await asyncio.to_thread(uploads.discard, folder)
+        raise
+    finally:
+        await form.close()
     if is_finish:
         server_files = payload.get("server_files") or []
         if isinstance(server_files, str):
             server_files = [server_files]
         if not isinstance(server_files, list) or not all(isinstance(f, str) for f in server_files):
             raise api_error(400, "data.invalid_options", field="server_files")
-        if server_files:
-            created += await _store_share_files(task, server_files, db)
-        await task_media.finalize(task, payload, db)
+        try:
+            rows, report = await asyncio.to_thread(
+                _ingest,
+                folder,
+                server_files,
+                payload.get("upload_file_order"),
+                payload.get("sorting_method", task.sorting_method) == "predefined",
+            )
+        except HTTPException as exc:
+            # Offset conflicts are resumable. Corrupt payloads must not poison a retry.
+            if exc.status_code in (400, 413):
+                await asyncio.to_thread(uploads.discard, folder)
+            raise
+        db.add_all(Asset(task_id=task.id, **row) for row in rows)
+        try:
+            await task_media.finalize(task, payload, db)
+        except HTTPException:
+            await asyncio.to_thread(uploads.discard, folder)
+            raise
+        summary = translate(
+            "upload.summary",
+            count=task.size,
+            skipped=report.skipped,
+            nested=report.nested,
+            jobs=len(task_media.segments(task.size, task.segment_size, task.overlap)),
+        )
         now = datetime.now(UTC)
         rq = LongTask(
             owner_id=user.id,
@@ -211,16 +258,18 @@ async def upload_images(
             subresource="dataset",
             status="finished",
             progress=1,
-            message=translate("data.ready"),
+            message=summary,
             started_at=now,
             ended_at=now,
         )
         db.add(rq)
         await db.commit()
+        await asyncio.to_thread(uploads.remove, [task_id])
         await db.refresh(rq)
         return {
             "rq_id": str(rq.id),
-            "created": created,
+            "created": len(rows),
+            "summary": summary,
             "size": task.size or 0,
             "start_frame": task.start_frame,
             "stop_frame": task.stop_frame,
@@ -228,7 +277,7 @@ async def upload_images(
 
     await db.commit()
     return {
-        "created": created,
+        "created": len(files),
         "size": task.size or 0,
         "start_frame": task.start_frame,
         "stop_frame": task.stop_frame,
@@ -456,3 +505,15 @@ async def patch_task_meta(
         stop_frame=task.stop_frame if task.stop_frame is not None else max(len(assets) - 1, 0),
         deleted_frames=task.deleted_frames,
     )
+
+
+@router.head("/tasks/{task_id}/data/{file_id}")
+@router.patch("/tasks/{task_id}/data/{file_id}")
+async def append_chunk(
+    task_id: int, file_id: str, request: Request, db: DbSession, user: CurrentUser
+):
+    await _upload_task(task_id, db, user)
+    if not re.fullmatch(r"[0-9a-f]{32}", file_id):
+        return uploads.response(404)
+    path = uploads.directory(task_id, user.id) / (file_id + ".bin")
+    return await uploads.append(path, request, task=True)
