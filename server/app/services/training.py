@@ -5,6 +5,11 @@ from __future__ import annotations
 import asyncio
 import csv
 import json
+import logging
+import uuid
+from functools import lru_cache
+from types import SimpleNamespace
+from app.services.workers import lock
 import os
 import subprocess
 import sys
@@ -23,13 +28,14 @@ from app.core.i18n import LocalizedError, get_locale, translate
 from app.models import Dataset, Project, TrainingRun, User
 from app.services import base_models, reclaim, system_settings, task_state, yolo
 
+logger = logging.getLogger(__name__)
+wakeup = asyncio.Event()
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 # 取消后仍落在 status="failed"（对外只有 4 种状态），用 message 区分。
 # 前端不再按这句中文文案判断，改为读 API 的 cancelled 字段（见 api/v1/trainings.py）。
 # 稳定的英文常量：只用于服务端判断（api/v1/trainings.py 的 cancelled 字段），不参与展示
 CANCELLED_MESSAGE = "Cancelled"
-
 
 
 class TrainingError(LocalizedError):
@@ -110,7 +116,6 @@ def _task_of(weights: Path) -> str:
     return "detect"
 
 
-
 async def _prepare_dataset(
     db: AsyncSession,
     project: Project,
@@ -133,6 +138,7 @@ async def _prepare_dataset(
             source_type="project",
             source_id=project.id,
             save_images=False,
+            build_archive=False,
             scheme=task,
             filename=f"train_p{project.id}_{stamp}.zip",
             val_ratio=val_split,
@@ -142,6 +148,7 @@ async def _prepare_dataset(
         raise TrainingError(exc.key, **exc.params) from exc
     dataset = Dataset(
         name=result.name,
+        purpose="training",
         source_type="project",
         source_id=project.id,
         export_dir=str(result.export_dir),
@@ -161,7 +168,11 @@ async def _prepare_dataset(
     return result.export_dir, result.classes, result.image_count, result.shape_count
 
 
-def _spawn(config_path: Path) -> int:
+async def _spawn(config_path: Path) -> int:
+    return await asyncio.to_thread(_start_child, config_path, asyncio.get_running_loop())
+
+
+def _start_child(config_path, loop):
     flags = 0
     if os.name == "nt":
         flags = subprocess.CREATE_NEW_PROCESS_GROUP  # 允许单独发 Ctrl-Break / taskkill /T
@@ -172,6 +183,13 @@ def _spawn(config_path: Path) -> int:
         stderr=subprocess.DEVNULL,
         creationflags=flags,
     )
+
+    def observe_exit():
+        process.wait()
+        if not loop.is_closed():
+            loop.call_soon_threadsafe(wakeup.set)
+
+    threading.Thread(target=observe_exit, daemon=True).start()
     return process.pid
 
 
@@ -194,7 +212,7 @@ async def create_run(
     from app.services.gpu import GpuUnavailable, require_cuda
 
     try:
-        require_cuda()
+        await asyncio.to_thread(require_cuda)
     except GpuUnavailable as exc:
         raise TrainingError(exc.key, **exc.params) from exc
 
@@ -215,7 +233,15 @@ async def create_run(
         raise TrainingError("training.imgsz_rule")
 
     # 放在建 run 之前：基座权重没下载 / 名字拼错，不该先白导出一遍数据集
-    weights = _resolve_weights(params.base_model)
+    weights = await asyncio.to_thread(_resolve_weights, params.base_model)
+    from app.services.weights import run_id_in_training_root
+
+    origin = await asyncio.to_thread(run_id_in_training_root, weights)
+    if origin is not None:
+        if not await lock(db, f"run:{origin}", shared=True) or not await db.get(
+            TrainingRun, origin
+        ):
+            raise TrainingError("training.base_unknown", name=params.base_model)
     task = _task_of(weights)
     # 只有这三类任务有对应的数据集标签格式（见 services/yolo.py::SCHEMES）。
     # pose 需要骨架标签、classify 需要图级类别目录，两者都还没做，
@@ -280,9 +306,10 @@ async def create_run(
         raise TrainingError("training.no_annotations")
 
     directory = run_dir(run.id)
-    directory.mkdir(parents=True, exist_ok=True)
+    await asyncio.to_thread(directory.mkdir, parents=True, exist_ok=True)
     run.output_dir = str(directory / "train")
     config = {
+        "token": uuid.uuid4().hex,
         "data": str(export_dir / "data.yaml"),
         # 绝对路径：旧版这里是裸文件名，YOLO() 找不到会下载到进程 cwd（仓库根）
         "base_model": str(weights),
@@ -304,11 +331,15 @@ async def create_run(
         "locale": get_locale(),
     }
     config_path = directory / "config.json"
-    config_path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
-    _write_state(
+    await asyncio.to_thread(
+        config_path.write_text, json.dumps(config, ensure_ascii=False), encoding="utf-8"
+    )
+    await asyncio.to_thread(
+        _write_state,
         directory / "state.json",
         {
             "status": "queued",
+            "token": config["token"],
             "epoch": 0,
             "epochs": params.epochs,
             "progress": 0.0,
@@ -322,7 +353,15 @@ async def create_run(
     run.status = "running"
     run.started_at = datetime.now(UTC)
     run.message = translate("training.starting")
-    pid = _spawn(config_path)
+    import inspect
+
+    spawned = _spawn(config_path)
+    pid = await spawned if inspect.isawaitable(spawned) else spawned
+    run.config = {
+        **run.config,
+        "token": config["token"],
+        "pid_created": await asyncio.to_thread(_birth, pid),
+    }
     run.config = {**run.config, "pid": pid, "classes": classes, "frames": image_count}
     db.add(run)
     if last_params is not None:
@@ -330,6 +369,7 @@ async def create_run(
         # 放在 commit 之前的最后一步：前面任何失败都不会留下这条记录。
         await system_settings.update(db, {TRAINING_LAST_PARAMS_KEY: last_params}, user.id)
     await db.commit()
+    wakeup.set()
     await db.refresh(run)
     return run
 
@@ -339,29 +379,122 @@ def read_state(run: TrainingRun) -> dict:
     if not path.is_file():
         return {}
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        value = json.loads(path.read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else {}
+    except (OSError, UnicodeError, json.JSONDecodeError):
         return {}
 
 
+def _birth(pid):
+    import psutil
+
+    try:
+        return psutil.Process(pid).create_time()
+    except psutil.Error:
+        return None
+
+
+def _identity(config):
+    """Return alive, gone, or unknown. Never signal a PID of ambiguous origin."""
+    import psutil
+
+    pid = config.get("pid")
+    if not pid:
+        return "unknown"
+    try:
+        proc = psutil.Process(int(pid))
+        if proc.status() == psutil.STATUS_ZOMBIE:
+            return "gone"
+        birth = config.get("pid_created")
+        if birth is not None and proc.create_time() != birth:
+            return "gone"
+        if birth is None or "app.services.trainer_worker" not in proc.cmdline():
+            return "unknown"
+        return "alive"
+    except psutil.NoSuchProcess:
+        return "gone"
+    except (psutil.Error, ValueError, TypeError):
+        return "unknown"
+
+
+def _signal(config):
+    import psutil
+
+    if _identity(config) == "gone":
+        return
+    if _identity(config) != "alive":
+        raise TrainingError("training.in_progress")
+    try:
+        proc = psutil.Process(int(config["pid"]))
+        if proc.create_time() == config["pid_created"]:
+            proc.terminate()
+    except psutil.NoSuchProcess:
+        pass
+
+
+async def _locked(db, run):
+    return await db.scalar(
+        select(TrainingRun)
+        .where(TrainingRun.id == run.id, TrainingRun.status.in_(("running", "queued")))
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
+async def _finish(db, run, reason=None):
+    run.ended_at = datetime.now(UTC)
+    run.termination_reason = reason
+    await db.commit()
+    wakeup.set()
+    # A retained dataset_id is also a durable retry marker.
+    try:
+        await reclaim.cleanup_run_export(db, run, wait_seconds=10 if reason == "cancelled" else 3)
+    except Exception:
+        logger.exception("Training export cleanup deferred for %s", run.id)
+    from app.services.retention import schedule
+
+    schedule(run.project_id)
+
+
 async def sync_run(db: AsyncSession, run: TrainingRun) -> TrainingRun:
-    """把 state.json 同步到数据库。
-
-    已 finished 的直接跳过；failed 的仍会再读一次 state.json——因为看门狗可能在
-    子进程写完成状态的前一刻把它误判成「进程已退出」，留一条自我纠正的路。
-
-    **训练完成不注册模型**：作业数量远多于「想部署的模型」，自动入库会把模型页
-    变成训练历史列表。要用训练结果做自动标注时，从训练页下载 best.pt，再到模型页
-    「导入模型」——多一步，但模型页里每一份权重都是人主动放进来的。
-    """
-    if run.status == "finished":
+    if run.status not in ("running", "queued"):
         return run
-    state = read_state(run)
-    if not state:
+    if not await _locked(db, run):
+        await db.refresh(run)
         return run
-    if run.status == "failed" and state.get("status") != "finished":
+    state = await asyncio.to_thread(read_state, run)
+    config = run.config or {}
+    if not isinstance(state.get("metrics", {}), dict) or not isinstance(
+        state.get("progress", 0), (float, int)
+    ):
+        state = {}
+    if config.get("token") and state.get("token") != config["token"]:
+        state = {}
+    status = state.get("status")
+    if status not in ("finished", "failed"):
+        started = run.started_at or run.created_at
+        stale = _state_stale(state) if state else (datetime.now(UTC) - started).total_seconds() > 20
+        if stale or config.get("stop_requested"):
+            identity = await asyncio.to_thread(_identity, config)
+            if identity == "gone":
+                cancelled = config.get("stop_requested")
+                run.status = "failed"
+                run.message = CANCELLED_MESSAGE if cancelled else translate("training.process_gone")
+                await _finish(db, run, "cancelled" if cancelled else "process_gone")
+                return run
+            if not state or identity == "unknown":
+                logger.warning(
+                    "Training %s stale heartbeat, process %s, holding slot", run.id, identity
+                )
+        if not state:
+            return run
+    if config.get("stop_requested"):
+        if await asyncio.to_thread(_identity, config) != "gone":
+            return run
+        run.status = "failed"
+        run.message = CANCELLED_MESSAGE
+        await _finish(db, run, "cancelled")
         return run
-
     run.progress = float(state.get("progress") or 0)
     run.metrics = {
         **(state.get("metrics") or {}),
@@ -369,52 +502,40 @@ async def sync_run(db: AsyncSession, run: TrainingRun) -> TrainingRun:
         "epochs": state.get("epochs"),
     }
     run.message = str(state.get("message") or "")
-    status = state.get("status")
-    if status == "finished":
-        run.status = "finished"
-        run.ended_at = datetime.now(UTC)
-        run.progress = 1.0
-        weights = state.get("weights") or ""
-        if weights and Path(weights).is_file():
-            # 只记下载路径（/api/trainings/{id}/weights 用它），不进 models 表
-            run.weights_ref = weights
-    elif status == "failed":
-        run.status = "failed"
-        run.ended_at = datetime.now(UTC)
-    await db.commit()
-    if run.status in ("finished", "failed"):
-        # 终态一到就回收导出目录（图片是硬链接，先删它才谈得上释放空间）。
-        # 这一步不抛异常、也不改终态：清理失败只是留下孤儿目录，兜底任务会再扫。
-        await reclaim.cleanup_run_export(db, run)
+    if status in ("finished", "failed"):
+        # Do not release the global slot before the trainer has closed its outputs.
+        if config.get("pid") and await asyncio.to_thread(_identity, config) != "gone":
+            return run
+        run.status = status
+        if status == "finished":
+            run.progress = 1.0
+            weights = state.get("weights") or ""
+            if weights and await asyncio.to_thread(Path(weights).is_file):
+                run.weights_ref = weights
+        await _finish(db, run, None if status == "finished" else "error")
+    elif db.is_modified(run):
+        await db.commit()
     return run
 
 
 async def cancel_run(db: AsyncSession, run: TrainingRun) -> TrainingRun:
-    if run.status not in ("queued", "running"):
+    if not await _locked(db, run):
+        await db.refresh(run)
         return run
-    state = read_state(run)
-    pid = (state or {}).get("pid") or (run.config or {}).get("pid")
-    if pid:
-        if os.name == "nt":
-            subprocess.run(  # noqa: S603
-                ["taskkill", "/PID", str(pid), "/T", "/F"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=False,
-            )
-        else:
-            try:
-                os.kill(int(pid), 15)
-            except OSError:
-                pass
+    config = run.config or {}
+    if config.get("pid"):
+        if config.get("stop_requested"):
+            return run
+        if await asyncio.to_thread(_identity, config) == "gone":
+            return await sync_run(db, run)
+        await asyncio.to_thread(_signal, config)
+        run.config = {**config, "stop_requested": True}
+        await db.commit()
+        wakeup.set()
+        return await sync_run(db, run)
     run.status = "failed"
     run.message = CANCELLED_MESSAGE
-    run.ended_at = datetime.now(UTC)
-    await db.commit()
-    await db.refresh(run)
-    # 取消是「人点了按钮」，等子进程真正退出再删导出目录（最多 10s）：
-    # ultralytics 收尾时还在写 labels/*.cache，抢删会让它打一堆无意义的报错。
-    await reclaim.cleanup_run_export(db, run, wait_seconds=10.0)
+    await _finish(db, run, "cancelled")
     return run
 
 
@@ -535,9 +656,7 @@ def read_metrics(run: TrainingRun) -> dict:
                     epochs.append(int(epoch))
                     for key, candidates in _METRIC_COLUMNS.items():
                         column = next((c for c in candidates if c in indexes), None)
-                        series[key].append(
-                            _to_float(row[indexes[column]]) if column else None
-                        )
+                        series[key].append(_to_float(row[indexes[column]]) if column else None)
             source = "csv"
         except (OSError, ValueError, StopIteration):
             epochs, series = [], {key: [] for key in _METRIC_COLUMNS}
@@ -556,49 +675,56 @@ def read_metrics(run: TrainingRun) -> dict:
         "epochs": epochs,
         "series": series,
         "source": source,
-        "epochs_total": int((run.config or {}).get("epochs") or (run.metrics or {}).get("epochs") or 0),
+        "epochs_total": int(
+            (run.config or {}).get("epochs") or (run.metrics or {}).get("epochs") or 0
+        ),
     }
 
 
-async def watch_loop() -> None:
-    """后台同步循环：每 3 秒把活跃训练的状态刷进数据库。
+@lru_cache(maxsize=32)
+def _metrics_version(run_id, mtime, size, total):
+    return read_metrics(SimpleNamespace(id=run_id, config={"epochs": total}, metrics={}))
 
-    API 进程重启后，原本 running 但子进程已消失的任务会被标记为失败，
-    避免页面上永远转圈。
-    """
+
+def cached_metrics(run):
+    try:
+        st = (run_dir(run.id) / "train" / "results.csv").stat()
+    except OSError:
+        return read_metrics(run)
+    return _metrics_version(run.id, st.st_mtime_ns, st.st_size, (run.config or {}).get("epochs"))
+
+
+async def watch_loop() -> None:
     from app.db.base import async_session_factory
+    from datetime import timedelta
+    import time
 
     while True:
+        delay = 5
+        wakeup.clear()
         try:
-            await asyncio.sleep(3)
+            start = time.monotonic()
             async with async_session_factory() as session:
-                runs = list(
-                    await session.scalars(
+                if await lock(session, "watch"):
+                    run = await session.scalar(
                         select(TrainingRun).where(TrainingRun.status.in_(("queued", "running")))
                     )
-                )
-                for run in runs:
-                    await sync_run(session, run)
-                    if run.status in ("finished", "failed"):
-                        continue
-                    state = read_state(run)
-                    pid = (state or {}).get("pid") or (run.config or {}).get("pid")
-                    # 只有「状态还在跑」且「state.json 已经 20 秒没刷新」才判定进程死了。
-                    # 训练收尾时会先写 finished 再退出，这个宽限期专门避开那个竞态。
-                    if pid and state.get("status") in ("queued", "running") and _state_stale(state):
-                        if not _pid_alive(int(pid)):
-                            run.status = "failed"
-                            run.message = translate("training.process_gone")
-                            run.ended_at = datetime.now(UTC)
-                            await session.commit()
-                            # 进程已经没了，导出目录不会再有写入者：直接回收
-                            await reclaim.cleanup_run_export(session, run)
-            task_state.mark("training_watch")
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:  # noqa: BLE001 守护循环不能因单次异常退出
+                    if run:
+                        await sync_run(session, run)
+                    else:
+                        delay = 60
+                    task_state.mark(
+                        "training_watch",
+                        next_run=datetime.now(UTC) + timedelta(seconds=delay),
+                        duration_ms=round((time.monotonic() - start) * 1000),
+                    )
+        except Exception as exc:
+            logger.exception("Training watchdog")
             task_state.mark("training_watch", ok=False, detail=str(exc))
-            await asyncio.sleep(3)
+        try:
+            await asyncio.wait_for(wakeup.wait(), timeout=delay)
+        except TimeoutError:
+            pass
 
 
 def _state_stale(state: dict, seconds: int = 20) -> bool:
@@ -608,7 +734,7 @@ def _state_stale(state: dict, seconds: int = 20) -> bool:
         return True
     try:
         updated = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
-    except ValueError:
+    except (ValueError, AttributeError, TypeError):
         return True
     if updated.tzinfo is None:
         updated = updated.replace(tzinfo=UTC)

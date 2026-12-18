@@ -180,7 +180,7 @@ export default interface CVATCore {
         getMeta: (type: 'task' | 'job', id: number) => Promise<FramesMetaData>;
     };
     requests: {
-        list: () => Promise<PaginatedResource<Request>>;
+        list: (query?: { page: number; pageSize: number }) => Promise<PaginatedResource<Request>>;
         listen: (
             rqID: string,
             options: {

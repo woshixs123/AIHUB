@@ -174,9 +174,19 @@ def expire():
 
 
 async def watch_loop():
+    from datetime import UTC,datetime,timedelta
+    from app.services import task_state
+    from app.services.workers import lock,maintenance,offload
+    from app.db.base import async_session_factory
     while True:
         try:
-            await asyncio.to_thread(expire)
-        except OSError:
+            async with async_session_factory() as db:
+                if await lock(db,"upload_cleanup"):
+                    start=time.monotonic()
+                    await offload(maintenance,expire)
+                    task_state.mark("upload_cleanup",duration_ms=round((time.monotonic()-start)*1000),
+                                    next_run=datetime.now(UTC)+timedelta(hours=1))
+        except Exception as exc:
+            task_state.mark("upload_cleanup",ok=False,detail=str(exc))
             logging.getLogger(__name__).exception("Upload cleanup failed")
         await asyncio.sleep(3600)

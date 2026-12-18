@@ -73,6 +73,10 @@ export interface AdminPage<T> {
 }
 
 export interface AdminTaskState {
+    duration_ms?: number;
+    count?: number;
+    next_run_at?: string | null;
+    freed_bytes?: number;
     runs?: number;
     last_run_at?: string | null;
     ok?: boolean;

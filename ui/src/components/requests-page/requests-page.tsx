@@ -3,11 +3,12 @@
 // SPDX-License-Identifier: MIT
 
 import './styles.scss';
-import { useSelector } from 'react-redux';
+import { useSelector, useDispatch } from 'react-redux';
 import React, { useEffect } from 'react';
 import { CombinedState, RequestsQuery } from 'reducers';
 import { useHistory } from 'react-router';
 
+import { getRequestsAsync } from 'actions/requests-async-actions';
 import Spin from 'antd/lib/spin';
 
 import { updateHistoryFromQuery } from 'components/resource-sorting-filtering';
@@ -17,10 +18,14 @@ import RequestsList from './requests-list';
 
 export default function RequestsPageComponent(): JSX.Element {
     const history = useHistory();
-    const { fetching, query, requests } = useSelector((state: CombinedState) => state.requests);
+    const { fetching, query, total: count } = useSelector((state: CombinedState) => state.requests);
 
-    const count = Object.keys(requests).length;
+    const dispatch = useDispatch();
     const updatedQuery = useResourceQuery<RequestsQuery>(query);
+
+    useEffect(() => {
+        dispatch(getRequestsAsync(updatedQuery));
+    }, [updatedQuery.page, updatedQuery.pageSize]);
 
     useEffect(() => {
         history.replace({

@@ -22,6 +22,10 @@
 
 from __future__ import annotations
 
+from app.services.workers import lock
+from app.core import request_ttl
+from starlette.concurrency import run_in_threadpool
+
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -151,16 +155,9 @@ async def _export(
         await db.commit()
         raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
 
-    # 前端在导出弹窗里让用户填备份文件名（默认 backup_task_{{id}}.zip），
-    # 上游把它当下载时的文件名；本项目直接把产物命名成它，请求页下载即所见。
-    if filename:
-        safe = _safe_filename(filename)
-        if safe and safe.lower() != result.zip_path.name.lower():
-            target = result.zip_path.with_name(safe)
-            if not target.suffix:
-                target = target.with_suffix(".zip")
-            result.zip_path.replace(target)
-            result.zip_path = target
+    download_name=_safe_filename(filename) if filename else result.zip_path.name
+    if download_name and not download_name.lower().endswith(".zip"):
+        download_name+=".zip"
 
     rq = LongTask(
         owner_id=owner_id,
@@ -172,6 +169,7 @@ async def _export(
         progress=1,
         message=translate("backup.exported", frames=result.frames, shapes=result.shapes),
         output_path=str(result.zip_path),
+        download_name=download_name,
         started_at=started,
         ended_at=datetime.now(UTC),
     )
@@ -224,9 +222,9 @@ async def _download(db: DbSession, user: CurrentUser, *, rq_id: int, target_type
         raise api_error(status.HTTP_404_NOT_FOUND, "request.no_artifact")
 
     path = Path(rq.output_path)
-    if not path.is_file():
+    if request_ttl.is_expired(rq.action,rq.status,rq.ended_at) or not await lock(db,f"zip:{path.name}",shared=True) or not await run_in_threadpool(path.is_file):
         raise api_error(status.HTTP_404_NOT_FOUND, "request.artifact_missing")
-    return FileResponse(path, filename=path.name, media_type="application/zip")
+    return FileResponse(path, filename=rq.download_name or path.name, media_type="application/zip")
 
 
 @router.get("/tasks/{task_id}/backup/download", include_in_schema=False)

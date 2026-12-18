@@ -224,7 +224,9 @@ async def upload_images(
         if not isinstance(server_files, list) or not all(isinstance(f, str) for f in server_files):
             raise api_error(400, "data.invalid_options", field="server_files")
         try:
-            rows, report = await asyncio.to_thread(
+            from app.services.workers import lock, image_locks, offload, exports
+            await lock(db,"image-writers",shared=True,wait=True)
+            rows, report = await offload(exports,
                 _ingest,
                 folder,
                 server_files,
@@ -236,6 +238,7 @@ async def upload_images(
             if exc.status_code in (400, 413):
                 await asyncio.to_thread(uploads.discard, folder)
             raise
+        await image_locks(db,[row["sha256"] for row in rows])
         db.add_all(Asset(task_id=task.id, **row) for row in rows)
         try:
             await task_media.finalize(task, payload, db)

@@ -49,6 +49,9 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+from app.services.workers import lock, image_locks, offload, exports
+
 import io
 import json
 import re
@@ -356,7 +359,7 @@ def _plan_media(
 
 
 def _land_media(
-    db: AsyncSession, task: Task, plan: list[tuple[str, bytes]]
+    landed, task_id, plan: list[tuple[str, bytes]]
 ) -> tuple[int, list[str]]:
     """按计划顺序把图片落进内容寻址存储并登记 ``Asset``，帧号从 0 连续编号。"""
     frame = 0
@@ -383,9 +386,9 @@ def _land_media(
             asset_name = f"{frame:06d}_{stem}.{suffix}" if dot else f"{frame:06d}_{asset_name}"
         used.add(asset_name)
 
-        db.add(
+        landed.append(
             Asset(
-                task_id=task.id,
+                task_id=task_id,
                 frame=frame,
                 name=asset_name[:1024],
                 rel_path=rel_path,
@@ -420,7 +423,8 @@ def backup_file_path(
     )
     root = Path(settings.datasets_root)
     root.mkdir(parents=True, exist_ok=True)
-    return root / name
+    from uuid import uuid4
+    return root / f"{uuid4().hex}_{name}"
 
 
 # ---------------------------------------------------------------------------
@@ -656,16 +660,22 @@ def _write_task_archive(
 
 async def export_task(db: AsyncSession, task: Task, *, lightweight: bool = False) -> BackupResult:
     manifest, annotations, assets = await _task_archive_payload(db, task)
-    path = backup_file_path(
+    assets=[SimpleNamespace(rel_path=a.rel_path,name=a.name,frame=a.frame,width=a.width,height=a.height) for a in assets]
+    path = await offload(exports,backup_file_path,
         instance_type="task",
         instance_id=task.id,
         instance_timestamp=(task.updated_at or datetime.now(UTC)).timestamp(),
         lightweight=lightweight,
     )
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
-        frames = _write_task_archive(
-            zf, subdir="", manifest=manifest, annotations=annotations, assets=assets
-        )
+    def pack():
+        frames=0
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+            frames = _write_task_archive(
+                zf, subdir="", manifest=manifest, annotations=annotations, assets=assets
+            )
+
+        return frames
+    frames=await offload(exports,pack)
 
     return BackupResult(
         zip_path=path,
@@ -693,7 +703,7 @@ async def export_project(
         "labels": await _labels_payload(db, project_id=project.id),
     }
 
-    path = backup_file_path(
+    path = await offload(exports,backup_file_path,
         instance_type="project",
         instance_id=project.id,
         instance_timestamp=(project.updated_at or datetime.now(UTC)).timestamp(),
@@ -705,22 +715,27 @@ async def export_project(
     payloads = []
     for task in tasks:
         manifest, annotations, assets = await _task_archive_payload(db, task)
-        payloads.append((manifest, annotations, assets))
+        payloads.append((manifest,annotations,[SimpleNamespace(rel_path=a.rel_path,name=a.name,frame=a.frame,width=a.width,height=a.height) for a in assets]))
         shapes += sum(len(item["shapes"]) for item in annotations.values())
 
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr(
-            PROJECT_MANIFEST_FILENAME,
-            json.dumps(project_manifest, ensure_ascii=False, indent=2),
-        )
-        for index, (manifest, annotations, assets) in enumerate(payloads):
-            frames += _write_task_archive(
-                zf,
-                subdir=TASK_DIRNAME_TEMPLATE.format(index) + "/",
-                manifest=manifest,
-                annotations=annotations,
-                assets=assets,
+    def pack():
+        frames=0
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(
+                PROJECT_MANIFEST_FILENAME,
+                json.dumps(project_manifest, ensure_ascii=False, indent=2),
             )
+            for index, (manifest, annotations, assets) in enumerate(payloads):
+                frames += _write_task_archive(
+                    zf,
+                    subdir=TASK_DIRNAME_TEMPLATE.format(index) + "/",
+                    manifest=manifest,
+                    annotations=annotations,
+                    assets=assets,
+                )
+
+        return frames
+    frames=await offload(exports,pack)
 
     return BackupResult(
         zip_path=path,
@@ -1032,10 +1047,10 @@ async def import_task(
     的顺序直接落成 ``Asset``。
     """
     with zipfile.ZipFile(archive) as zf:
-        manifest = _read_json(zf, f"{subdir}{TASK_MANIFEST_FILENAME}", required=True)
+        manifest = await offload(exports,_read_json,zf, f"{subdir}{TASK_MANIFEST_FILENAME}", required=True)
         _check_version(manifest, filename=f"{subdir}{TASK_MANIFEST_FILENAME}")
 
-        annotations = _read_json(zf, f"{subdir}{ANNOTATIONS_FILENAME}", required=False)
+        annotations = await offload(exports,_read_json,zf, f"{subdir}{ANNOTATIONS_FILENAME}", required=False)
         jobs_payload: list[dict] = [
             job for job in (manifest.get("jobs") or []) if isinstance(job, dict)
         ]
@@ -1046,8 +1061,8 @@ async def import_task(
 
         name = str(task_payload.get("name") or "imported task")
         chunk_type = str(data_payload.get("chunk_type") or "").lower()
-        entries = _manifest_entries(zf, subdir)
-        pool, ignored = _collect_media(zf, subdir)
+        entries = await offload(exports,_manifest_entries,zf, subdir)
+        pool, ignored = await offload(exports,_collect_media,zf, subdir)
 
         extensions = {str(entry.get("extension") or "").lower() for entry in entries}
         if chunk_type == "video" or extensions & _VIDEO_SUFFIXES:
@@ -1123,7 +1138,11 @@ async def import_task(
             skipped=skipped,
         )
 
-        frames, media_skipped = _land_media(db, task, plan)
+        await lock(db,"image-writers",shared=True,wait=True)
+        landed=[]
+        frames, media_skipped = await offload(exports,_land_media,landed,task.id,plan)
+        await image_locks(db,[asset.sha256 for asset in landed])
+        db.add_all(landed)
         skipped.extend(media_skipped)
 
     # 建作业：与 annotations 数组严格同序；GT 作业本系统表达不了，用 None 占位保持对齐
@@ -1194,7 +1213,7 @@ async def import_project(db: AsyncSession, *, owner_id: int, archive: Path) -> I
     """``ProjectImporter.import_project``：项目元数据 + 每个 ``task_<n>/`` 子目录。"""
     skipped: list[str] = []
     with zipfile.ZipFile(archive) as zf:
-        manifest = _read_json(zf, PROJECT_MANIFEST_FILENAME, required=True)
+        manifest = await offload(exports,_read_json,zf, PROJECT_MANIFEST_FILENAME, required=True)
         _check_version(manifest, filename=PROJECT_MANIFEST_FILENAME)
 
         project = Project(

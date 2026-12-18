@@ -20,6 +20,7 @@ def mark(
     detail_key: str = "",
     detail_params: dict | None = None,
     next_run: datetime | None = None,
+    **stats,
 ) -> None:
     """更新一次心跳。
 
@@ -29,6 +30,7 @@ def mark(
     反之亦然，避免快照里同时留着上一轮的中文串。
     """
     item = TASKS.setdefault(name, {"runs": 0})
+    item.update(stats)
     item["runs"] = item.get("runs", 0) + 1
     item["last_run_at"] = datetime.now(UTC).isoformat()
     item["ok"] = ok

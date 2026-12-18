@@ -22,7 +22,9 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, File, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse
-from sqlalchemy import select
+from sqlalchemy import select,func
+from app.services.workers import lock
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import CurrentUser, DbSession, SuperUser
 from app.core import request_ttl
@@ -446,11 +448,21 @@ def _request_to_json(item: LongTask, owner: User | None) -> dict[str, Any]:
 
 
 @router.get("/requests")
-async def list_requests(db: DbSession, user: CurrentUser) -> dict[str, Any]:
+async def list_requests(db: DbSession, user: CurrentUser, page:int=1,page_size:int|None=None,action:str|None=None,status:str|None=None,target_type:str|None=None,active_only:bool=False) -> dict[str, Any]:
     stmt = select(LongTask).where(~request_ttl.expired_condition(datetime.now(UTC)))
     if user.role != "superuser":
         stmt = stmt.where(LongTask.owner_id == user.id)
 
+    if active_only:
+        stmt=stmt.where(LongTask.status.in_(("queued","started")))
+    for column,value in ((LongTask.action,action),(LongTask.status,status),(LongTask.target_type,target_type)):
+        if value:
+            stmt=stmt.where(column==value)
+    total=None
+    if page_size is not None:
+        size=max(1,min(page_size,1000))
+        total=await db.scalar(select(func.count()).select_from(stmt.subquery()))
+        stmt=stmt.offset(max(0,page-1)*size).limit(size)
     rows = list(await db.scalars(stmt.order_by(LongTask.id.desc())))
 
     owner_ids = {r.owner_id for r in rows if r.owner_id}
@@ -459,7 +471,7 @@ async def list_requests(db: DbSession, user: CurrentUser) -> dict[str, Any]:
         found = await db.scalars(select(User).where(User.id.in_(owner_ids)))
         owners = {u.id: u for u in found}
 
-    return _page([_request_to_json(r, owners.get(r.owner_id)) for r in rows], len(rows))
+    return _page([_request_to_json(r, owners.get(r.owner_id)) for r in rows], total if total is not None else len(rows))
 
 
 @router.get("/requests/{request_id}")
@@ -492,9 +504,9 @@ async def download_request_result(
         raise api_error(status.HTTP_404_NOT_FOUND, "request.no_artifact")
 
     path = Path(item.output_path)
-    if not path.is_file():
+    if not await lock(db,f"zip:{path.name}",shared=True) or not await run_in_threadpool(path.is_file):
         raise api_error(status.HTTP_404_NOT_FOUND, "request.artifact_missing")
-    return FileResponse(path, filename=path.name, media_type="application/zip")
+    return FileResponse(path, filename=item.download_name or path.name, media_type="application/zip")
 
 
 @router.post("/requests/{request_id}/cancel", status_code=status.HTTP_204_NO_CONTENT)

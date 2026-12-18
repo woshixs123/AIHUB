@@ -45,6 +45,10 @@ const COUNT_LABELS: Record<string, string> = {
 };
 
 const TASK_LABELS: Record<string, string> = {
+    storage_reclaim: markKey('Storage cleanup'),
+    image_scan: markKey('Weekly image scan'),
+    image_cleanup: markKey('Unused image cleanup'),
+    upload_cleanup: markKey('Temporary upload cleanup'),
     training_watch: markKey('Training watchdog'),
     request_cleanup: markKey('Expired request cleanup'),
     export_cache_cleanup: markKey('Export cache cleanup'),
@@ -272,8 +276,7 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
                 <CardHeader>
                     <CardTitle>{t('Background tasks')}</CardTitle>
                     <CardDescription>
-                        {t('The training watchdog runs every 3 seconds, expired requests are cleaned '
-                            + 'every 60 seconds, and the export cache is cleared daily at 00:00 and 12:00.')}
+                        {t('Training checks run every 5 seconds while active and every minute while idle. Expired requests are removed every 10 minutes.')}
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -293,9 +296,19 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
                                         {TASK_LABELS[key] ? t(TASK_LABELS[key]) : key}
                                     </TableCell>
                                     <TableCell><TaskStatus state={state} /></TableCell>
-                                    <TableCell className='tabular-nums'>{formatTime(state.last_run_at)}</TableCell>
+                                    <TableCell className='tabular-nums'>
+                                        {formatTime(state.last_run_at)}
+                                        {state.next_run_at && <div>{t('Next run')} {formatTime(state.next_run_at)}</div>}
+                                    </TableCell>
                                     <TableCell className='text-muted-foreground'>
-                                        {state.schedule || (
+                                        <div>
+                                            {t('Runs')} {state.runs ?? 0}
+                                            {state.duration_ms != null && (' · ' + state.duration_ms + ' ms')}
+                                            {state.count != null && (' · ' + t('Processed') + ' ' + state.count)}
+                                            {state.freed_bytes != null && (' · ' + t('Freed') + ' ' +
+                                                (state.freed_bytes / 1048576).toFixed(2) + ' MiB')}
+                                        </div>
+                                        {(
                                             // 结构化文案（如「清理 12 条」）用 t() 渲染；
                                             // 旧版本后端留下的成文 detail 原样显示
                                             state.detail_key

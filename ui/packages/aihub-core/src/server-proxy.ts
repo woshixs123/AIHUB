@@ -713,11 +713,17 @@ const defaultRequestConfig = {
     fetchAll: false,
 };
 
-async function getRequestsList(): Promise<PaginatedResource<SerializedRequest>> {
+async function getRequestsList(query?: { page: number; pageSize: number }): Promise<PaginatedResource<SerializedRequest>> {
     const { backendAPI } = config;
     const params = enableOrganization();
 
     try {
+        if (query) {
+            const { data } = await Axios.get(backendAPI + '/requests', {
+                params: { ...params, page: query.page, page_size: query.pageSize },
+            });
+            return Object.assign(data.results, { count: data.count });
+        }
         const response = await fetchAll<SerializedRequest>(`${backendAPI}/requests`, params);
         return Object.assign(response.results, { count: response.count });
     } catch (errorData) {

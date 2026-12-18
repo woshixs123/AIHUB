@@ -11,6 +11,7 @@ import { SelectionActionsTypes } from 'actions/selection-actions';
 import { RequestsState, SelectedResourceType } from '.';
 
 const defaultState: RequestsState = {
+    total: 0,
     initialized: false,
     fetching: false,
     requests: {},
@@ -51,6 +52,7 @@ export default function (
         case RequestsActionsTypes.GET_REQUESTS_SUCCESS: {
             return {
                 ...state,
+                total: action.payload.requests.count,
                 requests: Object.fromEntries(action.payload.requests.map((r) => [r.id, r])),
                 initialized: true,
                 fetching: false,

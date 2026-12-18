@@ -216,7 +216,10 @@ async def models_in_run_dir(db: AsyncSession, run_id: int) -> list[Model]:
             select(Model).where(Model.weights_ref != "").order_by(Model.id)
         )
     )
-    return [model for model in rows if path_in_run_dir(model.weights_ref, run_id)]
+    from asyncio import to_thread
+    paths=[model.weights_ref for model in rows]
+    flags=await to_thread(lambda:[path_in_run_dir(path,run_id) for path in paths])
+    return [model for model,hit in zip(rows,flags,strict=True) if hit]
 
 
 async def referencing_training_run(db: AsyncSession, weights_ref: str) -> int | None:

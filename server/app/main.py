@@ -36,6 +36,8 @@ async def lifespan(_: FastAPI):
 
     # 训练进度守护：每 3 秒把子进程 state.json 同步到数据库，
     # 顺带发现「进程已死但状态还在 running」的任务并标记失败。
+    from app.services import retention
+    retention_task=asyncio.create_task(retention.watch_loop())
     uploads_task = asyncio.create_task(uploads.watch_loop())
     training_task = asyncio.create_task(training.watch_loop())
     # 请求淘汰：等价 CVAT 里 Redis 按 TTL 删除 RQ job（见 services/request_cleanup）。
@@ -50,7 +52,7 @@ async def lifespan(_: FastAPI):
     try:
         yield
     finally:
-        for task in (uploads_task, training_task, cleanup_task, cache_task):
+        for task in (uploads_task, training_task, cleanup_task, cache_task, retention_task):
             task.cancel()
             try:
                 await task

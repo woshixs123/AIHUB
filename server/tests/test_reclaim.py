@@ -13,7 +13,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import errno
 import json
 import logging
@@ -805,29 +804,11 @@ def test_summary_brief_and_human_size(roots):
 # --------------------------------------------------------------------------- #
 
 
-async def test_schedule_loop_runs_reclaim_after_zip_cleanup(monkeypatch):
-    calls: list[str] = []
-
-    async def fake_sleep(_delay):
-        if calls:
-            raise asyncio.CancelledError
-        calls.append("sleep")
-
-    def fake_zip_cleanup():
-        calls.append("zip")
-
-    async def fake_reclaim(*, apply=False, session=None):
-        calls.append(f"reclaim:{apply}")
-        return reclaim.PruneSummary(applied=apply)
-
-    from app.services import cache_cleanup
-
-    monkeypatch.setattr(cache_cleanup.asyncio, "sleep", fake_sleep)
-    monkeypatch.setattr(cache_cleanup, "cleanup_export_cache_directory", fake_zip_cleanup)
-    monkeypatch.setattr(reclaim, "run_reclaim", fake_reclaim)
-    monkeypatch.setattr(cache_cleanup, "_seconds_until_next_run", lambda: 0.0)
-
-    with pytest.raises(asyncio.CancelledError):
-        await cache_cleanup.schedule_loop()
-
-    assert calls == ["sleep", "zip", "reclaim:True"]
+async def test_cache_and_image_schedules_are_independent(monkeypatch):
+    from app.services import cache_cleanup, maintenance
+    calls = []
+    async def record(name):
+        calls.append(name)
+    monkeypatch.setattr(maintenance,"loop",record)
+    await cache_cleanup.schedule_loop()
+    assert sorted(calls)==["export_cache_cleanup","image_cleanup","image_scan","storage_reclaim"]

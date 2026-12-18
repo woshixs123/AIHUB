@@ -101,13 +101,16 @@ def main() -> int:
         "message": _tr("training.running"),
         "weights": "",
         "pid": os.getpid(),
+        "token": config.get("token"),
         "updated_at": _now(),
     }
     _write_state(state_path, state)
 
     # 所有 ultralytics 输出都进日志文件，前端通过日志接口查看
     last_beat = 0.0
-    log_file = open(log_path, "a", encoding="utf-8", buffering=1)
+    from app.services.training_log import TrainingOutput
+    log_file = TrainingOutput(log_path)
+    original = sys.stdout, sys.stderr
     sys.stdout = log_file
     sys.stderr = log_file
 
@@ -239,8 +242,9 @@ def main() -> int:
                 "updated_at": _now(),
             }
         )
-        _write_state(state_path, state)
         print(f"[aihub] {_now()} 训练完成 weights={best}")
+        log_file.flush()
+        _write_state(state_path, state)
         return 0
     except Exception as exc:  # noqa: BLE001 任何异常都要落成 failed 状态
         traceback.print_exc()
@@ -257,6 +261,7 @@ def main() -> int:
         _write_state(state_path, state)
         return 1
     finally:
+        sys.stdout, sys.stderr = original
         log_file.close()
 
 

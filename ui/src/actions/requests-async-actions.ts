@@ -22,6 +22,8 @@ export interface RequestParams {
     location?: StorageLocation;
 }
 
+let requestVersion = 0;
+
 export function getRequestsAsync(query: Partial<RequestsQuery> = {}): ThunkAction {
     return async (dispatch, getState): Promise<void> => {
         dispatch(requestsActions.getRequests(query));
@@ -29,10 +31,17 @@ export function getRequestsAsync(query: Partial<RequestsQuery> = {}): ThunkActio
         const state: CombinedState = getState();
 
         try {
-            const requests = await core.requests.list();
+            const version = ++requestVersion;
+            const requests = await core.requests.list(state.requests.query);
+            if (version !== requestVersion) return;
             dispatch(requestsActions.getRequestsSuccess(requests));
 
-            requests
+            // Resume active requests independently of the visible history page.
+            const active = state.requests.initialized ? requests :
+                (await core.server.request('/api/requests', { params: { active_only: true } }) as {
+                    data: { results: ConstructorParameters<typeof Request>[0][] };
+                }).data.results.map((item) => new Request(item));
+            active
                 .filter((request: Request) => [RQStatus.STARTED, RQStatus.QUEUED].includes(request.status))
                 .forEach((request: Request): void => {
                     const {

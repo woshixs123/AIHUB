@@ -44,12 +44,12 @@ class RequestsManager {
         this.requestStack = [];
     }
 
-    async list(): Promise<PaginatedResource<Request>> {
-        const result = await serverProxy.requests.list();
+    async list(query?: { page: number; pageSize: number }): Promise<PaginatedResource<Request>> {
+        const result = await serverProxy.requests.list(query);
         const requests = result.map((serializedRequest) => new Request({
             ...serializedRequest,
         })) as PaginatedResource<Request>;
-        requests.count = requests.length;
+        requests.count = result.count;
         return requests;
     }
 

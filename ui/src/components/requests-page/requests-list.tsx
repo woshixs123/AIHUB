@@ -5,7 +5,6 @@
 import React, { useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { shallowEqual } from 'utils/redux';
-import dayjs from 'dayjs';
 import { CombinedState, RequestsQuery, SelectedResourceType } from 'reducers';
 
 import { Row, Col } from 'antd/lib/grid';
@@ -25,12 +24,6 @@ interface Props {
     count: number;
 }
 
-function setUpRequestsList(requests: Request[], newPage: number, pageSize: number): Request[] {
-    const displayRequests = [...requests];
-    displayRequests.sort((a, b) => dayjs(b.createdDate).valueOf() - dayjs(a.createdDate).valueOf());
-    return displayRequests.slice((newPage - 1) * pageSize, newPage * pageSize);
-}
-
 function RequestsList(props: Readonly<Props>): JSX.Element {
     const dispatch = useDispatch();
     const { query, count } = props;
@@ -42,7 +35,7 @@ function RequestsList(props: Readonly<Props>): JSX.Element {
     }), shallowEqual);
 
     const requestList = Object.values(requests);
-    const requestViews = setUpRequestsList(requestList, page, pageSize);
+    const requestViews = requestList.sort((a, b) => Number(b.id) - Number(a.id)).slice(0, pageSize);
     const requestIds = requestViews
         .filter((request) => !(request.id in cancelled) && request.status !== RQStatus.CANCELED)
         .map((request) => request.id);

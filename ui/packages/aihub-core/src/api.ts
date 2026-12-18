@@ -433,8 +433,8 @@ function build(): CVATCore {
             },
         },
         requests: {
-            async list() {
-                const result = await PluginRegistry.apiWrapper(cvat.requests.list);
+            async list(query?: { page: number; pageSize: number }) {
+                const result = await PluginRegistry.apiWrapper(cvat.requests.list, query);
                 return result;
             },
             async cancel(rqID: string) {

@@ -75,6 +75,7 @@ class Request(Base, TimestampMixin):
     progress: Mapped[float] = mapped_column(Float, nullable=False, default=0, server_default="0")
     message: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
     # 导出/训练产物的绝对路径（下载链接 /api/requests/{id}/download 直接读它）
+    download_name: Mapped[str | None] = mapped_column(String(256))
     output_path: Mapped[str] = mapped_column(
         String(1024), nullable=False, default="", server_default=""
     )

@@ -159,7 +159,7 @@ async def _db_version(db) -> str:
 # 概览
 # ---------------------------------------------------------------------------
 
-_TASK_NAMES = ("training_watch", "request_cleanup", "export_cache_cleanup")
+_TASK_NAMES = ("training_watch", "request_cleanup", "export_cache_cleanup", "storage_reclaim", "image_scan", "image_cleanup", "upload_cleanup")
 
 
 def _background_tasks() -> dict[str, dict]:

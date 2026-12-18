@@ -15,7 +15,9 @@ P4 接 ARQ 后改成入队执行，端点形状不变。
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+import asyncio
+
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from fastapi import APIRouter, Request, status
@@ -117,6 +119,8 @@ async def _export(
     now = datetime.now(UTC)
     dataset = Dataset(
         name=result.name,
+        purpose="download",archive_path=str(result.zip_path),
+        expires_at=now+timedelta(seconds=settings.export_cache_ttl),
         source_type=source_type,
         source_id=source_id,
         export_dir=str(result.export_dir),
@@ -153,10 +157,13 @@ async def _export(
             )
         ),
         output_path=str(result.zip_path),
+        download_name=result.name,
         started_at=started,
         ended_at=now,
     )
     db.add(rq)
+    await db.flush()
+    dataset.request_id=rq.id
     await db.commit()
     await db.refresh(rq)
     await db.refresh(dataset)
@@ -254,7 +261,7 @@ async def _import_annotations(
             db, task=task, job_id=job_id, filename=filename, data=data, scheme=spec.scheme
         )
     except yolo.DatasetError as exc:
-        tmp_zip.unlink(missing_ok=True)
+        await asyncio.to_thread(tmp_zip.unlink,missing_ok=True)
         _failed_request(
             db, user, "task", task.id, str(exc), started, action="import", subresource="annotations"
         )
@@ -299,7 +306,6 @@ async def _import_annotations(
 
 def _tmp_zip(user: CurrentUser, key: str) -> Path:
     """上传暂存文件；key 区分用途，避免项目导入与标注导入互相覆盖。"""
-    IMPORT_TMP.mkdir(parents=True, exist_ok=True)
     return IMPORT_TMP / f"user{user.id}_{key}.zip"
 
 
@@ -320,20 +326,21 @@ async def _receive_zip(
     早期版本在 Upload-Multiple 段就解析，Finish 段又解析一次，导致一次导入
     生成两个任务，这里统一收敛到一处判定。
     """
+    await asyncio.to_thread(IMPORT_TMP.mkdir,parents=True,exist_ok=True)
     is_start = bool(request.headers.get("Upload-Start"))
     is_finish = bool(request.headers.get("Upload-Finish"))
     is_multiple = bool(request.headers.get("Upload-Multiple"))
     filename = request.query_params.get("filename") or default_name
 
     if is_start and not is_finish:
-        tmp_zip.unlink(missing_ok=True)
+        await asyncio.to_thread(tmp_zip.unlink,missing_ok=True)
         return b"", filename, False
 
     if is_finish and not is_start:
-        if not tmp_zip.exists():
+        if not await asyncio.to_thread(tmp_zip.exists):
             raise api_error(status.HTTP_400_BAD_REQUEST, missing_key)
-        data = tmp_zip.read_bytes()
-        tmp_zip.unlink(missing_ok=True)
+        data = await asyncio.to_thread(tmp_zip.read_bytes)
+        await asyncio.to_thread(tmp_zip.unlink,missing_ok=True)
         return data, filename, True
 
     form = await request.form()
@@ -345,7 +352,7 @@ async def _receive_zip(
     upload = files[0]
     data = await upload.read()
     filename = request.query_params.get("filename") or upload.filename or default_name
-    tmp_zip.write_bytes(data)
+    await asyncio.to_thread(tmp_zip.write_bytes,data)
     return data, filename, not is_multiple
 
 
@@ -389,7 +396,7 @@ async def import_project_dataset(
         await db.commit()
         raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
     finally:
-        tmp_zip.unlink(missing_ok=True)
+        await asyncio.to_thread(tmp_zip.unlink,missing_ok=True)
 
     message = translate(
         "dataset.imported_dataset",

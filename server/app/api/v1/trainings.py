@@ -9,16 +9,17 @@ from typing import Literal
 from fastapi import APIRouter, Query, status
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, func
+from app.services.training_log import tail_log
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import CurrentUser, DbSession, SuperUser
 from app.api.list_query import ListQueryParam, paginate, training_spec
-from app.core.config import settings
 from app.core.constants import TRAINING_LAST_PARAMS_KEY
-from app.core.i18n import api_error, api_error_from, translate
+from app.core.i18n import api_error, api_error_from
 from app.models import Project, TrainingRun, User
-from app.services import base_models, reclaim, system_settings, training
+from app.services import base_models, retention, system_settings, training
+from app.services.workers import lock
 from app.services import weights as weights_service
 from app.services.access import get_visible_project
 
@@ -180,19 +181,28 @@ def _run_json(
         "status": run.status,
         "progress": run.progress,
         "message": run.message,
-        "cancelled": (run.message or "").strip() == training.CANCELLED_MESSAGE,
+        "cancelled": run.termination_reason == "cancelled"
+        or (run.message or "").strip() == training.CANCELLED_MESSAGE,
         "metrics": run.metrics or {},
         "config": {
             k: config.get(k)
             for k in (
-                "epochs", "imgsz", "batch", "val_split", "include_empty", "device",
-                "classes", "frames", "task", "base_model",
+                "epochs",
+                "imgsz",
+                "batch",
+                "val_split",
+                "include_empty",
+                "device",
+                "classes",
+                "frames",
+                "task",
+                "base_model",
             )
         },
         # 训练时实际生效的高级参数（回显用；None 的键在写库时就被剔掉了）
         "train_args": config.get("train_args") or {},
         "base_model": run.base_model,
-        "has_weights": bool(run.weights_ref and Path(run.weights_ref).is_file()),
+        "has_weights": bool(run.weights_ref),
         "weights_ref": run.weights_ref,
         "dataset_id": run.dataset_id,
         "owner_id": run.owner_id,
@@ -235,7 +245,7 @@ async def presets(_: CurrentUser) -> dict:
     旁边并行发）一起卡住，nginx 60s 到点回 504。gpu.py 那边另有 lru_cache，
     只有进程内第一次付这个成本。
     """
-    items = [item for item in base_models.catalog_json() if item["builtin"]]
+    items = [item for item in await run_in_threadpool(base_models.catalog_json) if item["builtin"]]
     return {
         "base_models": [{"name": item["name"], "label": item["label"]} for item in items],
         "gpu": await run_in_threadpool(_gpu_hint),
@@ -248,7 +258,7 @@ async def list_base_models(_: CurrentUser) -> dict:
 
     只读、只要求登录：目录是全局的，不含任何用户数据。
     """
-    return {"items": base_models.catalog_json()}
+    return {"items": await run_in_threadpool(base_models.catalog_json)}
 
 
 @router.post("/base-models/{name}/download")
@@ -258,7 +268,11 @@ async def download_base_model(name: str, _: CurrentUser) -> dict:
         path = await run_in_threadpool(base_models.download, name)
     except base_models.BaseModelError as exc:
         raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
-    return {"name": name, "available": True, "size_bytes": path.stat().st_size}
+    return {
+        "name": name,
+        "available": True,
+        "size_bytes": (await run_in_threadpool(path.stat)).st_size,
+    }
 
 
 @router.get("/defaults")
@@ -317,8 +331,6 @@ async def list_trainings(
         )
 
     total, runs = await paginate(db, stmt, params, training_spec())
-    for run in runs:
-        await training.sync_run(db, run)
 
     project_ids = {r.project_id for r in runs if r.project_id}
     names: dict[int, str] = {}
@@ -335,8 +347,7 @@ async def list_trainings(
     return {
         "count": total,
         "results": [
-            _run_json(r, names.get(r.project_id or 0), owners.get(r.owner_id or 0))
-            for r in runs
+            _run_json(r, names.get(r.project_id or 0), owners.get(r.owner_id or 0)) for r in runs
         ],
     }
 
@@ -373,10 +384,40 @@ async def create_training(payload: TrainRequest, db: DbSession, user: SuperUser)
     return _run_json(run, project.name, user.username)
 
 
+@router.get("/active")
+async def active_trainings(db: DbSession, user: CurrentUser) -> dict:
+    visible = select(TrainingRun).outerjoin(Project, Project.id == TrainingRun.project_id)
+    if user.role != "superuser":
+        visible = visible.where(
+            or_(
+                TrainingRun.owner_id == user.id,
+                Project.owner_id == user.id,
+                Project.assignee_id == user.id,
+            )
+        )
+    active = await db.scalar(visible.where(TrainingRun.status.in_(("running", "queued"))))
+    count, latest = (
+        await db.execute(
+            visible.with_only_columns(func.count(TrainingRun.id), func.max(TrainingRun.id))
+        )
+    ).one()
+    return {
+        "revision": f"{count}:{latest}",
+        "active": {
+            "id": active.id,
+            "progress": active.progress,
+            "metrics": active.metrics,
+            "message": active.message,
+            "status": active.status,
+        }
+        if active
+        else None,
+    }
+
+
 @router.get("/{run_id}")
 async def get_training(run_id: int, db: DbSession, user: CurrentUser) -> dict:
     run = await _get_visible_run(db, user, run_id)
-    await training.sync_run(db, run)
     project = await db.get(Project, run.project_id) if run.project_id else None
     owner = await db.get(User, run.owner_id) if run.owner_id else None
     return _run_json(run, project.name if project else None, owner.username if owner else None)
@@ -386,7 +427,10 @@ async def get_training(run_id: int, db: DbSession, user: CurrentUser) -> dict:
 async def cancel_training(run_id: int, db: DbSession, user: CurrentUser) -> dict:
     run = await _get_visible_run(db, user, run_id)
     _require_run_owner(run, user)
-    await training.cancel_run(db, run)
+    try:
+        await training.cancel_run(db, run)
+    except training.TrainingError as exc:
+        raise api_error_from(409, exc) from exc
     return _run_json(run)
 
 
@@ -394,16 +438,32 @@ async def cancel_training(run_id: int, db: DbSession, user: CurrentUser) -> dict
 async def training_log(run_id: int, db: DbSession, user: CurrentUser) -> str:
     await _get_visible_run(db, user, run_id)
     path = training.run_dir(run_id) / "train.log"
-    if not path.is_file():
-        return translate("training.no_log")
-    text = path.read_text(encoding="utf-8", errors="replace")
-    return "\n".join(text.splitlines()[-400:])
+    result = await run_in_threadpool(tail_log, path)
+    return "\n".join(result["text"].splitlines())
+
+
+@router.get("/{run_id}/log/tail")
+async def training_tail(
+    run_id: int,
+    db: DbSession,
+    user: CurrentUser,
+    offset: int | None = Query(None, ge=0),
+    generation: str | None = None,
+) -> dict:
+    await _get_visible_run(db, user, run_id)
+    return await run_in_threadpool(
+        tail_log, training.run_dir(run_id) / "train.log", offset, generation
+    )
 
 
 @router.get("/{run_id}/weights")
 async def download_weights(run_id: int, db: DbSession, user: CurrentUser) -> FileResponse:
     run = await _get_visible_run(db, user, run_id)
-    if not run.weights_ref or not Path(run.weights_ref).is_file():
+    if (
+        not await lock(db, f"run:{run_id}", shared=True)
+        or not run.weights_ref
+        or not await run_in_threadpool(Path(run.weights_ref).is_file)
+    ):
         raise api_error(status.HTTP_404_NOT_FOUND, "training.no_weights")
     return FileResponse(
         run.weights_ref,
@@ -416,7 +476,7 @@ async def download_weights(run_id: int, db: DbSession, user: CurrentUser) -> Fil
 async def training_metrics(run_id: int, db: DbSession, user: CurrentUser) -> dict:
     """逐 epoch 的 mAP / loss 曲线（解析 ultralytics 写的 results.csv）。"""
     run = await _get_visible_run(db, user, run_id)
-    return training.read_metrics(run)
+    return await run_in_threadpool(training.cached_metrics, run)
 
 
 @router.post("/{run_id}/export")
@@ -430,18 +490,26 @@ async def export_training(
     if fmt != "onnx":
         raise api_error(status.HTTP_400_BAD_REQUEST, "training.export_format")
     run = await _get_visible_run(db, user, run_id)
+    if not await lock(db, f"run:{run_id}", shared=True):
+        raise api_error(409, "training.in_progress")
     try:
         path = await run_in_threadpool(training.export_onnx, run)
     except training.TrainingError as exc:
         raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
-    return {"format": "onnx", "file": path.name, "size_bytes": path.stat().st_size}
+    return {
+        "format": "onnx",
+        "file": path.name,
+        "size_bytes": (await run_in_threadpool(path.stat)).st_size,
+    }
 
 
 @router.get("/{run_id}/onnx")
 async def download_onnx(run_id: int, db: DbSession, user: CurrentUser) -> FileResponse:
     run = await _get_visible_run(db, user, run_id)
     path = training.onnx_path(run)
-    if not path.is_file():
+    if not await lock(db, f"run:{run_id}", shared=True) or not await run_in_threadpool(
+        path.is_file
+    ):
         raise api_error(status.HTTP_404_NOT_FOUND, "training.no_onnx")
     return FileResponse(
         path,
@@ -467,17 +535,7 @@ async def delete_training(run_id: int, db: DbSession, user: CurrentUser) -> None
             id=blocking[0].id,
             name=blocking[0].name,
         )
-    # 终态清理可能因子进程尚未退出而跳过。删除前利用仍在的关联重试一次。
-    if run.dataset_id is not None:
-        await reclaim.cleanup_run_export(db, run)
-    # 先删行再删目录：行是「有这条训练」的唯一真源，目录删失败只留孤儿，
-    # 由 aihub prune / 定时兜底按 TTL 收掉；反过来会让「行没了但目录还在」变成常态。
-    pid = (run.config or {}).get("pid")
-    await db.delete(run)
-    await db.commit()
-    if pid and reclaim._process_alive(int(pid)):  # noqa: SLF001 - 同一包内的既有实现
-        logger.warning("训练 %s 的进程 %s 仍在运行，暂不删运行目录", run_id, pid)
-        return
-    removed = reclaim.remove_dir(training.run_dir(run_id), Path(settings.training_root))
-    if removed is not None:
-        logger.info("删除训练 %s 的运行目录（%d 个文件）", run_id, removed[0])
+    reason = await retention.remove(db, run, automatic=False)
+    if reason:
+        logger.warning("Refused deletion run=%s reason=%s", run_id, reason)
+        raise api_error(409, "training.in_progress")

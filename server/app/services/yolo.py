@@ -22,6 +22,9 @@ YOLO txt 压缩包（images/ + labels/ + classes.txt 或 data.yaml）→ 新建�
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
+from uuid import uuid4
+from app.services.workers import offload, exports, lock, image_locks
 import logging
 import math
 import os
@@ -139,7 +142,7 @@ class DatasetError(LocalizedError):
 class ExportResult:
     name: str
     export_dir: Path
-    zip_path: Path
+    zip_path: Path | None
     classes: list[str]
     image_count: int
     shape_count: int
@@ -568,6 +571,7 @@ async def export_dataset(
     filename: str | None = None,
     val_ratio: float = DEFAULT_VAL_RATIO,
     include_empty: bool = True,
+    build_archive: bool = True,
 ) -> ExportResult:
     """导出数据集。
 
@@ -585,6 +589,7 @@ async def export_dataset(
             available=", ".join(sorted(_SCHEMES)),
         )
 
+    await lock(db,"export-writers",shared=True,wait=True)
     tasks, jobs, source_name = await _resolve_scope(db, source_type, source_id)
     rows = await _frame_rows(db, tasks, jobs)
     if not rows:
@@ -594,6 +599,17 @@ async def export_dataset(
     classes = [lb.name for lb in labels]
     label_index = {lb.id: idx for idx, lb in enumerate(labels)}
 
+    def snapshot(obj):
+        return SimpleNamespace(**{k:v for k,v in vars(obj).items() if not k.startswith("_")})
+    for row in rows:
+        row["asset"]=snapshot(row["asset"])
+        row["shapes"]=[snapshot(x) for x in row["shapes"]]
+    return await offload(exports,_write_export,rows,classes,label_index,source_type,source_id,
+                         source_name,scheme,format_name,filename,val_ratio,include_empty,save_images,build_archive)
+
+
+def _write_export(rows,classes,label_index,source_type,source_id,source_name,scheme,format_name,
+                  filename,val_ratio,include_empty,save_images,build_archive):
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
     slug = f"yolo_{source_type}_{source_id}_{stamp}"
     export_dir = Path(settings.datasets_root) / slug
@@ -735,8 +751,8 @@ async def export_dataset(
                 "",
                 "Note: a *training* run re-exports this same layout and deletes the",
                 "folder as soon as the run reaches a final state (weights and logs stay",
-                "in runs/run_<id>/). Only a manual dataset export keeps its folder; for",
-                "that case you can train from it directly:",
+                "in runs/run_<id>/). Manual export folders expire with their downloads. Before",
+                "expiry you can train from the folder directly:",
                 "",
                 "  yolo train data=<absolute path of this folder>/data.yaml",
                 "",
@@ -781,16 +797,18 @@ async def export_dataset(
     zip_name = _safe_name(filename or f"{slug}.zip", f"{slug}.zip")
     if not zip_name.lower().endswith(".zip"):
         zip_name += ".zip"
-    zip_path = Path(settings.datasets_root) / zip_name
-    with zipfile.ZipFile(zip_path, "w", allowZip64=True) as zf:
-        for file in sorted(export_dir.rglob("*")):
-            if not file.is_file():
-                continue
-            rel = file.relative_to(export_dir)
-            if not save_images and rel.parts[0] == "images":
-                continue
-            compress = zipfile.ZIP_STORED if file.suffix.lower() in IMAGE_EXTS else zipfile.ZIP_DEFLATED
-            zf.write(file, rel.as_posix(), compress_type=compress)
+    zip_path = None
+    if build_archive:
+        zip_path = Path(settings.datasets_root) / f"{uuid4().hex}.zip"
+        with zipfile.ZipFile(zip_path, "w", allowZip64=True) as zf:
+            for file in sorted(export_dir.rglob("*")):
+                if not file.is_file():
+                    continue
+                rel = file.relative_to(export_dir)
+                if not save_images and rel.parts[0] == "images":
+                    continue
+                compress = zipfile.ZIP_STORED if file.suffix.lower() in IMAGE_EXTS else zipfile.ZIP_DEFLATED
+                zf.write(file, rel.as_posix(), compress_type=compress)
 
     if link_stats.copied_files:
         # 汇总一条：跨盘时每张图都退化，逐条告警没意义，运维只需要知道规模与根因
@@ -881,6 +899,10 @@ def _obb_geometry(points: list[float]) -> tuple[list[float], float]:
     return [cx - half_w, cy - half_h, cx + half_w, cy + half_h], rotation
 
 
+def _parsed_shapes(*args):
+    return list(_read_shapes(*args))
+
+
 def _read_shapes(
     path: Path, scheme: str, label_ids: dict[int, int], width: int, height: int
 ):
@@ -969,38 +991,41 @@ async def import_dataset_zip(
     if not data:
         raise DatasetError("dataset.upload_empty")
 
-    tmp_root = Path(tempfile.mkdtemp(prefix="aihub-yolo-"))
+    tmp_root = Path(await offload(exports,tempfile.mkdtemp,prefix="aihub-yolo-"))
     try:
-        zip_path = tmp_root / "dataset.zip"
-        zip_path.write_bytes(data)
-        work = tmp_root / "unpacked"
-        work.mkdir()
-        try:
-            with zipfile.ZipFile(zip_path) as zf:
-                _safe_extract(zf, work)
-        except zipfile.BadZipFile as exc:
-            raise DatasetError("dataset.invalid_zip") from exc
+        def unpack():
+            zip_path = tmp_root / "dataset.zip"
+            zip_path.write_bytes(data)
+            work = tmp_root / "unpacked"
+            work.mkdir()
+            try:
+                with zipfile.ZipFile(zip_path) as zf:
+                    _safe_extract(zf, work)
+            except zipfile.BadZipFile as exc:
+                raise DatasetError("dataset.invalid_zip") from exc
 
-        images = sorted(
-            (p for p in work.rglob("*") if p.is_file() and p.suffix.lower() in IMAGE_EXTS),
-            key=lambda p: _frame_order_key(p, work),
-        )
-        name_counts = Counter(image.stem.casefold() for image in images)
-        label_files = _label_files(work)
-        if not images:
-            raise DatasetError("dataset.no_images")
+            images = sorted(
+                (p for p in work.rglob("*") if p.is_file() and p.suffix.lower() in IMAGE_EXTS),
+                key=lambda p: _frame_order_key(p, work),
+            )
+            name_counts = Counter(image.stem.casefold() for image in images)
+            label_files = _label_files(work)
+            if not images:
+                raise DatasetError("dataset.no_images")
 
-        txt_index: dict[str, list[Path]] = {}
-        for txt in label_files:
-            txt_index.setdefault(txt.stem, []).append(txt)
+            txt_index: dict[str, list[Path]] = {}
+            for txt in label_files:
+                txt_index.setdefault(txt.stem, []).append(txt)
 
-        names = _class_names(work)
-        if not names:
-            ids = {int(parts[0]) for path in label_files for line in path.read_bytes().splitlines()
-                   if (parts := line.split()) and parts[0].isdigit()}
-            names = {i: f"class{i}" for i in sorted(ids)}
-        classes = list(names.values())
+            names = _class_names(work)
+            if not names:
+                ids = {int(parts[0]) for path in label_files for line in path.read_bytes().splitlines()
+                       if (parts := line.split()) and parts[0].isdigit()}
+                names = {i: f"class{i}" for i in sorted(ids)}
+            classes = list(names.values())
 
+            return work, images, name_counts, txt_index, names, classes
+        work,images,name_counts,txt_index,names,classes=await offload(exports,unpack)
         existing = list(
             await db.scalars(select(Label).where(Label.project_id == project.id, Label.parent_id.is_(None)))
         )
@@ -1054,19 +1079,25 @@ async def import_dataset_zip(
         skipped: list[str] = []
         frame = 0
         shape_total = 0
+        await lock(db,"image-writers",shared=True,wait=True)
+        image_shas=[]
         for image_path in images:
             try:
-                raw = image_path.read_bytes()
-                with Image.open(BytesIO(raw)) as im:
-                    im.load()
-                    width, height = im.size
-                    fmt = (im.format or image_path.suffix.lstrip(".")).lower()
+                def decode(file=image_path):
+                    raw = file.read_bytes()
+                    with Image.open(BytesIO(raw)) as im:
+                        im.load()
+                        width, height = im.size
+                        fmt = (im.format or file.suffix.lstrip(".")).lower()
+                    return raw,width,height,fmt
+                raw,width,height,fmt=await offload(exports,decode)
             except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
                 name = image_path.relative_to(work).as_posix()
                 skipped.append(translate("dataset.image_unreadable", name=name))
                 continue
 
-            rel_path, sha256 = storage.save_image(raw, fmt)
+            rel_path, sha256 = await offload(exports,storage.save_image,raw, fmt)
+            image_shas.append(sha256)
             db.add(
                 Asset(
                     task_id=task.id,
@@ -1084,13 +1115,14 @@ async def import_dataset_zip(
                 )
             )
 
-            lbl_file = _label_for_image(image_path, work, txt_index)
+            lbl_file = await offload(exports,_label_for_image,image_path, work, txt_index)
             if lbl_file is not None:
-                for shape in _read_shapes(lbl_file, scheme, label_ids, width, height):
+                for shape in await offload(exports,_parsed_shapes,lbl_file,scheme,label_ids,width,height):
                     db.add(LabeledShape(job_id=job.id, frame=frame, **shape))
                     shape_total += 1
             frame += 1
 
+        await image_locks(db,image_shas)
         if frame == 0:
             raise DatasetError("dataset.unreadable_images", example=skipped[0])
 
@@ -1113,7 +1145,7 @@ async def import_dataset_zip(
             skipped=skipped,
         )
     finally:
-        shutil.rmtree(tmp_root, ignore_errors=True)
+        await offload(exports,shutil.rmtree,tmp_root,ignore_errors=True)
 
 
 async def count_project_tasks(db: AsyncSession, project_id: int) -> int:
@@ -1204,23 +1236,26 @@ async def import_annotations_zip(
     if not data:
         raise DatasetError("dataset.upload_empty")
 
-    tmp_root = Path(tempfile.mkdtemp(prefix="aihub-yolo-ann-"))
+    tmp_root = Path(await offload(exports,tempfile.mkdtemp,prefix="aihub-yolo-ann-"))
     try:
-        zip_path = tmp_root / "annotations.zip"
-        zip_path.write_bytes(data)
-        work = tmp_root / "unpacked"
-        work.mkdir()
-        try:
-            with zipfile.ZipFile(zip_path) as zf:
-                _safe_extract(zf, work)
-        except zipfile.BadZipFile as exc:
-            raise DatasetError("dataset.invalid_zip") from exc
+        def unpack():
+            zip_path = tmp_root / "annotations.zip"
+            zip_path.write_bytes(data)
+            work = tmp_root / "unpacked"
+            work.mkdir()
+            try:
+                with zipfile.ZipFile(zip_path) as zf:
+                    _safe_extract(zf, work)
+            except zipfile.BadZipFile as exc:
+                raise DatasetError("dataset.invalid_zip") from exc
 
-        label_files = _label_files(work)
-        if not label_files:
-            raise DatasetError("dataset.no_label_files")
-        names = _class_names(work)
+            label_files = _label_files(work)
+            if not label_files:
+                raise DatasetError("dataset.no_label_files")
+            names = _class_names(work)
 
+            return work,label_files,names
+        work,label_files,names=await offload(exports,unpack)
         condition = Label.task_id == task.id
         if task.project_id is not None:
             condition = or_(condition, Label.project_id == task.project_id)
@@ -1239,7 +1274,9 @@ async def import_annotations_zip(
         matched: dict[int, list[LabeledShape]] = {}
         unmatched = 0
         assets_by_frame = {a.frame: a for a in assets}
-        for txt, frame in _annotation_pairs(work, assets, label_files, task.id):
+        snapshots=[SimpleNamespace(**{k:v for k,v in vars(a).items() if not k.startswith("_")}) for a in assets]
+        task_id=task.id
+        for txt,frame in await offload(exports,lambda:list(_annotation_pairs(work,snapshots,label_files,task_id))):
             if frame is None:
                 unmatched += 1
                 continue
@@ -1248,7 +1285,7 @@ async def import_annotations_zip(
                 unmatched += 1
                 continue
             asset = assets_by_frame[frame]
-            for shape in _read_shapes(txt, scheme, label_ids, asset.width, asset.height):
+            for shape in await offload(exports,_parsed_shapes,txt, scheme, label_ids, asset.width, asset.height):
                 for job in covering:
                     matched.setdefault(job.id, []).append(
                         LabeledShape(job_id=job.id, frame=frame, **shape)
@@ -1286,4 +1323,4 @@ async def import_annotations_zip(
             unmatched_files=unmatched,
         )
     finally:
-        shutil.rmtree(tmp_root, ignore_errors=True)
+        await offload(exports,shutil.rmtree,tmp_root,ignore_errors=True)

@@ -1,7 +1,7 @@
 // 训练详情弹窗：概览 / 曲线 / 日志 + 下载 pt / 导出 onnx / 取消 / 删除。
 // 结构照 models-page/deployed-model-item.tsx 里的 Modal（width 720 + footer null）。
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useRef, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import Modal from 'antd/lib/modal';
 import Tabs from 'antd/lib/tabs';
@@ -57,54 +57,71 @@ export default function TrainingDetailModal(props: Readonly<Props>): JSX.Element
 
     const active = run ? isActive(run) : false;
 
-    const loadCurves = useCallback(async (runId: number) => {
-        try {
-            const res = await core.server.request(`/api/trainings/${runId}/metrics`, {}) as {
-                data?: TrainingCurves;
-            };
-            setCurves(res.data ?? null);
-        } catch (error) {
-            setCurves(null);
-        }
-    }, []);
-
-    const loadLog = useCallback(async (runId: number) => {
-        try {
-            const res = await core.server.request(`/api/trainings/${runId}/log`, {
-                responseType: 'text',
-            }) as { data?: string };
-            setLog(res.data || i18n.t('(empty log)'));
-        } catch (error) {
-            setLog(i18n.t('Failed to read the log: {{error}}', { error: (error as Error).message }));
-        }
-    }, []);
-
+    const cursor = useRef<{ offset: number; generation: string } | null>(null);
     useEffect(() => {
+        cursor.current = null;
         setCurves(null);
         setLog('');
         setActiveTab(initialTab ?? 'overview');
     }, [run?.id, initialTab]);
 
     useEffect(() => {
-        if (!run) return undefined;
-        if (activeTab === 'curves') {
-            loadCurves(run.id);
-        }
-        if (activeTab === 'log') {
-            loadLog(run.id);
-        }
-        return undefined;
-    }, [run?.id, activeTab, loadCurves, loadLog]);
-
-    // 训练还在跑时，曲线与日志每 5 秒跟着刷新（详情弹窗单独刷新，不惊动整页）
-    useEffect(() => {
-        if (!run || !active) return undefined;
-        const timer = setInterval(() => {
-            if (activeTab === 'curves') loadCurves(run.id);
-            if (activeTab === 'log') loadLog(run.id);
-        }, 5000);
-        return () => clearInterval(timer);
-    }, [run?.id, active, activeTab, loadCurves, loadLog]);
+        if (!run || activeTab === 'overview') return undefined;
+        const controller = new AbortController();
+        let timer: number;
+        let loading = false;
+        const refresh = async (): Promise<void> => {
+            if (loading || document.hidden || controller.signal.aborted) return;
+            loading = true;
+            let more = false;
+            try {
+                const options = { signal: controller.signal };
+                if (activeTab === 'log') {
+                    const query = cursor.current ?
+                        '?offset=' + cursor.current.offset + '&generation=' + encodeURIComponent(cursor.current.generation) : '';
+                    const { data } = await core.server.request('/api/trainings/' + run.id + '/log/tail' + query, options) as {
+                        data: { text: string; generation: string; offset: number; reset: boolean; has_more: boolean };
+                    };
+                    if (controller.signal.aborted) return;
+                    cursor.current = { generation: data.generation, offset: data.offset };
+                    more = data.has_more;
+                    if (data.text || data.reset) {
+                        setLog((previous) => {
+                            const combined = (data.reset ? '' : previous) + data.text;
+                            const lines = combined.replace(/\r\n?/g, '\n').split('\n').slice(-1000).join('\n');
+                            const bytes = new TextEncoder().encode(lines);
+                            return bytes.length > 524288 ? new TextDecoder().decode(bytes.slice(-524288)) : lines;
+                        });
+                    }
+                } else {
+                    const res = await core.server.request('/api/trainings/' + run.id + '/metrics', options) as {
+                        data?: TrainingCurves;
+                    };
+                    if (!controller.signal.aborted) setCurves(res.data ?? null);
+                }
+            } catch (error) {
+                if (activeTab === 'log' && !controller.signal.aborted && !cursor.current) {
+                    setLog(i18n.t('Failed to read the log: {{error}}', { error: (error as Error).message }));
+                }
+            } finally {
+                loading = false;
+                if ((active || more) && !controller.signal.aborted && !document.hidden) {
+                    timer = window.setTimeout(refresh, more ? 80 : 5000);
+                }
+            }
+        };
+        const onVisibility = (): void => {
+            window.clearTimeout(timer);
+            if (!document.hidden) refresh();
+        };
+        document.addEventListener('visibilitychange', onVisibility);
+        refresh();
+        return () => {
+            controller.abort();
+            window.clearTimeout(timer);
+            document.removeEventListener('visibilitychange', onVisibility);
+        };
+    }, [run?.id, run?.status, activeTab, active]);
 
     if (!run) {
         return <></>;
@@ -216,7 +233,7 @@ export default function TrainingDetailModal(props: Readonly<Props>): JSX.Element
                         {
                             key: 'log',
                             label: t('Log'),
-                            children: <pre className='cvat-training-log'>{log || t('Loading…')}</pre>,
+                            children: <pre className='cvat-training-log'>{log || t('(empty log)')}</pre>,
                         },
                     ]}
                 />

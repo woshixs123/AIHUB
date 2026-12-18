@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     aihub_host: str = "0.0.0.0"
     aihub_port: int = Field(8091, ge=1, le=65535)
     aihub_workers: int = 1
+    training_retention_count: int = 5
+    storage_cleanup_apply: bool = False
+    business_timezone: str = "Asia/Shanghai"
 
     # ---- 对外访问地址（只影响打印，不影响监听）----
     # 用户真正打开浏览器用的端口不是 aihub_port：容器里后端监听 8091，由 ui(nginx)

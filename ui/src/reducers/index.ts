@@ -1010,6 +1010,7 @@ export interface RequestsQuery {
 }
 
 export interface RequestsState {
+    total: number;
     fetching: boolean;
     initialized: boolean;
     requests: Record<string, Request>;

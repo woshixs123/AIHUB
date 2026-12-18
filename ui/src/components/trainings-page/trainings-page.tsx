@@ -2,7 +2,7 @@
 // 改造前是一个 Table + 三个 Modal，见 .workbuddy/tmp/plan-trainings-ui.md。
 
 import './styles.scss';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { useHistory } from 'react-router';
@@ -20,7 +20,7 @@ import EmptyListComponent from './empty-list';
 import TopBar from './top-bar';
 import TrainingDetailModal from './training-detail-modal';
 import TrainingCards from './training-cards';
-import { TrainingRun, isActive } from './types';
+import { TrainingRun } from './types';
 
 const core = getCore();
 
@@ -67,7 +67,9 @@ function TrainingsPage(): JSX.Element {
         }
     }, [history]);
 
+    const requestVersion = useRef(0);
     const fetchRuns = useCallback(async (params: TrainingsQuery, silent = false) => {
+        const version = ++requestVersion.current;
         if (!silent) setFetching(true);
         const searchParams = new URLSearchParams();
         searchParams.set('page', String(params.page));
@@ -82,6 +84,7 @@ function TrainingsPage(): JSX.Element {
             ) as {
                 data?: { results?: TrainingRun[]; count?: number };
             };
+            if (version !== requestVersion.current) return;
             setRuns(res.data?.results ?? []);
             setCount(res.data?.count ?? 0);
         } catch (error) {
@@ -91,7 +94,7 @@ function TrainingsPage(): JSX.Element {
                 }));
             }
         } finally {
-            if (!silent) setFetching(false);
+            if (version === requestVersion.current) setFetching(false);
         }
     }, [t]);
 
@@ -115,7 +118,7 @@ function TrainingsPage(): JSX.Element {
         fetchRuns(updatedQuery);
     }, [queryKey, fetchRuns]);
 
-    const hasActive = useMemo(() => runs.some(isActive), [runs]);
+    const activeId = runs.find((r) => ['queued', 'running'].includes(r.status))?.id;
 
     // 判定口径与后端 _require_run_owner 一致：发起人本人或管理员。
     // 看不到「干预」的人仍然能看详情、看日志、下权重（那是可见性管的）。
@@ -134,10 +137,47 @@ function TrainingsPage(): JSX.Element {
     }, [isAdmin, history, t]);
 
     useEffect(() => {
-        if (!hasActive) return undefined;
-        const timer = setInterval(() => fetchRuns(queryRef.current, true), 3000);
-        return () => clearInterval(timer);
-    }, [hasActive, fetchRuns]);
+        let disposed = false;
+        let timer: number;
+        let loading = false;
+        let revision: string | undefined;
+        let observed = activeId;
+        const check = async (): Promise<void> => {
+            if (disposed || loading || document.hidden) return;
+            loading = true;
+            const version = requestVersion.current;
+            try {
+                const { data } = await core.server.request('/api/trainings/active', {}) as {
+                    data: { revision: string; active: Pick<TrainingRun, 'id' | 'status' | 'progress' | 'metrics' | 'message'> | null };
+                };
+                if (disposed || version !== requestVersion.current) return;
+                const { active } = data;
+                if ((revision && revision !== data.revision) || observed !== active?.id) {
+                    await fetchRuns(queryRef.current, true);
+                } else if (active) {
+                    setRuns((current) => current.map((r) => (r.id === active.id ? { ...r, ...active } : r)));
+                }
+                revision = data.revision;
+                observed = active?.id;
+            } catch {
+                // Retain the last snapshot during a brief network outage.
+            } finally {
+                loading = false;
+                if (!disposed && !document.hidden) timer = window.setTimeout(check, 5000);
+            }
+        };
+        const onVisibility = (): void => {
+            window.clearTimeout(timer);
+            if (!document.hidden) check();
+        };
+        document.addEventListener('visibilitychange', onVisibility);
+        timer = window.setTimeout(check, 5000);
+        return () => {
+            disposed = true;
+            window.clearTimeout(timer);
+            document.removeEventListener('visibilitychange', onVisibility);
+        };
+    }, [fetchRuns, activeId, queryKey]);
 
     // 页码越界（删掉最后一页的最后一条）自动回第 1 页
     useEffect(() => {

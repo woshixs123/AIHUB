@@ -40,14 +40,15 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.models import Asset, Dataset, Project, Task, TrainingRun
+from app.models import Asset, Dataset, Project, Task, TrainingRun, Job
+from app.services.workers import offload, maintenance, lock
 
 logger = logging.getLogger(__name__)
 
 # 图片文件名即内容哈希：<64 位小写 hex>.<ext>，其余一律不碰
 IMAGE_NAME_RE = re.compile(r"^(?P<sha>[0-9a-f]{64})\.(?P<ext>[0-9a-z]+)$")
 # 数据集导出目录：yolo_<source>_<id>_<UTC 时间戳>（见 services/yolo.py::export_dataset）
-EXPORT_DIR_RE = re.compile(r"^yolo_(?:project|task|job)_\d+_\d{8}T\d{6}Z$")
+EXPORT_DIR_RE = re.compile(r"^yolo_(?:project|task|job)_\d+_\d{8}T\d{6}(?:\d{6})?Z$")
 # 训练产物目录：run_<id>（见 services/training.py::run_dir）
 RUN_DIR_RE = re.compile(r"^run_(?P<id>\d+)$")
 
@@ -154,7 +155,7 @@ def resolve_inside(path: Path, root: Path) -> Path | None:
     if target == base or not target.is_relative_to(base):
         return None
     try:
-        if Path(path).is_symlink():
+        if Path(path).is_symlink() or Path(root).is_symlink():
             return None
     except OSError:
         return None
@@ -261,7 +262,8 @@ def remove_dir(path: Path, root: Path) -> tuple[int, int] | None:
         return None
     if not target.exists():
         return 0, 0  # 幂等：已经没了
-    return remove_tree(target)
+    result=remove_tree(target)
+    return None if target.exists() else result
 
 
 def remove_file(path: Path, root: Path) -> int | None:
@@ -316,7 +318,7 @@ async def _await_child_exit(run: TrainingRun, wait_seconds: float) -> bool:
     pid = _run_pid(run)
     if pid is None:
         return True
-    if not _process_alive(pid):
+    if not await asyncio.to_thread(_process_alive,pid):
         return True
     if wait_seconds <= 0:
         return False
@@ -340,7 +342,7 @@ def _copy_manifest(export_dir: Path, run_id: int) -> None:
 
 
 async def cleanup_run_export(
-    db: AsyncSession, run: TrainingRun, *, wait_seconds: float = 3.0
+    db: AsyncSession, run: TrainingRun, *, wait_seconds: float = 3.0, commit: bool = True
 ) -> None:
     """训练进入终态后回收该次训练的导出目录与 datasets 行。
 
@@ -352,6 +354,8 @@ async def cleanup_run_export(
     ultralytics 可能正在写 ``labels/*.cache``，此刻删目录会让它报错）。
     """
     try:
+        if not await lock(db,f"export-run:{run.id}"):
+            return
         dataset: Dataset | None = await db.get(Dataset, run.dataset_id) if run.dataset_id else None
         if dataset is not None and await db.scalar(
             select(TrainingRun.id)
@@ -371,10 +375,12 @@ async def cleanup_run_export(
 
         if export_dir:
             path = Path(export_dir)
-            if path.exists():
-                _copy_manifest(path, run.id)
+            if await offload(maintenance,path.exists):
+                if not await offload(maintenance,resolve_inside,path,Path(settings.datasets_root)):
+                    return
+                await offload(maintenance,_copy_manifest,path,run.id)
                 try:
-                    removed = remove_dir(path, Path(settings.datasets_root))
+                    removed = await offload(maintenance,remove_dir,path, Path(settings.datasets_root))
                 except OSError:
                     # 尚未改动数据库，保留关联以便删除训练时重试。
                     logger.warning("无法清理训练 %s 的导出目录 %s", run.id, path, exc_info=True)
@@ -384,8 +390,11 @@ async def cleanup_run_export(
         if dataset is not None:
             run.dataset_id = None
             await db.delete(dataset)
-            await db.commit()
+            if commit:
+                await db.commit()
     except Exception:  # noqa: BLE001 - 清理不能影响训练记录的终态
+        if not commit:
+            raise
         logger.warning("清理训练 %s 的导出目录失败，已跳过", getattr(run, "id", "?"), exc_info=True)
         try:
             await db.rollback()
@@ -434,7 +443,7 @@ async def cleanup_datasets_for_sources(
             continue
         export_dir = (dataset.export_dir or "").strip()
         if export_dir:
-            removed = remove_dir(Path(export_dir), root)
+            removed = await offload(maintenance,remove_dir,Path(export_dir), root)
             if removed is None:
                 logger.warning(
                     "数据集 %s 的导出目录越界、为符号链接或删除失败，保留数据集行：%s",
@@ -459,6 +468,7 @@ class _DbState:
     run_ids: set[int] = field(default_factory=set)
     # 孤儿数据集判定：来源项目/任务是否还在、已被哪些训练引用
     project_ids: set[int] = field(default_factory=set)
+    job_ids: set[int] = field(default_factory=set)
     task_ids: set[int] = field(default_factory=set)
     dataset_rows: list[tuple[int, str, str, int, str]] = field(default_factory=list)
     referenced_dataset_ids: set[int] = field(default_factory=set)
@@ -481,6 +491,7 @@ def _key(path: str | Path) -> str:
 async def _load_db_state(db: AsyncSession) -> _DbState:
     state = _DbState()
     state.project_ids = {int(v) for v in (await db.scalars(select(Project.id))).all()}
+    state.job_ids=set(await db.scalars(select(Job.id)))
     state.task_ids = {int(v) for v in (await db.scalars(select(Task.id))).all()}
     rows = await db.execute(
         select(
@@ -497,7 +508,7 @@ async def _load_db_state(db: AsyncSession) -> _DbState:
             (int(dataset_id), name, source_type, int(source_id), export_dir or "")
         )
         if export_dir:
-            key = _key(export_dir)
+            key = await offload(maintenance,_key,export_dir)
             dataset_dirs[int(dataset_id)] = key
             state.export_dirs.add(key)
     runs = await db.execute(
@@ -616,6 +627,8 @@ def _sweep_orphan_datasets(
     for ds_id, name, source_type, source_id, export_dir in state.dataset_rows:
         if source_type == "project":
             alive = source_id in state.project_ids
+        elif source_type == "job":
+            alive=source_id in state.job_ids
         elif source_type == "task":
             alive = source_id in state.task_ids
         else:
@@ -738,6 +751,9 @@ def _apply_image_gc(
     for path, st, sha in candidates:
         if sha in referenced:
             continue
+        current = _lstat(path)
+        if not current or (current.st_ino,current.st_mtime_ns,current.st_dev)!=(st.st_ino,st.st_mtime_ns,st.st_dev):
+            continue
         target = resolve_inside(path, images_root)
         if target is None:
             continue
@@ -779,7 +795,7 @@ async def run_reclaim(
 
     async def _collect(db: AsyncSession) -> tuple[_DbState, list[tuple[Path, os.stat_result, str]], set[str]]:
         state = await _load_db_state(db)
-        candidates = _image_candidates(grace)
+        candidates = await offload(maintenance,_image_candidates,grace)
         referenced: set[str] = set()
         if candidates:
             try:
@@ -814,5 +830,17 @@ async def run_reclaim(
     await asyncio.to_thread(_sweep_export_dirs, state, ttl, summary, ledger)
     await asyncio.to_thread(_sweep_run_dirs, state, ttl, summary, ledger)
     if candidates:
-        await asyncio.to_thread(_apply_image_gc, candidates, referenced, summary, ledger)
+        async def finish_images(db):
+            if apply:
+                if not await lock(db,"image-writers"):
+                    summary.error="Image ingestion in progress"
+                    return
+                referenced.update(await _collect_referenced(db,[c[2] for c in candidates]))
+            await offload(maintenance,_apply_image_gc,candidates,referenced,summary,ledger)
+
+        if session is not None:
+            await finish_images(session)
+        else:
+            async with async_session_factory() as db:
+                await finish_images(db)
     return summary

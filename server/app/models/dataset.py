@@ -31,7 +31,7 @@ class Dataset(Base, TimestampMixin):
 
     __tablename__ = "datasets"
     __table_args__ = (
-        CheckConstraint("source_type IN ('project', 'task')", name="ck_datasets_source_type"),
+        CheckConstraint("source_type IN ('project', 'task', 'job')", name="ck_datasets_source_type"),
         CheckConstraint(
             "status IN ('queued', 'running', 'finished', 'failed')", name="ck_datasets_status"
         ),
@@ -42,6 +42,10 @@ class Dataset(Base, TimestampMixin):
     name: Mapped[str] = mapped_column(String(256), nullable=False)
     source_type: Mapped[str] = mapped_column(String(16), nullable=False)  # project / task
     source_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    purpose: Mapped[str] = mapped_column(String(16),server_default="legacy")
+    request_id: Mapped[int | None] = mapped_column(BigInteger)
+    archive_path: Mapped[str | None] = mapped_column(Text)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     split: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default="{}")
     export_dir: Mapped[str] = mapped_column(
         String(1024), nullable=False, default="", server_default=""
@@ -99,6 +103,7 @@ class TrainingRun(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(
         String(16), nullable=False, default="queued", server_default="queued"
     )
+    termination_reason: Mapped[str | None] = mapped_column(String(32))
     progress: Mapped[float] = mapped_column(Float, nullable=False, default=0, server_default="0")
     metrics: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default="{}")
     weights_ref: Mapped[str] = mapped_column(

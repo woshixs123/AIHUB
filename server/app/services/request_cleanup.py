@@ -10,6 +10,8 @@ CVAT 的请求就是 RQ job，到期后 Redis 直接删 key，请求接口再也
 from __future__ import annotations
 
 import asyncio
+import time
+from datetime import timedelta
 import logging
 from datetime import UTC, datetime
 
@@ -22,7 +24,7 @@ from app.services import task_state
 logger = logging.getLogger(__name__)
 
 # RQ 的 TTL 由 Redis 秒级生效；这里按分钟轮询，观感一致。
-CLEANUP_INTERVAL = 60
+CLEANUP_INTERVAL = 600
 
 
 class RequestCleaner:
@@ -30,14 +32,30 @@ class RequestCleaner:
         """只删除终态且已经到期的请求，返回数据库实际删除的行数。"""
         from app.db.base import async_session_factory
 
+        from sqlalchemy import select
+        from app.services.workers import lock
+
+        total = 0
         async with async_session_factory() as session:
-            result = await session.execute(
-                delete(Request)
-                .where(request_ttl.expired_condition(datetime.now(UTC)))
-                .execution_options(synchronize_session=False)
-            )
-            await session.commit()
-            return result.rowcount
+            while await lock(session, "requests"):
+                batch = (
+                    select(Request.id)
+                    .where(request_ttl.expired_condition(datetime.now(UTC)))
+                    .order_by(Request.ended_at)
+                    .limit(1000)
+                    .with_for_update(skip_locked=True)
+                )
+                result = await session.execute(
+                    delete(Request)
+                    .where(Request.id.in_(batch))
+                    .execution_options(synchronize_session=False)
+                )
+                await session.commit()
+                total += result.rowcount
+                if result.rowcount < 1000:
+                    break
+                await asyncio.sleep(0)
+        return total
 
 
 async def watch_loop() -> None:
@@ -46,6 +64,7 @@ async def watch_loop() -> None:
     while True:
         try:
             await asyncio.sleep(CLEANUP_INTERVAL)
+            started = time.monotonic()
             removed = await cleaner.cron_cleanup()
             if removed:
                 logger.info("已清理 %d 条过期请求", removed)
@@ -53,6 +72,8 @@ async def watch_loop() -> None:
             # 否则英文界面里会混进一句中文（见 stage 7）。异常路径仍传原文 detail。
             task_state.mark(
                 "request_cleanup",
+                duration_ms=round((time.monotonic() - started) * 1000),
+                next_run=datetime.now(UTC) + timedelta(seconds=CLEANUP_INTERVAL),
                 detail_key="admin.request_cleanup_detail",
                 detail_params={"count": removed},
             )
