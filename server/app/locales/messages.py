@@ -381,6 +381,14 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "已导入 {count} 张图片，跳过 {skipped} 个文件（含 {nested} 个内嵌压缩包），创建 {jobs} 个作业",
         "en": "Imported {count} images, skipped {skipped} files including {nested} nested archives, created {jobs} jobs",
     },
+    "dataset.invalid_label": {
+        "zh": "{name} 第 {line} 行的类别或坐标无效，请检查标注和所选格式 {format}。",
+        "en": "Invalid class or coordinates in {name} at line {line}. Check the labels and selected format {format}.",
+    },
+    "dataset.invalid_names": {
+        "zh": "{name} 的类别配置无效，请检查 names 和类别编号。",
+        "en": "Invalid class configuration in {name}. Check names and class IDs.",
+    },
     "dataset.ambiguous": {
         "zh": "无法唯一匹配标注文件 {name}，请检查目录结构和同名图片",
         "en": "Cannot uniquely match {name}. Check directory structure and duplicate image names.",
@@ -463,16 +471,16 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": ", skipped {count} unsupported objects",
     },
     "dataset.imported_annotations": {
-        "zh": "已导入 {shapes} 个框，覆盖 {frames} 帧",
-        "en": "Imported {shapes} boxes covering {frames} frames",
+        "zh": "已导入 {shapes} 个标注，覆盖 {frames} 帧",
+        "en": "Imported {shapes} annotations covering {frames} frames",
     },
     "dataset.imported_unmatched": {
         "zh": "，{count} 个文件未匹配",
         "en": ", {count} files unmatched",
     },
     "dataset.imported_dataset": {
-        "zh": "已导入 {frames} 帧、{shapes} 个框，共 {labels} 个类别",
-        "en": "Imported {frames} frames, {shapes} boxes in {labels} classes",
+        "zh": "已导入 {frames} 帧、{shapes} 个标注，共 {labels} 个类别",
+        "en": "Imported {frames} frames, {shapes} annotations in {labels} classes",
     },
     "dataset.no_file_upload": {
         "zh": "没有收到数据集文件，请重新上传",
@@ -519,11 +527,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "No frames matched: label files must be named after the images (without extension)",
     },
     "dataset.export_warning_shapes": {
-        "zh": "存在遮挡(occluded)/移出画面(outside)对象，已跳过；多边形按外接矩形导出",
-        "en": (
-            "Occluded and outside objects were skipped; "
-            "polygons are exported as their bounding rectangles"
-        ),
+        "zh": "已跳过画面外或无法用所选格式表示的标注。",
+        "en": "Skipped annotations outside the frame or unsupported by the selected format.",
     },
     "dataset.skipped_images": {
         "zh": " 已跳过 {count} 张图片。{example}",
@@ -792,11 +797,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "The project has no labels, cannot train",
     },
     "training.no_annotations": {
-        "zh": "项目还没有任何标注框，训出来是空模型，请先标注几帧再训练",
-        "en": (
-            "The project has no annotated boxes yet, the result would be an empty model, "
-            "annotate a few frames first"
-        ),
+        "zh": "项目中没有适用于当前模型的有效标注，请检查标注和模型类型。",
+        "en": "No usable annotations for this model. Check the annotations and model type.",
     },
     # 英文照 cvat-src 的 SAM2 托管模型描述（services/inference.py 原常量）
     "inference.interactor_description": {

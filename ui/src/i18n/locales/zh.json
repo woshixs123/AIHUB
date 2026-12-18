@@ -1780,6 +1780,8 @@
   "Seg loss": "分割损失",
   "View details": "查看详情",
   "Validation split": "验证集划分",
+  "Keep images without labels": "保留空标签图片",
+  "Images without usable annotations for this model are treated as background.": "勾选后，没有适用于当前模型的有效标注的图片将作为背景样本参与划分。",
   "{{model}} · {{task}} · {{epoch}}/{{epochs}} · mAP50 {{map50}} · {{duration}}": "{{model}} · {{task}} · {{epoch}}/{{epochs}} 轮 · mAP50 {{map50}} · {{duration}}",
   "Value": "值",
   "Field": "字段",

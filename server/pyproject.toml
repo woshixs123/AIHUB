@@ -1,6 +1,6 @@
 [project]
 name = "aihub-backend"
-version = "0.0.16beta"
+version = "0.0.17beta"
 description = "AIHUB 图片标注 + YOLO 训练一体化平台后端（FastAPI，仿 CVAT）"
 requires-python = ">=3.11,<3.13"
 dependencies = [
@@ -18,6 +18,7 @@ dependencies = [
     "pillow>=13.0.0",
     "cryptography>=51.0.1",
     "numpy>=2.4.6",
+    "pyyaml>=6.0",
 ]
 
 # 训练相关依赖体积大（torch CUDA 轮子 2.8GB+），默认不装，要训练时再装：

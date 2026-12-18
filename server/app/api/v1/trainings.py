@@ -67,6 +67,7 @@ class TrainRequest(BaseModel):
     # 验证集占比：按类别分布做多标签分层抽样（services/stratify.py）。
     # 0 = 不划验证集（data.yaml 的 val 指向 train），0.9 = 只留 10% 训练，上限卡在 0.9。
     val_split: float = Field(default=0.2, ge=0, le=0.9)
+    include_empty: bool = True
     # 保留这个字段只为兼容旧前端/旧脚本：服务端一律强制 GPU（device="0"），
     # 传 "" 或 "cpu" 都不会改变实际设备，见 app/services/gpu.py。
     device: str = Field(default="", max_length=32)
@@ -184,7 +185,7 @@ def _run_json(
         "config": {
             k: config.get(k)
             for k in (
-                "epochs", "imgsz", "batch", "val_split", "device",
+                "epochs", "imgsz", "batch", "val_split", "include_empty", "device",
                 "classes", "frames", "task", "base_model",
             )
         },
@@ -361,6 +362,7 @@ async def create_training(payload: TrainRequest, db: DbSession, user: SuperUser)
                 device=payload.device,
                 name=payload.name,
                 val_split=payload.val_split,
+                include_empty=payload.include_empty,
                 train_args=payload.to_train_args(),
             ),
             # 与创建训练同一个事务：训练没建成就不会写（见 services/training.py）

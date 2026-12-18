@@ -130,7 +130,50 @@ def multilabel_split(
     is_test = [False] * sample_count
     for position, index in enumerate(order):
         is_test[index] = folds[position] == 1
+    _cover_classes(label_sets, is_test, order, test_count)
     return is_test
+
+
+def _cover_classes(
+    labels: list[set[int]], flags: list[bool], order: list[int], target: int
+) -> None:
+    """训练覆盖优先，其次是稀有类验证覆盖，最后尽量贴近目标张数。"""
+    members: dict[int, list[int]] = {}
+    for i in order:
+        for label in sorted(labels[i]):
+            members.setdefault(label, []).append(i)
+    counts = {k: sum(flags[i] for i in ids) for k, ids in members.items()}
+
+    def move(i: int, to_val: bool) -> None:
+        flags[i] = to_val
+        for k in labels[i]:
+            counts[k] += 1 if to_val else -1
+
+    def can_validate(i: int) -> bool:
+        return not flags[i] and all(counts[k] + 1 < len(members[k]) for k in labels[i])
+
+    rare_first = sorted(members, key=lambda k: len(members[k]))
+    for k in rare_first:
+        if counts[k] == len(members[k]):
+            move(members[k][0], False)
+
+    for k in rare_first:
+        if not counts[k] and len(members[k]) > 1:
+            candidates = (i for i in members[k] if can_validate(i))
+            chosen = max(candidates, key=lambda i: sum(counts[j] == 0 for j in labels[i]), default=None)
+            if chosen is not None:
+                move(chosen, True)
+
+    delta = sum(flags) - target
+    for i in order:
+        if delta == 0:
+            break
+        if delta > 0 and flags[i] and all(counts[k] > 1 for k in labels[i]):
+            move(i, False)
+            delta -= 1
+        elif delta < 0 and can_validate(i):
+            move(i, True)
+            delta += 1
 
 
 def val_count_for(sample_count: int, ratio: float) -> int:

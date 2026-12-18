@@ -25,15 +25,18 @@ import json
 import logging
 import math
 import os
+import random
 import re
 import shutil
 import tempfile
 import zipfile
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 
+import yaml
 from PIL import Image
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -538,49 +541,20 @@ _SCHEMES = {
     "obb": _yolo_obb_line,
 }
 
-# 「这个 shape 在这种格式下能写出标签吗」——只看几何，不需要图像宽高。
-# 用来算每帧的类别集合（分层抽验证集要用），口径必须与 _SCHEMES 一致，
-# 否则会出现「验证集里这一帧其实没有这个类」的假分布。
-_REPRESENTABLE = {
-    "detect": lambda shape: _box_from_shape(shape) is not None,
-    "segment": lambda shape: _shape_polygon(shape) is not None,
-    "obb": lambda shape: _rotated_corners(shape) is not None,
-}
 
-
-def _frame_classes(row: dict, label_index: dict[int, int], scheme: str) -> set[int]:
-    """这一帧实际会写出哪些类别（跳过的 shape 不算）。"""
-    represents = _REPRESENTABLE[scheme]
-    classes: set[int] = set()
-    for shape in row["shapes"]:
-        if shape.label_id not in label_index or shape.outside or shape.occluded:
-            continue
-        if not represents(shape):
-            continue
-        classes.add(label_index[shape.label_id])
-    return classes
-
-
-def _pick_val_indices(
-    rows: list[dict],
-    label_index: dict[int, int],
-    scheme: str,
-    val_ratio: float,
-) -> set[int]:
-    """按类别分布抽验证集的帧号集合（多标签分层，见 services/stratify.py）。
-
-    只在「有标注的帧」里抽：没有标注的帧进验证集只会让 ultralytics 报
-    「no labels found」，指标没有意义。
-    """
-    frame_classes = [_frame_classes(row, label_index, scheme) for row in rows]
-    labeled = [index for index, classes in enumerate(frame_classes) if classes]
-    test_count = stratify.val_count_for(len(labeled), val_ratio)
-    if test_count == 0:
+def _pick_val_indices(frame_classes: list[set[int]], val_ratio: float) -> set[int]:
+    """先分配有标注的帧，再独立按比例抽背景，避免只有背景的验证集。"""
+    labeled = [i for i, labels in enumerate(frame_classes) if labels]
+    target = stratify.val_count_for(len(labeled), val_ratio)
+    if not target:
         return set()
-
-    flags = stratify.multilabel_split([frame_classes[index] for index in labeled], test_count)
-    return {labeled[position] for position, is_test in enumerate(flags) if is_test}
-
+    flags = stratify.multilabel_split([frame_classes[i] for i in labeled], target)
+    selected = {i for i, flag in zip(labeled, flags, strict=True) if flag}
+    if selected:
+        empty = [i for i, labels in enumerate(frame_classes) if not labels]
+        count = stratify.val_count_for(len(empty), val_ratio)
+        selected.update(random.Random(0).sample(empty, count))
+    return selected
 
 
 async def export_dataset(
@@ -593,6 +567,7 @@ async def export_dataset(
     format_name: str | None = None,
     filename: str | None = None,
     val_ratio: float = DEFAULT_VAL_RATIO,
+    include_empty: bool = True,
 ) -> ExportResult:
     """导出数据集。
 
@@ -619,11 +594,9 @@ async def export_dataset(
     classes = [lb.name for lb in labels]
     label_index = {lb.id: idx for idx, lb in enumerate(labels)}
 
-    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
     slug = f"yolo_{source_type}_{source_id}_{stamp}"
     export_dir = Path(settings.datasets_root) / slug
-    (export_dir / "images").mkdir(parents=True, exist_ok=True)
-    (export_dir / "labels").mkdir(parents=True, exist_ok=True)
 
     multi_task = source_type == "project" and len({r["task_id"] for r in rows}) > 1
     # 多任务项目必须把 task{id} 放进文件名而不是子目录：ultralytics 只会按 data.yaml
@@ -636,17 +609,47 @@ async def export_dataset(
     split_count = {"train": 0, "val": 0}
     written: list[Path] = []
 
-    # 验证集按「类别分布」分层抽（services/stratify.py）。旧实现是每 5 帧等距取 1 帧：
-    # 视频相邻帧几乎一样，验证集和训练集高度相关，指标虚高；类别不平衡时稀有类
-    # 还可能一帧都抽不到，验证指标全 0。
-    val_indices = _pick_val_indices(rows, label_index, scheme, val_ratio)
-
-    for idx, row in enumerate(rows):
+    # 以实际写出的标签为准，避免无效标注占用某个类别的验证名额。
+    prepared = []
+    frame_classes: list[set[int]] = []
+    line_for = _SCHEMES[scheme]
+    for row in rows:
         asset: Asset = row["asset"]
         src = storage.resolve_path(asset.rel_path)
         if not src.exists():
-            continue  # 源图片缺失（人工清理过存储），跳过该帧
+            continue
+        w, h = asset.width, asset.height
+        if not (w and h):
+            try:
+                with Image.open(src) as im:
+                    w, h = im.size
+            except OSError:
+                continue
+        lines = []
+        present: set[int] = set()
+        for shape in row["shapes"]:
+            cls = label_index.get(shape.label_id)
+            if cls is None or shape.outside:
+                skipped_shapes += 1
+                continue
+            line = line_for(shape, cls, w, h)
+            if line is None:
+                skipped_shapes += 1
+                continue
+            lines.append(line)
+            present.add(cls)
+        if lines or include_empty:
+            prepared.append((row, src, w, h, lines))
+            frame_classes.append(present)
 
+    if not prepared:
+        raise DatasetError("dataset.exported_nothing" if include_empty else "training.no_annotations")
+    (export_dir / "images").mkdir(parents=True, exist_ok=True)
+    (export_dir / "labels").mkdir(parents=True, exist_ok=True)
+    class_counts = [{"train": 0, "val": 0} for _ in classes]
+    val_indices = _pick_val_indices(frame_classes, val_ratio)
+    for idx, (row, src, w, h, lines) in enumerate(prepared):
+        asset = row["asset"]
         split = "val" if idx in val_indices else "train"
         base = _safe_name(asset.name, f"frame_{asset.frame:06d}")
         stem = Path(base).stem
@@ -669,32 +672,13 @@ async def export_dataset(
             continue
         written.append(img_dst)
 
-        w = asset.width or 0
-        h = asset.height or 0
-        if not (w and h):
-            try:
-                with Image.open(src) as im:
-                    w, h = im.size
-            except Exception:
-                continue
-
-        lines: list[str] = []
-        line_for = _SCHEMES[scheme]
-        for shape in row["shapes"]:
-            if shape.label_id not in label_index or shape.outside or shape.occluded:
-                skipped_shapes += 1
-                continue
-            cls = label_index[shape.label_id]
-            line = line_for(shape, cls, w, h)
-            if line is None:
-                skipped_shapes += 1
-                continue
-            lines.append(line)
         shape_count += len(lines)
 
         lbl_dst.parent.mkdir(parents=True, exist_ok=True)
         _write_lines(lbl_dst, lines)
         split_count[split] += 1
+        for cls in frame_classes[idx]:
+            class_counts[cls][split] += 1
 
         manifest_frames.append(
             {
@@ -715,7 +699,7 @@ async def export_dataset(
         raise DatasetError("dataset.exported_nothing")
 
     image_count = len(manifest_frames)
-    # 少于 5 帧时没有验证集，val 指向 train，避免 ultralytics 校验报 empty
+    # 没有可独立验证的正样本时，兼容 Ultralytics 对 val 路径的要求。
     val_split = "images/val" if split_count["val"] else "images/train"
 
     _write_yaml(
@@ -766,7 +750,7 @@ async def export_dataset(
     )
 
     manifest = {
-        "format": format_name or DEFAULT_FORMAT.name,
+        "format": format_name or next(item.name for item in FORMATS if item.scheme == scheme),
         "scheme": scheme,
         "source": {"type": source_type, "id": source_id, "name": source_name},
         "exported_at": datetime.now(UTC).isoformat(),
@@ -779,6 +763,9 @@ async def export_dataset(
             "split": split_count,
             # 验证集占比与抽样方式，出问题时能一眼看出这份数据集是怎么分出来的
             "val_ratio": val_ratio,
+            "include_empty": include_empty,
+            "validation_uses_train": not split_count["val"],
+            "class_image_counts": class_counts,
         },
         "warnings": (
             [translate("dataset.export_warning_shapes")]
@@ -846,72 +833,90 @@ def _safe_extract(zf: zipfile.ZipFile, target: Path) -> None:
     zf.extractall(root)
 
 
-def _parse_names_from_yaml(text: str) -> list[str]:
-    """从 data.yaml 里取 names，兼容块列表 / flow 列表 / 字典三种写法。"""
-    names: dict[int, str] = {}
-    lines = text.splitlines()
-    i = 0
-    while i < len(lines):
-        line = lines[i]
-        stripped = line.strip()
-        if stripped.startswith("names:"):
-            rest = stripped[len("names:"):].strip()
-            if rest.startswith("[") and rest.endswith("]"):
-                items = [p.strip().strip("'\"") for p in rest[1:-1].split(",") if p.strip()]
-                return items
-            if rest.startswith("{") and rest.endswith("}"):
-                for pair in rest[1:-1].split(","):
-                    if ":" in pair:
-                        k, v = pair.split(":", 1)
-                        names[int(k.strip().strip("'\""))] = v.strip().strip("'\"")
-                return [names[k] for k in sorted(names)]
-            # 块列表 / 缩进字典
-            j = i + 1
-            while j < len(lines):
-                nxt = lines[j]
-                if not nxt.strip() or nxt.lstrip() == nxt:
-                    break
-                item = nxt.strip()
-                if item.startswith("- "):
-                    names[len(names)] = item[2:].strip().strip("'\"")
-                elif ":" in item:
-                    k, v = item.split(":", 1)
-                    try:
-                        names[int(k.strip().strip("'\""))] = v.strip().strip("'\"")
-                    except ValueError:
-                        pass
-                j += 1
-            return [names[k] for k in sorted(names)]
-        i += 1
-    return []
+def _label_files(root: Path) -> list[Path]:
+    """CVAT 的 train.txt、val.txt 是图片清单，不能当作同名帧的标注。"""
+    files = sorted(p for p in root.rglob("*.txt") if p.is_file())
+    labels = [p for p in files if "labels" in p.relative_to(root).parts[:-1]]
+    if labels or any(p.is_dir() for p in root.rglob("labels")):
+        return labels
+    metadata = {"classes.txt", "train.txt", "val.txt", "test.txt", "README.txt"}
+    return [p for p in files if p.name not in metadata or p.parent != root]
 
 
-def _collect_classes(root: Path, label_files: list[Path]) -> list[str]:
-    for yaml_file in sorted(root.rglob("data.yaml")) + sorted(root.rglob("*.yml")):
+def _class_names(root: Path) -> dict[int, str]:
+    for path in sorted(root.rglob("data.yaml")) + sorted(root.rglob("*.yml")):
         try:
-            names = _parse_names_from_yaml(yaml_file.read_text(encoding="utf-8", errors="ignore"))
-        except Exception:
-            names = []
+            names = yaml.safe_load(path.read_text(encoding="utf-8-sig"))["names"]
+            if isinstance(names, list):
+                names = dict(enumerate(names))
+            if not isinstance(names, dict) or not names:
+                raise ValueError
+            result = {int(k): str(v) for k, v in names.items() if v is not None}
+            if min(result) < 0 or len(result) != len(names) or not all(result.values()):
+                raise ValueError
+            return dict(sorted(result.items()))
+        except (KeyError, TypeError, ValueError, yaml.YAMLError) as exc:
+            raise DatasetError("dataset.invalid_names", name=path.name) from exc
+
+    for path in sorted(root.rglob("classes.txt")) + sorted(root.rglob("obj.names")):
+        names = [s.strip() for s in path.read_text(encoding="utf-8-sig").splitlines() if s.strip()]
         if names:
-            return names
+            return dict(enumerate(names))
+    return {}
 
-    for txt in sorted(root.rglob("classes.txt")) + sorted(root.rglob("obj.names")):
-        items = [
-            line.strip()
-            for line in txt.read_text(encoding="utf-8", errors="ignore").splitlines()
-            if line.strip()
-        ]
-        if items:
-            return items
 
-    # 兜底：按标签文件里的最大 class id 生成占位类名
-    max_cls = -1
-    for lbl in label_files:
-        for line in lbl.read_text(encoding="utf-8", errors="ignore").splitlines():
-            parts = line.split()
-            if parts and parts[0].isdigit():
-                max_cls = max(max_cls, int(parts[0]))
-    return [f"class{i}" for i in range(max_cls + 1)]
+def _obb_geometry(points: list[float]) -> tuple[list[float], float]:
+    # 用原始四点的起点恢复矩形方向，避免往返后角度跳变 90°。
+    corners = list(zip(points[::2], points[1::2], strict=True))
+    rect = _min_area_rect(corners)
+    if rect is None:
+        raise ValueError
+    shift = min(range(4), key=lambda i: sum(
+        math.dist(corner, rect[(i + j) % 4]) for j, corner in enumerate(corners)
+    ))
+    a, b, c = (rect[(shift + i) % 4] for i in range(3))
+    cx, cy = (a[0] + c[0]) / 2, (a[1] + c[1]) / 2
+    half_w, half_h = math.dist(a, b) / 2, math.dist(b, c) / 2
+    rotation = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])) % 360
+    return [cx - half_w, cy - half_h, cx + half_w, cy + half_h], rotation
+
+
+def _read_shapes(
+    path: Path, scheme: str, label_ids: dict[int, int], width: int, height: int
+):
+    """四点分割与 OBB 字段数相同，必须按所选格式解释。"""
+    for number, line in enumerate(path.read_bytes().splitlines(), 1):
+        fields = line.split()
+        if not fields:
+            continue
+        try:
+            label_id = label_ids[int(fields[0].removeprefix(b"\xef\xbb\xbf"))]
+            # CVAT 允许行末有整数轨迹 ID。图片标注仅保存单帧几何。
+            if len(fields) % 2 == 0:
+                int(fields.pop())
+            points = [float(v) * (height if i % 2 else width) for i, v in enumerate(fields[1:])]
+            if not all(math.isfinite(v) for v in points) or not width or not height:
+                raise ValueError
+            rotation = 0.0
+            if scheme == "detect" and len(points) == 4:
+                cx, cy, w, h = points
+                if w <= 0 or h <= 0:
+                    raise ValueError
+                points = [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2]
+            elif scheme == "obb" and len(points) == 8:
+                points, rotation = _obb_geometry(points)
+            elif scheme != "segment" or len(points) < 6:
+                raise ValueError
+            if not all(math.isfinite(v) for v in points):
+                raise ValueError
+        except (ValueError, KeyError, OverflowError) as exc:
+            raise DatasetError(
+                "dataset.invalid_label", name=path.name, line=number, format=scheme
+            ) from exc
+        yield {
+            "type": "polygon" if scheme == "segment" else "rectangle",
+            "points": points, "rotation": rotation, "label_id": label_id, "source": "file",
+        }
 
 
 _SPLIT_TOKENS = {"images", "labels", "train", "val", "valid", "test", "data"}
@@ -943,6 +948,9 @@ def _label_for_image(
     for cand in candidates:
         if cand.exists():
             return cand
+    # CVAT 省略负样本的 TXT。同名的另一个子集即使只有一份标注也不能借用。
+    if "images" in parts and any("labels" in p.relative_to(root).parts for p in txt_index.get(image.stem, [])):
+        return None
     matches = txt_index.get(image.stem, [])
     if len(matches) > 1:
         raise DatasetError("dataset.ambiguous", name=image.name)
@@ -956,6 +964,7 @@ async def import_dataset_zip(
     filename: str,
     data: bytes,
     owner: User | None,
+    scheme: str = "detect",
 ) -> ImportResult:
     if not data:
         raise DatasetError("dataset.upload_empty")
@@ -976,7 +985,8 @@ async def import_dataset_zip(
             (p for p in work.rglob("*") if p.is_file() and p.suffix.lower() in IMAGE_EXTS),
             key=lambda p: _frame_order_key(p, work),
         )
-        label_files = sorted(p for p in work.rglob("*.txt") if p.is_file())
+        name_counts = Counter(image.stem.casefold() for image in images)
+        label_files = _label_files(work)
         if not images:
             raise DatasetError("dataset.no_images")
 
@@ -984,7 +994,12 @@ async def import_dataset_zip(
         for txt in label_files:
             txt_index.setdefault(txt.stem, []).append(txt)
 
-        classes = _collect_classes(work, label_files)
+        names = _class_names(work)
+        if not names:
+            ids = {int(parts[0]) for path in label_files for line in path.read_bytes().splitlines()
+                   if (parts := line.split()) and parts[0].isdigit()}
+            names = {i: f"class{i}" for i in sorted(ids)}
+        classes = list(names.values())
 
         existing = list(
             await db.scalars(select(Label).where(Label.project_id == project.id, Label.parent_id.is_(None)))
@@ -992,7 +1007,7 @@ async def import_dataset_zip(
         by_name = {lb.name: lb for lb in existing}
         label_ids: dict[int, int] = {}
         created_labels: list[str] = []
-        for idx, name in enumerate(classes):
+        for idx, name in names.items():
             hit = by_name.get(name)
             if hit is not None:
                 label_ids[idx] = hit.id
@@ -1056,7 +1071,10 @@ async def import_dataset_zip(
                 Asset(
                     task_id=task.id,
                     frame=frame,
-                    name=image_path.name,
+                    name=(
+                        image_path.relative_to(work).as_posix()
+                        if name_counts[image_path.stem.casefold()] > 1 else image_path.name
+                    ),
                     rel_path=rel_path,
                     sha256=sha256,
                     size=len(raw),
@@ -1068,34 +1086,8 @@ async def import_dataset_zip(
 
             lbl_file = _label_for_image(image_path, work, txt_index)
             if lbl_file is not None:
-                for line in lbl_file.read_text(encoding="utf-8", errors="ignore").splitlines():
-                    parts = line.split()
-                    if len(parts) < 5:
-                        continue
-                    try:
-                        cls = int(float(parts[0]))
-                        cx, cy, bw, bh = (float(v) for v in parts[1:5])
-                    except ValueError:
-                        continue
-                    label_id = label_ids.get(cls)
-                    if label_id is None:
-                        continue
-                    x1 = max(0.0, (cx - bw / 2) * width)
-                    y1 = max(0.0, (cy - bh / 2) * height)
-                    x2 = min(float(width), (cx + bw / 2) * width)
-                    y2 = min(float(height), (cy + bh / 2) * height)
-                    if x2 <= x1 or y2 <= y1:
-                        continue
-                    db.add(
-                        LabeledShape(
-                            job_id=job.id,
-                            label_id=label_id,
-                            type="rectangle",
-                            frame=frame,
-                            source="file",
-                            points=[round(x1, 2), round(y1, 2), round(x2, 2), round(y2, 2)],
-                        )
-                    )
+                for shape in _read_shapes(lbl_file, scheme, label_ids, width, height):
+                    db.add(LabeledShape(job_id=job.id, frame=frame, **shape))
                     shape_total += 1
             frame += 1
 
@@ -1180,7 +1172,8 @@ def _annotation_pairs(work, assets, label_files, task_id):
         path = txt.relative_to(work).as_posix()
         key = parts(path)
         tail = relative(key)
-        matches = exported.get(tail) or exact.get(key) or exact.get(("images", *tail))
+        image_key = tuple("images" if part == "labels" else part for part in key)
+        matches = exported.get(tail) or exact.get(key) or exact.get(image_key) or exact.get(("images", *tail))
         if not matches:
             for i in range(len(tail)):
                 matches = suffix.get(tail[i:])
@@ -1202,6 +1195,7 @@ async def import_annotations_zip(
     job_id: int | None,
     filename: str,
     data: bytes,
+    scheme: str = "detect",
 ) -> ImportAnnotationsResult:
     """解析 YOLO 压缩包，按文件名匹配已有帧，替换这些帧上的框。
 
@@ -1222,25 +1216,20 @@ async def import_annotations_zip(
         except zipfile.BadZipFile as exc:
             raise DatasetError("dataset.invalid_zip") from exc
 
-        label_files = [p for p in work.rglob("*.txt") if p.is_file() and p.name != "classes.txt"]
+        label_files = _label_files(work)
         if not label_files:
             raise DatasetError("dataset.no_label_files")
-
-        classes = _collect_classes(work, label_files)
+        names = _class_names(work)
 
         condition = Label.task_id == task.id
         if task.project_id is not None:
             condition = or_(condition, Label.project_id == task.project_id)
         labels = list(await db.scalars(select(Label).where(condition).order_by(Label.id)))
         by_name = {lb.name: lb.id for lb in labels}
-        label_ids: dict[int, int] = {}
-        for idx, name in enumerate(classes):
-            if name in by_name:
-                label_ids[idx] = by_name[name]
-        if not label_ids:
-            # 类别名对不上任务标签时，退化为"按类别顺序对应已有标签"
-            ordered = [lb.id for lb in labels]
-            label_ids = {i: lid for i, lid in enumerate(ordered)}
+        if names:
+            label_ids = {i: by_name[name] for i, name in names.items() if name in by_name}
+        else:
+            label_ids = {i: lb.id for i, lb in enumerate(labels)}
 
         assets = list(await db.scalars(select(Asset).where(Asset.task_id == task.id)))
         jobs = list(await db.scalars(select(Job).where(Job.task_id == task.id)))
@@ -1258,40 +1247,11 @@ async def import_annotations_zip(
             if not covering:
                 unmatched += 1
                 continue
-            for line in txt.read_text(encoding="utf-8", errors="ignore").splitlines():
-                parts = line.split()
-                if len(parts) < 5:
-                    continue
-                try:
-                    cls = int(float(parts[0]))
-                    cx, cy, bw, bh = (float(v) for v in parts[1:5])
-                except ValueError:
-                    continue
-                label_id = label_ids.get(cls)
-                if label_id is None:
-                    continue
-                # 归一化坐标 → 绝对像素
-                asset = assets_by_frame.get(frame)
-                w = (asset.width if asset else None) or 0
-                h = (asset.height if asset else None) or 0
-                if not (w and h):
-                    continue
-                x1 = max(0.0, (cx - bw / 2) * w)
-                y1 = max(0.0, (cy - bh / 2) * h)
-                x2 = min(float(w), (cx + bw / 2) * w)
-                y2 = min(float(h), (cy + bh / 2) * h)
-                if x2 <= x1 or y2 <= y1:
-                    continue
+            asset = assets_by_frame[frame]
+            for shape in _read_shapes(txt, scheme, label_ids, asset.width, asset.height):
                 for job in covering:
                     matched.setdefault(job.id, []).append(
-                        LabeledShape(
-                            job_id=job.id,
-                            label_id=label_id,
-                            type="rectangle",
-                            frame=frame,
-                            source="file",
-                            points=[round(x1, 2), round(y1, 2), round(x2, 2), round(y2, 2)],
-                        )
+                        LabeledShape(job_id=job.id, frame=frame, **shape)
                     )
 
         if not matched:

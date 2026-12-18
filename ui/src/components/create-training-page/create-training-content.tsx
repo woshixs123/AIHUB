@@ -23,6 +23,7 @@ import Input from 'antd/lib/input';
 import InputNumber from 'antd/lib/input-number';
 import Button from 'antd/lib/button';
 import Alert from 'antd/lib/alert';
+import Checkbox from 'antd/lib/checkbox';
 import Text from 'antd/lib/typography/Text';
 import message from 'antd/lib/message';
 import { getCore } from 'cvat-core-wrapper';
@@ -150,6 +151,7 @@ export default function CreateTrainingContent(): JSX.Element {
             batch: values.batch ?? 8,
             // 表单里是百分数（0~90），接口要 0~0.9
             val_split: (values.val_split ?? 20) / 100,
+            include_empty: values.include_empty ?? true,
             device: '0',
         };
         ADVANCED_GROUPS.forEach((group) => {
@@ -205,6 +207,7 @@ export default function CreateTrainingContent(): JSX.Element {
                     imgsz: 640,
                     batch: 8,
                     val_split: 20,
+                    include_empty: true,
                     ...(requestedProjectId ? { project_id: requestedProjectId } : {}),
                 }}
             >
@@ -235,9 +238,6 @@ export default function CreateTrainingContent(): JSX.Element {
                 {projectId ? (
                     <Col span={24} className='cvat-create-training-hints'>
                         <Text type='secondary'>{t('Project labels will be used')}</Text>
-                        <Text type='secondary'>
-                            {t('All images and annotations of the project will be exported automatically.')}
-                        </Text>
                     </Col>
                 ) : null}
 
@@ -283,6 +283,16 @@ export default function CreateTrainingContent(): JSX.Element {
                             </Form.Item>
                         </Col>
                     </Row>
+                </Col>
+
+                <Col span={24}>
+                    <Form.Item
+                        name='include_empty'
+                        valuePropName='checked'
+                        extra={t('Images without usable annotations for this model are treated as background.')}
+                    >
+                        <Checkbox>{t('Keep images without labels')}</Checkbox>
+                    </Form.Item>
                 </Col>
 
                 {batchHint && (

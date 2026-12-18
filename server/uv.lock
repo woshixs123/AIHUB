@@ -18,7 +18,7 @@ overrides = [
 
 [[package]]
 name = "aihub-backend"
-version = "0.0.16beta"
+version = "0.0.17beta"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
@@ -34,6 +34,7 @@ dependencies = [
     { name = "pydantic-settings" },
     { name = "pyjwt" },
     { name = "python-multipart" },
+    { name = "pyyaml" },
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "uvicorn", extra = ["standard"] },
 ]
@@ -75,6 +76,7 @@ requires-dist = [
     { name = "pydantic-settings", specifier = ">=2.3.0" },
     { name = "pyjwt", specifier = ">=2.8.0" },
     { name = "python-multipart", specifier = ">=0.0.9" },
+    { name = "pyyaml", specifier = ">=6.0" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.30" },
     { name = "torch", marker = "extra == 'train'", specifier = ">=2.7", index = "https://download.pytorch.org/whl/cu130" },
     { name = "torchvision", marker = "extra == 'train'", specifier = ">=0.22", index = "https://download.pytorch.org/whl/cu130" },

@@ -140,6 +140,9 @@ export default function TrainingDetailModal(props: Readonly<Props>): JSX.Element
                         ? `${Math.round(run.config.val_split * 100)}%`
                         : '—'}
                 </Descriptions.Item>
+                <Descriptions.Item label={t('Keep images without labels')}>
+                    {run.config.include_empty === false ? t('No') : t('Yes')}
+                </Descriptions.Item>
                 <Descriptions.Item label={t('Data')}>
                     {t('{{frames}} frames · {{classes}} classes', {
                         frames: run.config.frames ?? '?',

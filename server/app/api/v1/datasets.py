@@ -238,7 +238,7 @@ async def _import_annotations(
     job_id: int | None,
 ) -> dict:
     """把 YOLO txt 覆盖到已有帧（「导入标注」，不新建任务）。"""
-    _check_format(request.query_params.get("format"))
+    spec = _check_format(request.query_params.get("format"))
 
     filename = request.query_params.get("filename") or "annotations.zip"
     tmp_zip = _tmp_zip(user, f"annot_{task.id}_{job_id or 0}")
@@ -251,7 +251,7 @@ async def _import_annotations(
     started = datetime.now(UTC)
     try:
         result = await yolo.import_annotations_zip(
-            db, task=task, job_id=job_id, filename=filename, data=data
+            db, task=task, job_id=job_id, filename=filename, data=data, scheme=spec.scheme
         )
     except yolo.DatasetError as exc:
         tmp_zip.unlink(missing_ok=True)
@@ -364,7 +364,7 @@ async def import_project_dataset(
       3. Upload-Finish   解析压缩包 → 新任务
     """
     project = await get_visible_project(project_id, db, user)
-    _check_format(request.query_params.get("format"))
+    spec = _check_format(request.query_params.get("format"))
 
     tmp_zip = _tmp_zip(user, f"project{project_id}")
     data, filename, should_import = await _receive_zip(
@@ -378,6 +378,7 @@ async def import_project_dataset(
         async with db.begin_nested():
             result = await yolo.import_dataset_zip(
                 db,
+                scheme=spec.scheme,
                 project=project,
                 filename=filename or "dataset.zip",
                 data=data,

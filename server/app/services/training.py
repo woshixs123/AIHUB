@@ -46,6 +46,7 @@ class TrainParams:
     name: str = ""
     # 验证集占比（多标签分层抽样，见 services/stratify.py）；0 = 不划验证集
     val_split: float = yolo.DEFAULT_VAL_RATIO
+    include_empty: bool = True
     # ultralytics 的高级参数（优化器 / 学习率 / 数据增强），已在接口层按白名单校验。
     # 只有非 None 的键会进 config.json，避免用 None 覆盖 ultralytics 的默认值。
     train_args: dict = field(default_factory=dict)
@@ -126,15 +127,19 @@ async def _prepare_dataset(
     """
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     # 训练任务的 task 与导出 scheme 同名（detect / segment / obb），直接透传
-    result = await yolo.export_dataset(
-        db,
-        source_type="project",
-        source_id=project.id,
-        save_images=False,
-        scheme=task,
-        filename=f"train_p{project.id}_{stamp}.zip",
-        val_ratio=val_split,
-    )
+    try:
+        result = await yolo.export_dataset(
+            db,
+            source_type="project",
+            source_id=project.id,
+            save_images=False,
+            scheme=task,
+            filename=f"train_p{project.id}_{stamp}.zip",
+            val_ratio=val_split,
+            include_empty=run.config["include_empty"],
+        )
+    except yolo.DatasetError as exc:
+        raise TrainingError(exc.key, **exc.params) from exc
     dataset = Dataset(
         name=result.name,
         source_type="project",
@@ -231,6 +236,7 @@ async def create_run(
             "task": task,
             "base_model": params.base_model,
             "val_split": params.val_split,
+            "include_empty": params.include_empty,
         },
         status="queued",
         progress=0,

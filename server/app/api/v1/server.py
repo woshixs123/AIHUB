@@ -33,14 +33,14 @@ from app.models import User
 from app.schemas.server import AboutOut, PluginsOut
 from app.services import audit, system_settings, yolo
 from app.services import share as share_service
-from app.services.yolo import FORMAT_EXT, LEGACY_FORMAT
+from app.services.yolo import FORMAT_EXT
 
 router = APIRouter(tags=["cvat-compat"])
 
 # 对外暴露的是 AIHUB 自己的版本号（关于弹窗「服务器版本」、后台概览都读它）。
 # 上游 CVAT 的版本只在注释里标注对照基线（2.84.1-alpha @ e13066f），不对外显示 ——
 # 之前这里写 2.64.0 是为了对齐移植基线，但界面上会误导成「这是 CVAT 2.64.0」。
-VERSION = "0.0.16beta"
+VERSION = "0.0.17beta"
 
 
 def _page(results: list[Any], total: int | None = None) -> dict[str, Any]:
@@ -313,7 +313,7 @@ async def annotation_formats() -> dict[str, list]:
     导出列三种（见 services/yolo.py::FORMATS）。**刻意不列**上游的
     Detection Track / Pose / Classification：我们没有 track、没有骨架标签、
     也没有图级分类目录，导出来的是语义错的标签。
-    导入保持一条（就是检测/分割通用的 YOLO 包，按 labels 里有没有多边形自行判断）。
+    导入与导出共享格式清单，四点分割与旋转框由用户选择的格式区分。
     """
     exporters = [
         {
@@ -327,16 +327,7 @@ async def annotation_formats() -> dict[str, list]:
         }
         for item in yolo.FORMATS
     ]
-    importer = {
-        "name": LEGACY_FORMAT,
-        "ext": FORMAT_EXT,
-        "version": "1.1",
-        "enabled": True,
-        "dimension": "2d",
-        "display_name": "YOLO",
-        "description": translate("server.yolo_plugin_description"),
-    }
-    return {"importers": [importer], "exporters": exporters}
+    return {"importers": exporters, "exporters": exporters}
 
 
 @router.get("/server/plugins", response_model=PluginsOut)
