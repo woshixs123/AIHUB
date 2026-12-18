@@ -6,17 +6,16 @@ import asyncio
 import csv
 import json
 import logging
-import uuid
-from functools import lru_cache
-from types import SimpleNamespace
-from app.services.workers import lock
 import os
 import subprocess
 import sys
 import threading
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
+from types import SimpleNamespace
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -27,6 +26,8 @@ from app.core.constants import TRAINING_LAST_PARAMS_KEY
 from app.core.i18n import LocalizedError, get_locale, translate
 from app.models import Dataset, Project, TrainingRun, User
 from app.services import base_models, reclaim, system_settings, task_state, yolo
+from app.services.system_monitor import monitor
+from app.services.workers import lock
 
 logger = logging.getLogger(__name__)
 wakeup = asyncio.Event()
@@ -441,9 +442,20 @@ async def _locked(db, run):
     )
 
 
-async def _finish(db, run, reason=None):
+async def _finish(db, run, reason=None, *, reported_at=None):
     run.ended_at = datetime.now(UTC)
     run.termination_reason = reason
+    # A restart can delay terminal reconciliation. Do not count unrelated GPU
+    # work after the worker published its final state.
+    cutoff = run.ended_at
+    if reported_at:
+        try:
+            reported = datetime.fromisoformat(reported_at)
+            if run.started_at and run.started_at <= reported <= cutoff:
+                cutoff = reported
+        except (TypeError, ValueError):
+            pass
+    run.resource_peaks = monitor.for_run(run, cutoff)
     await db.commit()
     wakeup.set()
     # A retained dataset_id is also a durable retry marker.
@@ -487,6 +499,8 @@ async def sync_run(db: AsyncSession, run: TrainingRun) -> TrainingRun:
                     "Training %s stale heartbeat, process %s, holding slot", run.id, identity
                 )
         if not state:
+            if monitor.checkpoint(run):
+                await db.commit()
             return run
     if config.get("stop_requested"):
         if await asyncio.to_thread(_identity, config) != "gone":
@@ -512,8 +526,10 @@ async def sync_run(db: AsyncSession, run: TrainingRun) -> TrainingRun:
             weights = state.get("weights") or ""
             if weights and await asyncio.to_thread(Path(weights).is_file):
                 run.weights_ref = weights
-        await _finish(db, run, None if status == "finished" else "error")
-    elif db.is_modified(run):
+        await _finish(
+            db, run, None if status == "finished" else "error", reported_at=state.get("updated_at")
+        )
+    elif monitor.checkpoint(run) or db.is_modified(run):
         await db.commit()
     return run
 
@@ -695,9 +711,10 @@ def cached_metrics(run):
 
 
 async def watch_loop() -> None:
-    from app.db.base import async_session_factory
-    from datetime import timedelta
     import time
+    from datetime import timedelta
+
+    from app.db.base import async_session_factory
 
     while True:
         delay = 5

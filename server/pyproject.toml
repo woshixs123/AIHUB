@@ -37,6 +37,7 @@ train = [
     # training.py 用 psutil 采内存占用。两者体积可接受，归到训练这组一起装。
     "opencv-python-headless>=4.9",
     "psutil>=5.9",
+    "nvidia-ml-py>=13.615.71",
     # models_api.py 的 ALLOWED_SUFFIXES 允许上传 .onnx，而 ultralytics 加载 .onnx 走
     # nn/backends/onnx.py（onnxruntime.InferenceSession）。缺它会「上传成功、推理报
     # ModuleNotFoundError」，所以必须跟训练这组一起装。

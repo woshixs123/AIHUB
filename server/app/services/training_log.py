@@ -11,6 +11,15 @@ LIMIT = 64 * 1024
 _locks = [threading.Lock() for _ in range(32)]
 
 
+_byte_lock = threading.Lock()
+_bytes_read = 0
+
+
+def read_bytes():
+    with _byte_lock:
+        return _bytes_read
+
+
 class TrainingOutput:
     encoding = "utf-8"
 
@@ -57,6 +66,9 @@ def _read(path, generation, size, modified, start, tail):
             return None
         f.seek(start)
         raw = f.read(min(size - start, LIMIT))
+        global _bytes_read
+        with _byte_lock:
+            _bytes_read += len(raw)
     if tail and start:
         raw_start = 0
         while raw_start < len(raw) and raw[raw_start] & 0xC0 == 0x80:

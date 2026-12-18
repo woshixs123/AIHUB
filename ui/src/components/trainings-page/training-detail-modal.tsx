@@ -134,6 +134,11 @@ export default function TrainingDetailModal(props: Readonly<Props>): JSX.Element
     const map50 = run.metrics?.mAP50 as number | undefined;
     const map5095 = run.metrics?.['mAP50-95'] as number | undefined;
 
+    const resources = [
+        ['gpu_pct', t('GPU utilization')], ['vram_used', t('GPU memory')],
+        ['gpu_temp', t('GPU temperature')], ['cpu_pct', t('CPU usage')],
+        ['ram_used', t('System memory')],
+    ];
     const overview = (
         <>
             <Descriptions bordered size='small' column={2} className='cvat-training-info'>
@@ -180,6 +185,28 @@ export default function TrainingDetailModal(props: Readonly<Props>): JSX.Element
                     {(run.config.classes ?? []).join(', ') || '—'}
                 </Descriptions.Item>
             </Descriptions>
+            <div className='cvat-training-advanced'>
+                <Text strong>{t('Whole-GPU peaks during training')}</Text>
+                <div><Text type='secondary'>{t('Includes SAM, auto-annotation and other GPU workloads.')}</Text></div>
+                {Object.keys(run.resource_peaks ?? {}).length ? (
+                    <Descriptions size='small' column={2} className='cvat-training-info'>
+                        {resources.map(([key, label]) => {
+                            const peak = run.resource_peaks?.[key];
+                            if (!peak) return null;
+                            const value = key.endsWith('_used') ? (peak.value / 1048576).toFixed(0) + ' MiB'
+                                : peak.value + (key === 'gpu_temp' ? ' °C' : '%');
+                            return (
+                                <Descriptions.Item key={key} label={label}>
+                                    <Space direction='vertical' size={0}>
+                                        <Text>{value}</Text>
+                                        <Text type='secondary'>{dayjs(peak.at).format('YYYY-MM-DD HH:mm:ss')}</Text>
+                                    </Space>
+                                </Descriptions.Item>
+                            );
+                        })}
+                    </Descriptions>
+                ) : <Text type='secondary'>{t('No data')}</Text>}
+            </div>
             {!!Object.keys(run.train_args ?? {}).length && (
                 <div className='cvat-training-advanced'>
                     <Text strong>{t('Advanced parameters')}</Text>

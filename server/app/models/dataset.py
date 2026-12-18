@@ -105,6 +105,9 @@ class TrainingRun(Base, TimestampMixin):
     )
     termination_reason: Mapped[str | None] = mapped_column(String(32))
     progress: Mapped[float] = mapped_column(Float, nullable=False, default=0, server_default="0")
+    resource_peaks: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}"
+    )
     metrics: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default="{}")
     weights_ref: Mapped[str] = mapped_column(
         String(1024), nullable=False, default="", server_default=""

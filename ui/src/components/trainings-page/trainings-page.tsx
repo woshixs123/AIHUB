@@ -148,7 +148,7 @@ function TrainingsPage(): JSX.Element {
             const version = requestVersion.current;
             try {
                 const { data } = await core.server.request('/api/trainings/active', {}) as {
-                    data: { revision: string; active: Pick<TrainingRun, 'id' | 'status' | 'progress' | 'metrics' | 'message'> | null };
+                    data: { revision: string; active: Pick<TrainingRun, 'id' | 'status' | 'progress' | 'metrics' | 'resource_peaks' | 'message'> | null };
                 };
                 if (disposed || version !== requestVersion.current) return;
                 const { active } = data;

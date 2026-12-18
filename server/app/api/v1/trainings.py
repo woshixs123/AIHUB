@@ -184,6 +184,7 @@ def _run_json(
         "cancelled": run.termination_reason == "cancelled"
         or (run.message or "").strip() == training.CANCELLED_MESSAGE,
         "metrics": run.metrics or {},
+        "resource_peaks": run.resource_peaks or {},
         "config": {
             k: config.get(k)
             for k in (
@@ -407,6 +408,7 @@ async def active_trainings(db: DbSession, user: CurrentUser) -> dict:
             "id": active.id,
             "progress": active.progress,
             "metrics": active.metrics,
+            "resource_peaks": active.resource_peaks or {},
             "message": active.message,
             "status": active.status,
         }

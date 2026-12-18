@@ -3,7 +3,7 @@
 // 与上游 Admin 页保持同一套写法；内容仍是 AIHUB 的八项计数、系统信息、后台任务心跳。
 // i18n: 上游无对应（本项目新增）——本目录英文文案均为自撰。
 
-import { HardDrive, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -25,7 +25,7 @@ import {
     TableHeader,
     TableRow,
 } from '@admin/components/ui/table';
-import { type AdminOverview, type AdminTaskState, type CurrentUser, adminApi } from '../api';
+import { type SystemMetrics, type AdminOverview, type AdminTaskState, type CurrentUser, adminApi } from '../api';
 import { markKey } from 'i18n/mark-key';
 
 /**
@@ -90,11 +90,91 @@ interface Props {
     onRefresh: () => void;
 }
 
-/** 任务心跳的轮询间隔。后端三个循环里最快的是训练守护（3 秒），5 秒足够看出变化。 */
+const METRICS = [
+    ['cpu_pct', markKey('CPU usage')],
+    ['ram_pct', markKey('System memory')],
+    ['gpu_pct', markKey('GPU utilization')],
+    ['vram_pct', markKey('GPU memory')],
+    ['gpu_temp', markKey('GPU temperature')],
+    ['disk_pct', markKey('Data disk')],
+    ['read_bps', markKey('Host disk read')],
+    ['write_bps', markKey('Host disk write')],
+];
+
+function ResourcePanel({ data }: { data: SystemMetrics | null }) {
+    const { t } = useTranslation();
+    const [period, setPeriod] = useState('current');
+    const current = data?.current ?? {};
+    const diagnostics = data?.diagnostics;
+    const periods = [
+        ['current', t('Current values')], ['900', t('15-minute peaks')],
+        ['3600', t('1-hour peaks')], ['runtime', t('Since monitor startup')],
+    ];
+    return (
+        <Card>
+            <CardHeader>
+                <CardTitle>{t('System resources')}</CardTitle>
+                <CardDescription>
+                    {data?.at ? formatTime(data.at) : t('No data')}
+                    {' · '}
+                    {current.gpu_name ? [current.gpu_name, current.driver].join(' · ') : t('GPU unavailable')}
+                </CardDescription>
+                <div className='flex flex-wrap gap-2'>
+                    {periods.map(([key, title]) => (
+                        <Button key={key} size='sm' aria-pressed={key === period}
+                            variant={key === period ? 'default' : 'outline'} onClick={() => setPeriod(key)}>
+                            {title}
+                        </Button>
+                    ))}
+                </div>
+            </CardHeader>
+            <CardContent>
+                <dl className='grid grid-cols-2 gap-4 lg:grid-cols-4'>
+                    {METRICS.map(([key, label]) => {
+                        const peak = data?.peaks[period]?.[key];
+                        const value = period === 'current' ? current[key] : peak?.value;
+                        const group = key.split('_')[0];
+                        const total = current[group + '_total'];
+                        const used = current[group + '_used'];
+                        let display = '—';
+                        if (typeof value === 'number') {
+                            display = key.endsWith('_bps') ? bytes(value) + '/s'
+                                : value.toFixed(1) + (key === 'gpu_temp' ? ' °C' : '%');
+                        }
+                        return (
+                            <div key={key} className='space-y-1 rounded-lg border p-3'>
+                                <dt className='text-sm text-muted-foreground'>{t(label)}</dt>
+                                <dd className='text-xl font-semibold tabular-nums'>{display}</dd>
+                                <dd className='text-xs text-muted-foreground'>
+                                    {peak && formatTime(peak.at)}
+                                    {period === 'current' && key.endsWith('_pct')
+                                        && typeof total === 'number' && typeof used === 'number'
+                                        && [bytes(used), bytes(total)].join(' / ')}
+                                    {period === 'current' && key === 'disk_pct' && current.disk_free != null
+                                        && <div>{t('{{amount}} free', { amount: bytes(current.disk_free) })}</div>}
+                                </dd>
+                            </div>
+                        );
+                    })}
+                </dl>
+                {diagnostics && (
+                    <div className='mt-4 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground'>
+                        <span>{t('API event loop delay')} {diagnostics.loop_lag_ms ?? '—'} ms</span>
+                        <span>{t('Training watchdog')} {diagnostics.task_ms.training_watch ?? '—'} ms</span>
+                        <span>{t('Storage cleanup')} {diagnostics.task_ms.storage_reclaim ?? '—'} ms</span>
+                        <span>{t('Log bytes read since startup')} {bytes(diagnostics.log_read_bytes)}</span>
+                    </div>
+                )}
+            </CardContent>
+        </Card>
+    );
+}
+
 const TASKS_POLL_INTERVAL_MS = 5000;
 
 export default function OverviewPage({ overview, user, onRefresh }: Props) {
     const { t } = useTranslation();
+    const [metrics, setMetrics] = useState<SystemMetrics | null>(null);
     const [refreshing, setRefreshing] = useState(false);
     // 轮询拿到的最新心跳；null 表示"还没轮询过，用 overview 里的首屏快照"
     const [liveTasks, setLiveTasks] = useState<Record<string, AdminTaskState> | null>(null);
@@ -108,7 +188,7 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
     // 「上次运行」自动刷新：
     //   - 组件只在 active === 'overview' 时渲染，切走页签即卸载 → cleanup 清掉定时器；
     //   - 浏览器标签页不可见时停表（visibilitychange），回来立即补拉一次；
-    //   - 只拉 /admin/tasks 这个轻量端点，不动 counts / 磁盘 / GPU。
+    //   - 仅拉取共享快照，跳过尚未结束的请求。
     useEffect(() => {
         let timer: number | undefined;
         let disposed = false;
@@ -120,12 +200,20 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
             }
         };
 
+        const controller = new AbortController();
+        let busy = false;
         const pull = async () => {
+            if (busy || disposed || document.hidden) return;
+            busy = true;
             try {
-                const data = await adminApi.tasks();
-                if (!disposed) setLiveTasks(data.tasks);
-            } catch {
-                // 轮询失败不弹错、不清空已有数据：下一次（或手动刷新）会补上
+                const [tasksResult, metricsResult] = await Promise.allSettled([
+                    adminApi.tasks(), adminApi.systemMetrics(controller.signal),
+                ]);
+                if (disposed) return;
+                if (tasksResult.status === 'fulfilled') setLiveTasks(tasksResult.value.tasks);
+                setMetrics(metricsResult.status === 'fulfilled' ? metricsResult.value : null);
+            } finally {
+                busy = false;
             }
         };
 
@@ -146,6 +234,7 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
         document.addEventListener('visibilitychange', onVisibilityChange);
         return () => {
             disposed = true;
+            controller.abort();
             stop();
             document.removeEventListener('visibilitychange', onVisibilityChange);
         };
@@ -200,6 +289,8 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
                 </Alert>
             )}
 
+            <ResourcePanel data={metrics} />
+
             <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-4'>
                 {Object.entries(overview.counts).map(([key, value]) => (
                     <Card key={key}>
@@ -238,35 +329,8 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
                             <dd>{overview.database}</dd>
                         </div>
                         <div className='flex flex-col gap-1 sm:col-span-2'>
-                            <dt className='text-muted-foreground'>{t('GPU')}</dt>
-                            <dd className='flex flex-wrap gap-2'>
-                                {overview.gpu.length === 0 ? (
-                                    <span className='text-muted-foreground'>
-                                        {t('No NVIDIA GPU detected (nvidia-smi is unavailable)')}
-                                    </span>
-                                ) : overview.gpu.map((gpu) => (
-                                    <Badge key={gpu.name} variant='secondary'>
-                                        {gpu.name} · {gpu.memory}
-                                    </Badge>
-                                ))}
-                            </dd>
-                        </div>
-                        <div className='flex flex-col gap-1 sm:col-span-2'>
                             <dt className='text-muted-foreground'>{t('Data directory')}</dt>
                             <dd className='break-all font-mono text-xs'>{overview.disk.data_root}</dd>
-                        </div>
-                        <div className='flex flex-col gap-1 sm:col-span-2'>
-                            <dt className='text-muted-foreground'>{t('Data directory filesystem')}</dt>
-                            <dd className='flex items-center gap-2'>
-                                <HardDrive className='size-4 text-muted-foreground' />
-                                {t('{{free}} free of {{total}}', {
-                                    free: bytes(overview.disk.free),
-                                    total: bytes(overview.disk.total),
-                                })}
-                                <span className='text-muted-foreground'>
-                                    {t('({{used}} used)', { used: bytes(overview.disk.used) })}
-                                </span>
-                            </dd>
                         </div>
                     </dl>
                 </CardContent>

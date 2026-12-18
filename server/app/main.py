@@ -19,6 +19,7 @@ from app.services import (
     builtin_models,
     cache_cleanup,
     request_cleanup,
+    system_monitor,
     training,
     uploads,
 )
@@ -34,7 +35,7 @@ async def lifespan(_: FastAPI):
     except Exception as exc:  # noqa: BLE001 表还没建（未执行 aihub init）时不该拦住启动
         logging.getLogger(__name__).warning("内置模型补种跳过：%s", exc)
 
-    # 训练进度守护：每 3 秒把子进程 state.json 同步到数据库，
+    # 训练进度守护：活跃时每 5 秒把子进程 state.json 同步到数据库，
     # 顺带发现「进程已死但状态还在 running」的任务并标记失败。
     from app.services import retention
     retention_task=asyncio.create_task(retention.watch_loop())
@@ -48,11 +49,12 @@ async def lifespan(_: FastAPI):
     # /app/builtin_models（Dockerfile.server），这里只做一次只读体检（纯 stat，
     # 不 import torch，因此不必再延迟 15 秒或丢线程池）。缺失时告警提示
     # `aihub fetch-builtin`，不影响启动。见 services/base_models.py::check_builtin。
-    base_models.check_builtin()
+    await asyncio.to_thread(base_models.check_builtin)
+    metrics_task = asyncio.create_task(system_monitor.monitor.run())
     try:
         yield
     finally:
-        for task in (uploads_task, training_task, cleanup_task, cache_task, retention_task):
+        for task in (uploads_task, training_task, cleanup_task, cache_task, retention_task, metrics_task):
             task.cancel()
             try:
                 await task

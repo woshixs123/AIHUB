@@ -13,6 +13,7 @@ export interface TrainingRun {
     progress: number;
     message: string;
     cancelled: boolean;
+    resource_peaks?: Record<string, { value: number; at: string }>;
     metrics: Record<string, number | null | undefined>;
     config: {
         epochs?: number;

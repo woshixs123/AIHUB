@@ -102,6 +102,22 @@ export interface AdminMailState {
     email_verification: 'none' | 'optional' | 'mandatory';
 }
 
+export interface SystemMetrics {
+    at: string | null;
+    current: {
+        gpu_name?: string;
+        driver?: string;
+        ram_total?: number;
+        vram_total?: number;
+        disk_total?: number;
+        disk_free?: number;
+        disk_used?: number;
+        [name: string]: number | string | undefined;
+    };
+    peaks: Record<string, Record<string, { value: number; at: string }>>;
+    diagnostics: { loop_lag_ms: number | null; log_read_bytes: number; task_ms: Record<string, number> };
+}
+
 export interface AdminOverview {
     version: string;
     app_name: string;
@@ -183,6 +199,7 @@ export const adminApi = {
     /** 当前登录用户（主站契约端点，不在 /api/admin 下） */
     me: () => request<CurrentUser>('/auth/me', {}, '/api'),
 
+    systemMetrics: (signal: AbortSignal) => request<SystemMetrics>('/system-metrics', { signal }),
     overview: () => request<AdminOverview>('/overview'),
 
     /**

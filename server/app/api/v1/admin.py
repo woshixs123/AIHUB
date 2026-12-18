@@ -19,11 +19,8 @@ from __future__ import annotations
 
 import asyncio
 import platform
-import shutil
-import subprocess
 import sys
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Query, Request, status
@@ -63,6 +60,7 @@ from app.schemas.admin import (
 )
 from app.schemas.common import Page
 from app.services import audit, mail_template, mailer, system_settings, task_state
+from app.services.system_monitor import monitor
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -81,46 +79,9 @@ def _check_password(password: str, min_length: int) -> None:
         raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
 
 
-_GPU_CACHE: dict[str, Any] = {"at": 0.0, "cards": []}
-_GPU_TTL = 60.0
-
-
-def _gpu_info() -> list[dict[str, str]]:
-    """nvidia-smi 查显卡；没装 / 没卡 / 超时都按空列表处理。
-
-    结果缓存 60s：``nvidia-smi`` 单次约 0.2s，而显卡信息在概览页只是展示，
-    没必要每次刷新都 fork 一次子进程；调用方用 ``asyncio.to_thread`` 包裹，
-    避免阻塞事件循环（原实现是同步调用，会卡住同进程的其它请求）。
-    """
-    now = datetime.now(UTC).timestamp()
-    if now - _GPU_CACHE["at"] < _GPU_TTL:
-        return _GPU_CACHE["cards"]  # type: ignore[return-value]
-
-    try:
-        completed = subprocess.run(
-            [
-                "nvidia-smi",
-                "--query-gpu=name,memory.total,driver_version",
-                "--format=csv,noheader",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        _GPU_CACHE["at"], _GPU_CACHE["cards"] = now, []
-        return []
-    if completed.returncode != 0:
-        _GPU_CACHE["at"], _GPU_CACHE["cards"] = now, []
-        return []
-    cards: list[dict[str, str]] = []
-    for line in completed.stdout.strip().splitlines():
-        parts = [piece.strip() for piece in line.split(",")]
-        if len(parts) >= 3:
-            cards.append({"name": parts[0], "memory": parts[1], "driver": parts[2]})
-    _GPU_CACHE["at"], _GPU_CACHE["cards"] = now, cards
-    return cards
+@router.get("/system-metrics")
+async def system_metrics(_: SuperUser) -> dict[str, Any]:
+    return monitor.snapshot()
 
 
 async def _counts(db) -> dict[str, int]:
@@ -187,8 +148,14 @@ async def background_tasks(_: SuperUser) -> dict[str, Any]:
 async def overview(request: Request, db: DbSession, _: SuperUser) -> dict[str, Any]:
     """系统信息 + 后台任务心跳。对应 Django admin 首页的站点信息与 cron 状态。"""
     cfg = await system_settings.load(db)
-    data_root = Path(settings.data_root).resolve()
-    usage = shutil.disk_usage(str(data_root if data_root.exists() else Path.cwd()))
+    current = monitor.snapshot()["current"]
+    gpu = []
+    if current.get("gpu_name"):
+        gpu.append({
+            "name": current["gpu_name"],
+            "memory": f'{current.get("vram_total", 0) // (1024 * 1024)} MiB',
+            "driver": current["driver"],
+        })
 
     tasks = _background_tasks()
 
@@ -196,15 +163,15 @@ async def overview(request: Request, db: DbSession, _: SuperUser) -> dict[str, A
         "version": VERSION,
         "app_name": cfg["site_name"],
         "python": f"{platform.python_version()} ({sys.executable})",
-        "platform": platform.platform(),
+        "platform": await asyncio.to_thread(platform.platform),
         "database": await _db_version(db),
         "disk": {
-            "total": usage.total,
-            "used": usage.used,
-            "free": usage.free,
-            "data_root": str(data_root),
+            "total": current.get("disk_total", 0),
+            "used": current.get("disk_used", 0),
+            "free": current.get("disk_free", 0),
+            "data_root": str(settings.data_root),
         },
-        "gpu": await asyncio.to_thread(_gpu_info),
+        "gpu": gpu,
         "counts": await _counts(db),
         "tasks": tasks,
         "mail": await mailer.config_state(db),

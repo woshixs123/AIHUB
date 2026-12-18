@@ -41,6 +41,7 @@ dependencies = [
 
 [package.optional-dependencies]
 train = [
+    { name = "nvidia-ml-py" },
     { name = "onnx" },
     { name = "onnxruntime" },
     { name = "opencv-python-headless" },
@@ -67,6 +68,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "httpx", specifier = ">=0.27.0" },
     { name = "numpy", specifier = ">=2.4.6" },
+    { name = "nvidia-ml-py", marker = "extra == 'train'", specifier = ">=13.615.71" },
     { name = "onnx", marker = "extra == 'train'", specifier = ">=1.17" },
     { name = "onnxruntime", marker = "extra == 'train'", specifier = ">=1.20" },
     { name = "opencv-python-headless", marker = "extra == 'train'", specifier = ">=4.9" },
