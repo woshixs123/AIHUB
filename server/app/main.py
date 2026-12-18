@@ -19,6 +19,7 @@ from app.services import (
     builtin_models,
     cache_cleanup,
     request_cleanup,
+    streams,
     system_monitor,
     training,
     uploads,
@@ -50,11 +51,12 @@ async def lifespan(_: FastAPI):
     # 不 import torch，因此不必再延迟 15 秒或丢线程池）。缺失时告警提示
     # `aihub fetch-builtin`，不影响启动。见 services/base_models.py::check_builtin。
     await asyncio.to_thread(base_models.check_builtin)
+    stream_task = asyncio.create_task(streams.hub.listen())
     metrics_task = asyncio.create_task(system_monitor.monitor.run())
     try:
         yield
     finally:
-        for task in (uploads_task, training_task, cleanup_task, cache_task, retention_task, metrics_task):
+        for task in (stream_task, uploads_task, training_task, cleanup_task, cache_task, retention_task, metrics_task):
             task.cancel()
             try:
                 await task

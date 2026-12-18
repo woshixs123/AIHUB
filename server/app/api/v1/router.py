@@ -20,6 +20,7 @@ from app.api.v1 import (
     previews,
     projects,
     server,
+    streams,
     tasks,
     tokens,
     trainings,
@@ -47,6 +48,7 @@ api_router.include_router(issues.router)
 api_router.include_router(guides.router)
 api_router.include_router(data.router)
 api_router.include_router(datasets.router)
+api_router.include_router(streams.router)
 api_router.include_router(trainings.router)
 api_router.include_router(lambda_api.router)
 api_router.include_router(models_api.router)

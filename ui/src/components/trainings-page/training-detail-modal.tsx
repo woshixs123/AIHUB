@@ -14,6 +14,7 @@ import Descriptions from 'antd/lib/descriptions';
 import dayjs from 'dayjs';
 import { getCore } from 'cvat-core-wrapper';
 import i18n from 'i18n';
+import { subscribe } from '../../live';
 import { markKey } from 'i18n/mark-key';
 import { formatDuration } from './training-item';
 import {
@@ -31,6 +32,7 @@ const STATUS_META: Record<TrainingStatus, { text: string; color: string }> = {
 };
 
 interface Props {
+    userId: number;
     run: TrainingRun | null;
     onClose: () => void;
     onCancel: (run: TrainingRun) => void;
@@ -57,71 +59,148 @@ export default function TrainingDetailModal(props: Readonly<Props>): JSX.Element
 
     const active = run ? isActive(run) : false;
 
+    const logBox = useRef<HTMLPreElement>(null);
+    const follow = useRef(true);
+    const pending = useRef('');
     const cursor = useRef<{ offset: number; generation: string } | null>(null);
     useEffect(() => {
         cursor.current = null;
+        follow.current = true;
+        pending.current = '';
         setCurves(null);
         setLog('');
         setActiveTab(initialTab ?? 'overview');
     }, [run?.id, initialTab]);
 
     useEffect(() => {
-        if (!run || activeTab === 'overview') return undefined;
+        if (!run || activeTab !== 'curves') return undefined;
         const controller = new AbortController();
-        let timer: number;
         let loading = false;
         const refresh = async (): Promise<void> => {
-            if (loading || document.hidden || controller.signal.aborted) return;
+            if (loading || document.hidden) return;
             loading = true;
-            let more = false;
             try {
-                const options = { signal: controller.signal };
-                if (activeTab === 'log') {
+                const res = await core.server.request('/api/trainings/' + run.id + '/metrics', {
+                    signal: controller.signal,
+                }) as { data?: TrainingCurves };
+                if (!controller.signal.aborted) setCurves(res.data ?? null);
+            } catch {
+                // Keep the previous chart until the next epoch or resume.
+            } finally {
+                loading = false;
+            }
+        };
+        document.addEventListener('visibilitychange', refresh);
+        refresh();
+        return () => {
+            controller.abort();
+            document.removeEventListener('visibilitychange', refresh);
+        };
+    }, [run?.id, run?.metrics?.epoch, run?.status, activeTab]);
+
+    useEffect(() => {
+        if (logBox.current && follow.current) logBox.current.scrollTop = logBox.current.scrollHeight;
+    }, [log, activeTab]);
+
+    useEffect(() => {
+        if (!run || activeTab !== 'log') return undefined;
+        type Chunk = {
+            kind: string; text: string; generation: string; offset: number;
+            reset: boolean; start: number; has_more: boolean;
+        };
+        const base = '/api/trainings/' + run.id;
+        const controller = new AbortController();
+        let flushTimer: number | undefined;
+        let retryTimer: number | undefined;
+        let replace = false;
+        let loading = false;
+        let again = false;
+        const flush = (): void => {
+            window.clearTimeout(flushTimer);
+            flushTimer = undefined;
+            const addition = pending.current;
+            pending.current = '';
+            const reset = replace;
+            replace = false;
+            if (!reset && !addition) return;
+            setLog((previous) => {
+                const lines = ((reset ? '' : previous) + addition).replace(/\r\n?/g, '\n').split('\n').slice(-1000).join('\n');
+                const bytes = new TextEncoder().encode(lines);
+                if (bytes.length <= 524288) return lines;
+                let start = bytes.length - 524288;
+                while ((bytes[start] & 192) === 128) start += 1;
+                return new TextDecoder().decode(bytes.slice(start));
+            });
+        };
+        const accept = (chunk: Chunk): void => {
+            if (chunk.reset) {
+                replace = true;
+                pending.current = cursor.current?.generation ?
+                    i18n.t('Log rotated. Reloaded the latest lines.') + '\n' : '';
+            }
+            pending.current = (pending.current + chunk.text).slice(-524288);
+            cursor.current = { generation: chunk.generation, offset: chunk.offset };
+            if (flushTimer === undefined) flushTimer = window.setTimeout(flush, 150);
+        };
+        const catchUp = async (): Promise<void> => {
+            if (document.hidden || controller.signal.aborted) return;
+            window.clearTimeout(retryTimer);
+            retryTimer = undefined;
+            if (loading) { again = true; return; }
+            loading = true;
+            try {
+                do {
+                    again = false;
                     const query = cursor.current ?
                         '?offset=' + cursor.current.offset + '&generation=' + encodeURIComponent(cursor.current.generation) : '';
-                    const { data } = await core.server.request('/api/trainings/' + run.id + '/log/tail' + query, options) as {
-                        data: { text: string; generation: string; offset: number; reset: boolean; has_more: boolean };
-                    };
+                    const { data } = await core.server.request(base + '/log/tail' + query, {
+                        signal: controller.signal,
+                    }) as { data: Chunk };
                     if (controller.signal.aborted) return;
-                    cursor.current = { generation: data.generation, offset: data.offset };
-                    more = data.has_more;
-                    if (data.text || data.reset) {
-                        setLog((previous) => {
-                            const combined = (data.reset ? '' : previous) + data.text;
-                            const lines = combined.replace(/\r\n?/g, '\n').split('\n').slice(-1000).join('\n');
-                            const bytes = new TextEncoder().encode(lines);
-                            return bytes.length > 524288 ? new TextDecoder().decode(bytes.slice(-524288)) : lines;
-                        });
-                    }
-                } else {
-                    const res = await core.server.request('/api/trainings/' + run.id + '/metrics', options) as {
-                        data?: TrainingCurves;
-                    };
-                    if (!controller.signal.aborted) setCurves(res.data ?? null);
-                }
+                    accept(data);
+                    again = again || data.has_more;
+                } while (again && !document.hidden);
             } catch (error) {
-                if (activeTab === 'log' && !controller.signal.aborted && !cursor.current) {
+                if (controller.signal.aborted) return;
+                retryTimer = window.setTimeout(catchUp, 5000);
+                if (!cursor.current) {
                     setLog(i18n.t('Failed to read the log: {{error}}', { error: (error as Error).message }));
                 }
             } finally {
                 loading = false;
-                if ((active || more) && !controller.signal.aborted && !document.hidden) {
-                    timer = window.setTimeout(refresh, more ? 80 : 5000);
-                }
             }
         };
-        const onVisibility = (): void => {
-            window.clearTimeout(timer);
-            if (!document.hidden) refresh();
+        const resume = (): void => {
+            if (!document.hidden && retryTimer !== undefined) catchUp();
         };
-        document.addEventListener('visibilitychange', onVisibility);
-        refresh();
+        document.addEventListener('visibilitychange', resume);
+        const unsubscribe = subscribe<Chunk>(base + '/logs/stream', props.userId, (chunk) => {
+            if (chunk.kind === 'revoked' || chunk.kind === 'deleted') {
+                controller.abort();
+                pending.current = '';
+                cursor.current = null;
+                setLog('');
+                return;
+            }
+            if (chunk.kind === 'end') {
+                if (loading) again = true;
+                flush();
+            }
+            if (chunk.kind !== 'log') return;
+            if (loading) { again = true; return; }
+            if (cursor.current?.generation && (chunk.start == null ||
+                (!chunk.reset && (chunk.start !== cursor.current.offset || chunk.generation !== cursor.current.generation)))) {
+                catchUp();
+            } else accept(chunk);
+        }, catchUp);
         return () => {
+            document.removeEventListener('visibilitychange', resume);
+            window.clearTimeout(retryTimer);
+            unsubscribe();
             controller.abort();
-            window.clearTimeout(timer);
-            document.removeEventListener('visibilitychange', onVisibility);
+            flush();
         };
-    }, [run?.id, run?.status, activeTab, active]);
+    }, [run?.id, activeTab, props.userId]);
 
     if (!run) {
         return <></>;
@@ -260,7 +339,9 @@ export default function TrainingDetailModal(props: Readonly<Props>): JSX.Element
                         {
                             key: 'log',
                             label: t('Log'),
-                            children: <pre className='cvat-training-log'>{log || t('(empty log)')}</pre>,
+                            children: <pre className='cvat-training-log' ref={logBox} onScroll={({ currentTarget: box }) => {
+                                follow.current = box.scrollHeight - box.clientHeight - box.scrollTop < 24;
+                            }}>{log || t('(empty log)')}</pre>,
                         },
                     ]}
                 />

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import uuid4
 
 import bcrypt
 import jwt
@@ -24,7 +25,7 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 def create_access_token(user_id: int, role: str) -> str:
     expire = datetime.now(UTC) + timedelta(minutes=settings.jwt_expires_minutes)
-    payload: dict[str, Any] = {"sub": str(user_id), "role": role, "exp": expire}
+    payload: dict[str, Any] = {"sub": str(user_id), "role": role, "exp": expire, "jti": uuid4().hex}
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 

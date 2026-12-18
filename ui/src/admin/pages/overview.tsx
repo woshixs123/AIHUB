@@ -3,6 +3,7 @@
 // 与上游 Admin 页保持同一套写法；内容仍是 AIHUB 的八项计数、系统信息、后台任务心跳。
 // i18n: 上游无对应（本项目新增）——本目录英文文案均为自撰。
 
+import { subscribe } from '../../live';
 import { RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -170,7 +171,6 @@ function ResourcePanel({ data }: { data: SystemMetrics | null }) {
     );
 }
 
-const TASKS_POLL_INTERVAL_MS = 5000;
 
 export default function OverviewPage({ overview, user, onRefresh }: Props) {
     const { t } = useTranslation();
@@ -185,60 +185,45 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
         setLiveTasks(null);
     }, [overview]);
 
-    // 「上次运行」自动刷新：
-    //   - 组件只在 active === 'overview' 时渲染，切走页签即卸载 → cleanup 清掉定时器；
-    //   - 浏览器标签页不可见时停表（visibilitychange），回来立即补拉一次；
-    //   - 仅拉取共享快照，跳过尚未结束的请求。
     useEffect(() => {
-        let timer: number | undefined;
-        let disposed = false;
-
-        const stop = () => {
-            if (timer !== undefined) {
-                window.clearInterval(timer);
-                timer = undefined;
-            }
-        };
-
         const controller = new AbortController();
         let busy = false;
-        const pull = async () => {
-            if (busy || disposed || document.hidden) return;
+        const reconcile = async (): Promise<void> => {
+            if (busy || document.hidden || controller.signal.aborted) return;
             busy = true;
             try {
-                const [tasksResult, metricsResult] = await Promise.allSettled([
+                const [tasks, sample] = await Promise.all([
                     adminApi.tasks(), adminApi.systemMetrics(controller.signal),
                 ]);
-                if (disposed) return;
-                if (tasksResult.status === 'fulfilled') setLiveTasks(tasksResult.value.tasks);
-                setMetrics(metricsResult.status === 'fulfilled' ? metricsResult.value : null);
+                if (!controller.signal.aborted) {
+                    setLiveTasks(tasks.tasks);
+                    setMetrics(sample);
+                }
+            } catch {
+                // Keep the last sample until recovery.
             } finally {
                 busy = false;
             }
         };
-
-        const start = () => {
-            if (timer !== undefined || disposed) return;
-            void pull();
-            timer = window.setInterval(pull, TASKS_POLL_INTERVAL_MS);
-        };
-
-        const onVisibilityChange = () => {
-            if (document.visibilityState === 'visible') {
-                onRefresh();
-                start();
-            } else stop();
-        };
-
-        if (document.visibilityState === 'visible') start();
-        document.addEventListener('visibilitychange', onVisibilityChange);
+        const unsubscribe = subscribe<{
+            kind: string; metrics: SystemMetrics; tasks: Record<string, AdminTaskState>;
+        }>('/api/stream/system', user?.id, (event) => {
+            if (event.kind === 'system') {
+                setMetrics(event.metrics);
+                setLiveTasks(event.tasks);
+            } else if (event.kind === 'revoked') {
+                setMetrics(null);
+                setLiveTasks({});
+            }
+        }, reconcile);
+        const onVisible = (): void => { if (!document.hidden) onRefresh(); };
+        document.addEventListener('visibilitychange', onVisible);
         return () => {
-            disposed = true;
+            document.removeEventListener('visibilitychange', onVisible);
             controller.abort();
-            stop();
-            document.removeEventListener('visibilitychange', onVisibilityChange);
+            unsubscribe();
         };
-    }, [onRefresh]);
+    }, [onRefresh, user?.id]);
 
     const handleRefresh = () => {
         setRefreshing(true);

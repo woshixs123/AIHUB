@@ -277,7 +277,7 @@ async def login(
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-async def logout(response: Response) -> Response:
+async def logout(response: Response, request: Request) -> Response:
     """登出：清除登录时下发的 ``aihub_token`` cookie。
 
     与上游的关系：CVAT 走 dj-rest-auth 的 ``/auth/logout``（删 session）。
@@ -294,6 +294,10 @@ async def logout(response: Response) -> Response:
     token 在 ``jwt_expires_minutes``（默认 7 天）到期前仍然可用。内网部署接受该取舍，
     见 README「尚未实现」表里「登出立即失效（JWT 撤销）」一行。
     """
+    from app.services.streams import disconnect_cookie
+
+    if token := request.cookies.get(COOKIE_NAME):
+        await disconnect_cookie(token)
     response.delete_cookie(COOKIE_NAME, **_cookie_attrs())
     response.status_code = status.HTTP_204_NO_CONTENT
     return response

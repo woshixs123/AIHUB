@@ -2,6 +2,7 @@
 // 改造前是一个 Table + 三个 Modal，见 .workbuddy/tmp/plan-trainings-ui.md。
 
 import './styles.scss';
+import { subscribe } from '../../live';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
@@ -68,8 +69,11 @@ function TrainingsPage(): JSX.Element {
     }, [history]);
 
     const requestVersion = useRef(0);
+    // A list request may finish after a newer progress or terminal event.
+    const duringFetch = useRef(new Map<number, TrainingRun>());
     const fetchRuns = useCallback(async (params: TrainingsQuery, silent = false) => {
         const version = ++requestVersion.current;
+        duringFetch.current.clear();
         if (!silent) setFetching(true);
         const searchParams = new URLSearchParams();
         searchParams.set('page', String(params.page));
@@ -85,7 +89,10 @@ function TrainingsPage(): JSX.Element {
                 data?: { results?: TrainingRun[]; count?: number };
             };
             if (version !== requestVersion.current) return;
-            setRuns(res.data?.results ?? []);
+            setRuns((res.data?.results ?? []).map((row) => {
+                const update = duringFetch.current.get(row.id);
+                return update ? { ...row, ...update, owner: row.owner, project_name: row.project_name } : row;
+            }));
             setCount(res.data?.count ?? 0);
         } catch (error) {
             if (!silent) {
@@ -113,12 +120,12 @@ function TrainingsPage(): JSX.Element {
         loadGpu();
     }, [loadGpu]);
 
-    // 查询条件（含 URL 刷新/前进后退）变化时重新拉当前页
+    // Subscribe first so the initial page covers all commits before the snapshot.
+    // A slow or unavailable stream must not block the first render.
+    const started = useRef(false);
     useEffect(() => {
-        fetchRuns(updatedQuery);
+        if (started.current) fetchRuns(queryRef.current);
     }, [queryKey, fetchRuns]);
-
-    const activeId = runs.find((r) => ['queued', 'running'].includes(r.status))?.id;
 
     // 判定口径与后端 _require_run_owner 一致：发起人本人或管理员。
     // 看不到「干预」的人仍然能看详情、看日志、下权重（那是可见性管的）。
@@ -137,47 +144,60 @@ function TrainingsPage(): JSX.Element {
     }, [isAdmin, history, t]);
 
     useEffect(() => {
-        let disposed = false;
-        let timer: number;
-        let loading = false;
-        let revision: string | undefined;
-        let observed = activeId;
-        const check = async (): Promise<void> => {
-            if (disposed || loading || document.hidden) return;
-            loading = true;
-            const version = requestVersion.current;
-            try {
-                const { data } = await core.server.request('/api/trainings/active', {}) as {
-                    data: { revision: string; active: Pick<TrainingRun, 'id' | 'status' | 'progress' | 'metrics' | 'resource_peaks' | 'message'> | null };
-                };
-                if (disposed || version !== requestVersion.current) return;
-                const { active } = data;
-                if ((revision && revision !== data.revision) || observed !== active?.id) {
-                    await fetchRuns(queryRef.current, true);
-                } else if (active) {
-                    setRuns((current) => current.map((r) => (r.id === active.id ? { ...r, ...active } : r)));
-                }
-                revision = data.revision;
-                observed = active?.id;
-            } catch {
-                // Retain the last snapshot during a brief network outage.
-            } finally {
-                loading = false;
-                if (!disposed && !document.hidden) timer = window.setTimeout(check, 5000);
+        let timer: number | undefined;
+        const start = (): void => {
+            if (!started.current && !document.hidden) {
+                started.current = true;
+                fetchRuns(queryRef.current);
             }
         };
-        const onVisibility = (): void => {
-            window.clearTimeout(timer);
-            if (!document.hidden) check();
+        const deadline = window.setTimeout(start, 1000);
+        const versions = new Map<number, string>();
+        const refresh = (): void => {
+            if (timer !== undefined) return;
+            timer = window.setTimeout(() => {
+                timer = undefined;
+                if (!started.current) start();
+                else if (!document.hidden) fetchRuns(queryRef.current, true);
+            }, 150);
         };
-        document.addEventListener('visibilitychange', onVisibility);
-        timer = window.setTimeout(check, 5000);
+        const unsubscribe = subscribe<{
+            kind: string; run?: TrainingRun; version: string;
+        }>('/api/stream/trainings', user?.id, ({ kind, run, version }) => {
+            if (kind === 'snapshot') {
+                versions.clear();
+                window.clearTimeout(deadline);
+                if (started.current) refresh();
+                else start();
+                return;
+            }
+            if (kind === 'revoked') {
+                window.clearTimeout(deadline);
+                requestVersion.current += 1;
+                window.clearTimeout(timer);
+                setFetching(false);
+                setDetail(null);
+                setRuns([]);
+                setCount(0);
+                return;
+            }
+            if (kind === 'deleted' || kind === 'created') {
+                refresh();
+                return;
+            }
+            if (!run || (versions.get(run.id) || '') > version) return;
+            versions.set(run.id, version);
+            duringFetch.current.set(run.id, run);
+            setRuns((current) => current.map((r) => (r.id === run.id ?
+                { ...r, ...run, owner: r.owner, project_name: r.project_name } : r)));
+            if (kind !== 'progress' && (queryRef.current.filter || queryRef.current.sort)) refresh();
+        }, refresh);
         return () => {
-            disposed = true;
+            unsubscribe();
+            window.clearTimeout(deadline);
             window.clearTimeout(timer);
-            document.removeEventListener('visibilitychange', onVisibility);
         };
-    }, [fetchRuns, activeId, queryKey]);
+    }, [fetchRuns, user?.id]);
 
     // 页码越界（删掉最后一页的最后一条）自动回第 1 页
     useEffect(() => {
@@ -320,6 +340,7 @@ function TrainingsPage(): JSX.Element {
             ) : content }
 
             <TrainingDetailModal
+                userId={user?.id}
                 run={detailRun}
                 initialTab={detail?.tab}
                 exporting={!!detail && exportingId === detail.id}

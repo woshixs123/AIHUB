@@ -50,7 +50,7 @@ export default function TrainingCurvesComponent(props: Readonly<Props>): JSX.Ele
     }, [active]);
 
     useEffect(() => {
-        if (!canvasRef.current || !hasData) {
+        if (!canvasRef.current || !hasData || !active || document.hidden) {
             return undefined;
         }
         const seriesOf = (key: string): (number | null)[] => curves.series[key] ?? [];
@@ -73,6 +73,12 @@ export default function TrainingCurvesComponent(props: Readonly<Props>): JSX.Ele
             };
         });
 
+        if (chartRef.current) {
+            chartRef.current.data.labels = curves.epochs.map(String);
+            chartRef.current.data.datasets = datasets;
+            chartRef.current.update('none');
+            return undefined;
+        }
         chartRef.current = new Chart(canvasRef.current, {
             type: 'line',
             data: {
@@ -107,11 +113,13 @@ export default function TrainingCurvesComponent(props: Readonly<Props>): JSX.Ele
             },
         });
 
-        return () => {
-            chartRef.current?.destroy();
-            chartRef.current = null;
-        };
-    }, [curves, hasData, t]);
+        return undefined;
+    }, [curves, hasData, active, t]);
+
+    useEffect(() => () => {
+        chartRef.current?.destroy();
+        chartRef.current = null;
+    }, [hasData, t]);
 
     if (!hasData) {
         return (
