@@ -120,9 +120,11 @@ export default function CreateTrainingContent(): JSX.Element {
                     data?: { params?: Record<string, any> };
                 };
                 const params = res.data?.params;
-                // 响应回来之前用户已经动过表单 → 不覆盖他的输入
-                if (!alive || !params || form.isFieldsTouched()) return;
-                const next: Record<string, any> = { ...params };
+                if (!alive || !params) return;
+                // 项目加载后会自动触发 onSelect。只保护用户已经编辑过的参数。
+                const next = Object.fromEntries(Object.entries(params).filter(
+                    ([key]) => !form.isFieldTouched(key),
+                ));
                 // 接口里 val_split 是 0~0.9 的小数，这一栏在界面上是 0~90 的百分数
                 if (typeof next.val_split === 'number') {
                     next.val_split = Number((next.val_split * 100).toFixed(4));
@@ -158,7 +160,8 @@ export default function CreateTrainingContent(): JSX.Element {
         };
         ADVANCED_GROUPS.forEach((group) => {
             group.fields.forEach((field) => {
-                const value = values[field.key];
+                // 折叠面板首次展开前字段尚未注册，validateFields 不会返回其预填值。
+                const value = form.getFieldValue(field.key);
                 if (value !== undefined && value !== null && value !== '') {
                     payload[field.key] = value;
                 }
@@ -183,7 +186,7 @@ export default function CreateTrainingContent(): JSX.Element {
             if (andOpen) {
                 history.push('/trainings');
             } else {
-                form.resetFields();
+                form.resetFields(['name', 'project_id']);
                 inputRef.current?.focus();
             }
         } catch (error) {
@@ -299,11 +302,7 @@ export default function CreateTrainingContent(): JSX.Element {
                 </Col>
 
                 <Col span={24}>
-                    <Form.Item
-                        name='include_empty'
-                        valuePropName='checked'
-                        extra={t('Images without usable annotations for this model are treated as background.')}
-                    >
+                    <Form.Item name='include_empty' valuePropName='checked'>
                         <Checkbox>{t('Keep images without labels')}</Checkbox>
                     </Form.Item>
                 </Col>

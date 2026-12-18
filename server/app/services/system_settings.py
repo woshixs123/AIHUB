@@ -333,6 +333,10 @@ def training_defaults_insert(submitted, params, actor_id):
         index_elements=[SystemSetting.key],
         set_={"value": stmt.excluded.value, "updated_by_id": stmt.excluded.updated_by_id,
               "updated_at": func.clock_timestamp()},
+        where=(
+            SystemSetting.value.is_distinct_from(stmt.excluded.value)
+            | SystemSetting.updated_by_id.is_distinct_from(stmt.excluded.updated_by_id)
+        ),
     )
 
 

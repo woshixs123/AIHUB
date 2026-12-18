@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -25,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.i18n import LocalizedError, get_locale, translate
 from app.models import Project, TrainingRun, User
-from app.services import base_models, reclaim, system_settings, task_state, yolo
+from app.services import base_models, model_paths, reclaim, system_settings, task_state, yolo
 from app.services.system_monitor import monitor
 from app.services.workers import lock
 
@@ -87,6 +88,35 @@ def _resolve_weights(name: str) -> Path:
     if candidate.is_file():
         return candidate.resolve()
     raise TrainingError("training.base_unknown", name=name)
+
+
+_BUILTIN_TTL = 5.0
+_builtin_checks: dict[str, tuple[Path, Path, float]] = {}
+_builtin_locks = {item.name: threading.Lock() for item in base_models.CATALOG if item.builtin}
+
+
+def _submission_weights(name: str) -> tuple[Path, int | None]:
+    """仅在提交时短暂复用内置文件的成功检查，执行训练时仍直接调用 _resolve_weights。"""
+    from app.services.weights import run_id_in_training_root
+
+    guard = _builtin_locks.get(name)
+    if guard is None:
+        path = _resolve_weights(name)
+        return path, run_id_in_training_root(path)
+
+    with guard:
+        builtin = model_paths.builtin_weights(name).absolute()
+        root = Path(settings.training_root)
+        cached = _builtin_checks.get(name)
+        if cached and cached[:2] == (builtin, root) and time.monotonic() < cached[2]:
+            return builtin, None
+
+        path = _resolve_weights(name)
+        origin = run_id_in_training_root(path)
+        # 同名用户权重、指向其他位置的链接和训练产物均不缓存。
+        if path == builtin and origin is None:
+            _builtin_checks[name] = (builtin, root, time.monotonic() + _BUILTIN_TTL)
+        return path, origin
 
 
 # 权重文件名后缀 → 训练任务类型。ultralytics 的任务名就是 detect/segment/pose/obb/classify。
@@ -176,11 +206,11 @@ async def create_run(
     if params.imgsz < 64 or params.imgsz > 2048 or params.imgsz % 32 != 0:
         raise TrainingError("training.imgsz_rule")
 
-    # 放在建 run 之前：基座权重没下载 / 名字拼错，不该先白导出一遍数据集
-    weights = await asyncio.to_thread(_resolve_weights, params.base_model)
-    from app.services.weights import run_id_in_training_root
-
-    origin = await asyncio.to_thread(run_id_in_training_root, weights)
+    # 鉴权、项目可见性和幂等查询共用请求会话。结束只读事务，文件检查期间归还连接。
+    # 会话配置了 expire_on_commit=False，后续仍可读取项目和用户快照。
+    if db.in_transaction():
+        await db.commit()
+    weights, origin = await asyncio.to_thread(_submission_weights, params.base_model)
     if origin is not None:
         if not await lock(db, f"run:{origin}", shared=True) or not await db.get(
             TrainingRun, origin

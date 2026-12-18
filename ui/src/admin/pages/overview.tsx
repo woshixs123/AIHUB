@@ -4,8 +4,8 @@
 // i18n: 上游无对应（本项目新增）——本目录英文文案均为自撰。
 
 import { subscribe } from '../../live';
-import { RefreshCw } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Cpu, Gpu, HardDrive, MemoryStick, RefreshCw, Thermometer } from 'lucide-react';
+import { useEffect, useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Alert, AlertDescription, AlertTitle } from '@admin/components/ui/alert';
@@ -92,34 +92,86 @@ interface Props {
 }
 
 const METRICS = [
-    ['cpu_pct', markKey('CPU usage')],
-    ['ram_pct', markKey('System memory')],
-    ['gpu_pct', markKey('GPU utilization')],
-    ['vram_pct', markKey('GPU memory')],
-    ['gpu_temp', markKey('GPU temperature')],
-    ['disk_pct', markKey('Data disk')],
-    ['read_bps', markKey('Host disk read')],
-    ['write_bps', markKey('Host disk write')],
-];
+    ['cpu_pct', markKey('CPU usage'), Cpu, 'text-blue-600 dark:text-blue-400'],
+    ['ram_pct', markKey('System memory'), MemoryStick, 'text-violet-600 dark:text-violet-400'],
+    ['disk_pct', markKey('Data disk'), HardDrive, 'text-indigo-600 dark:text-indigo-400'],
+    ['gpu_pct', markKey('GPU utilization'), Gpu, 'text-emerald-600 dark:text-emerald-400'],
+    ['vram_pct', markKey('GPU memory'), MemoryStick, 'text-cyan-600 dark:text-cyan-400'],
+    ['gpu_temp', markKey('GPU temperature'), Thermometer, 'text-orange-600 dark:text-orange-400'],
+] as const;
 
-function ResourcePanel({ data }: { data: SystemMetrics | null }) {
+const WINDOW_MS = 120_000;
+type Sample = { at: number; values: SystemMetrics['current'] };
+type ResourceState = { data: SystemMetrics | null; samples: Sample[] };
+
+function receiveMetrics(state: ResourceState, data: SystemMetrics | null): ResourceState {
+    const at = Date.parse(data?.at ?? '');
+    if (!data || !Number.isFinite(at)) return { data, samples: [] };
+    if (state.samples.length && state.samples[state.samples.length - 1].at >= at) return state;
+    const samples = state.samples.filter((sample) => at - sample.at < WINDOW_MS);
+    samples.push({ at, values: data.current });
+    return { data, samples: samples.slice(-60) };
+}
+
+function Trend({ samples, metric }: { samples: Sample[]; metric: string }) {
+    if (!samples.length) return null;
+    const end = samples[samples.length - 1].at;
+    let previous: number | undefined;
+    let path = '';
+    // 横轴固定两分钟，断线及无效样本处断开，避免把缺失值画成零。
+    for (const { at, values } of samples) {
+        const value = values[metric];
+        if (typeof value !== 'number') {
+            previous = undefined;
+            continue;
+        }
+        const x = 120 - (end - at) / 1000;
+        const y = 30 - 28 * value / (metric === 'gpu_temp' ? 150 : 100);
+        path += (previous == null || at - previous > 6000 ? 'M' : 'L') + x.toFixed(2) + ' ' + y.toFixed(2);
+        previous = at;
+    }
+    return (
+        <svg viewBox='0 0 120 32' preserveAspectRatio='none' className='h-9 w-full' aria-hidden='true'>
+            <path d={path} fill='none' stroke='currentColor' strokeWidth='1.75'
+                vectorEffect='non-scaling-stroke' strokeLinecap='round' strokeLinejoin='round' />
+        </svg>
+    );
+}
+
+function MetricRing({ value, temperature, period }: {
+    value: number | null; temperature: boolean; period: string;
+}) {
+    const percent = temperature || value == null ? 0 : Math.min(100, Math.max(0, value));
+    return (
+        <span className='relative grid size-24 shrink-0 place-items-center'>
+            <svg className='absolute inset-0 size-full -rotate-90' viewBox='0 0 100 100'
+                fill='none' stroke='currentColor' strokeWidth='8' aria-hidden='true'>
+                <circle cx='50' cy='50' r='44' className='text-muted' />
+                {!temperature && value != null && (
+                    <circle key={period} cx='50' cy='50' r='44' pathLength='100'
+                        strokeDasharray='100 100' strokeDashoffset={100 - percent}
+                        strokeLinecap={percent > 0 ? 'round' : 'butt'} className='resource-ring' />
+                )}
+            </svg>
+            <span className='text-base font-semibold tabular-nums text-foreground'>
+                {value == null ? '—' : value.toFixed(1) + (temperature ? ' °C' : '%')}
+            </span>
+        </span>
+    );
+}
+
+function ResourcePanel({ data, samples }: ResourceState) {
     const { t } = useTranslation();
     const [period, setPeriod] = useState('current');
+    const live = period === 'current';
     const current = data?.current ?? {};
-    const diagnostics = data?.diagnostics;
     const periods = [
         ['current', t('Current values')], ['900', t('15-minute peaks')],
         ['3600', t('1-hour peaks')], ['runtime', t('Since monitor startup')],
     ];
     return (
-        <Card>
-            <CardHeader>
-                <CardTitle>{t('System resources')}</CardTitle>
-                <CardDescription>
-                    {data?.at ? formatTime(data.at) : t('No data')}
-                    {' · '}
-                    {current.gpu_name ? [current.gpu_name, current.driver].join(' · ') : t('GPU unavailable')}
-                </CardDescription>
+        <section className='mt-6 space-y-5 border-t pt-5' aria-label={t('System resources')}>
+            <div className='flex flex-wrap items-center justify-between gap-3'>
                 <div className='flex flex-wrap gap-2'>
                     {periods.map(([key, title]) => (
                         <Button key={key} size='sm' aria-pressed={key === period}
@@ -128,53 +180,53 @@ function ResourcePanel({ data }: { data: SystemMetrics | null }) {
                         </Button>
                     ))}
                 </div>
-            </CardHeader>
-            <CardContent>
-                <dl className='grid grid-cols-2 gap-4 lg:grid-cols-4'>
-                    {METRICS.map(([key, label]) => {
-                        const peak = data?.peaks[period]?.[key];
-                        const value = period === 'current' ? current[key] : peak?.value;
-                        const group = key.split('_')[0];
-                        const total = current[group + '_total'];
-                        const used = current[group + '_used'];
-                        let display = '—';
-                        if (typeof value === 'number') {
-                            display = key.endsWith('_bps') ? bytes(value) + '/s'
-                                : value.toFixed(1) + (key === 'gpu_temp' ? ' °C' : '%');
-                        }
-                        return (
-                            <div key={key} className='space-y-1 rounded-lg border p-3'>
-                                <dt className='text-sm text-muted-foreground'>{t(label)}</dt>
-                                <dd className='text-xl font-semibold tabular-nums'>{display}</dd>
-                                <dd className='text-xs text-muted-foreground'>
-                                    {peak && formatTime(peak.at)}
-                                    {period === 'current' && key.endsWith('_pct')
-                                        && typeof total === 'number' && typeof used === 'number'
-                                        && [bytes(used), bytes(total)].join(' / ')}
-                                    {period === 'current' && key === 'disk_pct' && current.disk_free != null
-                                        && <div>{t('{{amount}} free', { amount: bytes(current.disk_free) })}</div>}
-                                </dd>
-                            </div>
-                        );
-                    })}
-                </dl>
-                {diagnostics && (
-                    <div className='mt-4 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground'>
-                        <span>{t('API event loop delay')} {diagnostics.loop_lag_ms ?? '—'} ms</span>
-                        <span>{t('Training watchdog')} {diagnostics.task_ms.training_watch ?? '—'} ms</span>
-                        <span>{t('Storage cleanup')} {diagnostics.task_ms.storage_reclaim ?? '—'} ms</span>
-                        <span>{t('Log bytes read since startup')} {bytes(diagnostics.log_read_bytes)}</span>
-                    </div>
-                )}
-            </CardContent>
-        </Card>
+                <span className='text-xs tabular-nums text-muted-foreground'>
+                    {live && data?.at && t('Last 2 minutes') + ' · '}
+                    {data?.at ? formatTime(data.at) : t('No data')}
+                </span>
+            </div>
+            <dl className='grid gap-x-6 gap-y-6 sm:grid-cols-2 lg:grid-cols-3'>
+                {METRICS.map(([key, label, Icon, color]) => {
+                    const peak = data?.peaks[period]?.[key];
+                    const raw = live ? current[key] : peak?.value;
+                    const value = typeof raw === 'number' ? raw : null;
+                    const temperature = key === 'gpu_temp';
+                    const group = key.split('_')[0];
+                    const total = current[group + '_total'];
+                    const used = current[group + '_used'];
+                    return (
+                        <div key={key} className='grid min-w-0 grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1'>
+                            <dt className='col-start-2 flex items-center gap-2 self-end text-sm font-medium'>
+                                <Icon className={'size-4 shrink-0 ' + color} aria-hidden='true' />
+                                {t(label)}
+                            </dt>
+                            <dd className={'col-start-1 row-span-2 row-start-1 ' + color}>
+                                <MetricRing value={value} temperature={temperature} period={period} />
+                            </dd>
+                            <dd className='col-start-2 min-w-0 self-start text-xs tabular-nums text-muted-foreground'>
+                                {peak && formatTime(peak.at)}
+                                {live && !temperature && typeof total === 'number' && typeof used === 'number'
+                                    && <div>{bytes(used)} / {bytes(total)}</div>}
+                                {live && key === 'disk_pct' && current.disk_free != null
+                                    && <div>{t('{{amount}} free', { amount: bytes(current.disk_free) })}</div>}
+                                {live && value != null && (
+                                    <div className={'max-w-40 ' + color}>
+                                        <Trend samples={samples} metric={key} />
+                                    </div>
+                                )}
+                            </dd>
+                        </div>
+                    );
+                })}
+            </dl>
+        </section>
     );
 }
 
 
 export default function OverviewPage({ overview, user, onRefresh }: Props) {
     const { t } = useTranslation();
-    const [metrics, setMetrics] = useState<SystemMetrics | null>(null);
+    const [resources, setMetrics] = useReducer(receiveMetrics, { data: null, samples: [] });
     const [refreshing, setRefreshing] = useState(false);
     // 轮询拿到的最新心跳；null 表示"还没轮询过，用 overview 里的首屏快照"
     const [liveTasks, setLiveTasks] = useState<Record<string, AdminTaskState> | null>(null);
@@ -274,8 +326,6 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
                 </Alert>
             )}
 
-            <ResourcePanel data={metrics} />
-
             <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-4'>
                 {Object.entries(overview.counts).map(([key, value]) => (
                     <Card key={key}>
@@ -292,7 +342,7 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
                     <CardTitle>{t('System information')}</CardTitle>
                 </CardHeader>
                 <CardContent>
-                    <dl className='grid gap-x-8 gap-y-4 text-sm sm:grid-cols-2'>
+                    <dl className='grid gap-x-8 gap-y-4 text-sm [overflow-wrap:anywhere] sm:grid-flow-col sm:grid-cols-2 sm:grid-rows-3'>
                         <div className='flex flex-col gap-1'>
                             <dt className='text-muted-foreground'>{t('Version')}</dt>
                             <dd className='font-medium'>{overview.version}</dd>
@@ -301,32 +351,30 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
                             <dt className='text-muted-foreground'>{t('Site name')}</dt>
                             <dd className='font-medium'>{overview.app_name}</dd>
                         </div>
-                        <div className='flex flex-col gap-1 sm:col-span-2'>
+                        <div className='flex flex-col gap-1'>
                             <dt className='text-muted-foreground'>Python</dt>
                             <dd className='break-all font-mono text-xs'>{overview.python}</dd>
                         </div>
-                        <div className='flex flex-col gap-1 sm:col-span-2'>
+                        <div className='flex flex-col gap-1'>
                             <dt className='text-muted-foreground'>{t('Operating system')}</dt>
                             <dd>{overview.platform}</dd>
                         </div>
-                        <div className='flex flex-col gap-1 sm:col-span-2'>
+                        <div className='flex flex-col gap-1'>
                             <dt className='text-muted-foreground'>{t('Database')}</dt>
                             <dd>{overview.database}</dd>
                         </div>
-                        <div className='flex flex-col gap-1 sm:col-span-2'>
+                        <div className='flex flex-col gap-1'>
                             <dt className='text-muted-foreground'>{t('Data directory')}</dt>
                             <dd className='break-all font-mono text-xs'>{overview.disk.data_root}</dd>
                         </div>
                     </dl>
+                    <ResourcePanel {...resources} />
                 </CardContent>
             </Card>
 
             <Card>
                 <CardHeader>
                     <CardTitle>{t('Background tasks')}</CardTitle>
-                    <CardDescription>
-                        {t('Training checks run every 5 seconds while active and every minute while idle. Expired requests are removed every 10 minutes.')}
-                    </CardDescription>
                 </CardHeader>
                 <CardContent>
                     <Table>
@@ -334,7 +382,8 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
                             <TableRow>
                                 <TableHead className='w-40'>{t('Task')}</TableHead>
                                 <TableHead className='w-24'>{t('Status')}</TableHead>
-                                <TableHead className='w-48'>{t('Last run')}</TableHead>
+                                <TableHead className='w-48 whitespace-nowrap'>{t('Last run')}</TableHead>
+                                <TableHead className='w-48 whitespace-nowrap'>{t('Next run')}</TableHead>
                                 <TableHead>{t('Details')}</TableHead>
                             </TableRow>
                         </TableHeader>
@@ -345,9 +394,11 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
                                         {TASK_LABELS[key] ? t(TASK_LABELS[key]) : key}
                                     </TableCell>
                                     <TableCell><TaskStatus state={state} /></TableCell>
-                                    <TableCell className='tabular-nums'>
+                                    <TableCell className='whitespace-nowrap tabular-nums'>
                                         {formatTime(state.last_run_at)}
-                                        {state.next_run_at && <div>{t('Next run')} {formatTime(state.next_run_at)}</div>}
+                                    </TableCell>
+                                    <TableCell className='whitespace-nowrap tabular-nums'>
+                                        {formatTime(state.next_run_at)}
                                     </TableCell>
                                     <TableCell className='text-muted-foreground'>
                                         <div>
@@ -369,9 +420,6 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
                             ))}
                         </TableBody>
                     </Table>
-                    <p className='mt-3 text-xs text-muted-foreground'>
-                        {t('An empty "Last run" right after a restart is expected.')}
-                    </p>
                 </CardContent>
             </Card>
         </div>

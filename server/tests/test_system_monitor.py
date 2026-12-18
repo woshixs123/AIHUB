@@ -19,7 +19,7 @@ from app.services import system_monitor as sm
 from app.services import training, training_log
 
 
-def test_windows_disk_path_rates_no_nvml_and_cpu_warmup(monkeypatch):
+def test_disk_capacity_cache_no_nvml_and_cpu_warmup(monkeypatch):
     import psutil
 
     sampler = sm.Sampler()
@@ -27,23 +27,24 @@ def test_windows_disk_path_rates_no_nvml_and_cpu_warmup(monkeypatch):
     disk = Mock(return_value=SimpleNamespace(total=100, used=60, free=40, percent=60))
     monkeypatch.setattr(psutil, "disk_usage", disk)
     monkeypatch.setattr(psutil, "cpu_percent", Mock(side_effect=[0, 42, 10]))
-    monkeypatch.setattr(
-        psutil,
-        "disk_io_counters",
-        Mock(side_effect=[SimpleNamespace(read_bytes=n, write_bytes=n * 2) for n in (10, 110, 0)]),
-    )
-    monkeypatch.setattr(
-        sm, "time", SimpleNamespace(monotonic=Mock(side_effect=[0, 0, 4, 4, 31, 31]))
-    )
+    counters = Mock()
+    monkeypatch.setattr(psutil, "disk_io_counters", counters)
+    monkeypatch.setattr(sm, "time", SimpleNamespace(monotonic=Mock(side_effect=[0, 4, 31])))
     first = sampler.sample()
-    assert not {"gpu_pct", "cpu_pct", "read_bps"} & first.keys()
+    assert not {"gpu_pct", "cpu_pct"} & first.keys()
     assert first["disk_free"] == 40
     disk.assert_called_once_with(str(sm.settings.data_root))
+    disk.return_value = SimpleNamespace(total=100, used=75, free=25, percent=75)
     second = sampler.sample()
     assert second["cpu_pct"] == 42
-    assert (second["read_bps"], second["write_bps"]) == (25, 50)
+    assert second["disk_free"] == 40
     assert disk.call_count == 1
-    assert "read_bps" not in sampler.sample()
+    third = sampler.sample()
+    assert (third["disk_total"], third["disk_used"], third["disk_free"]) == (100, 75, 25)
+    snapshot = json.loads(sm.History().record(datetime.now(UTC), third))
+    assert snapshot["peaks"]["900"]["disk_pct"]["value"] == 75
+    assert not {"read_bps", "write_bps"} & snapshot["current"].keys()
+    counters.assert_not_called()
     assert disk.call_count == 2
 
 

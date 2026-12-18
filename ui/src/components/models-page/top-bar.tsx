@@ -22,6 +22,8 @@ import {
     localStorageRecentKeyword, localStorageRecentCapacity, getConfig,
 } from './models-filter-configuration';
 
+const SHOW_MODEL_IMPORT = false;
+
 const FilteringComponent = ResourceFilterHOC(
     getConfig, localStorageRecentKeyword, localStorageRecentCapacity,
 );
@@ -108,10 +110,7 @@ export default function TopBarComponent(props: Readonly<VisibleTopBarProps>): JS
                             )}
                             onApplyFilter={onApplyFilter}
                         />
-                        {/* 与项目页一致：顶栏一个加号，点开是一列主按钮。
-                            导入权重（.onnx / .pt）在模型页，不在训练页——上传模型
-                            和发起训练是两件事，混在一个顶栏里容易被当成同一条流程。 */}
-                        <Popover
+                        {SHOW_MODEL_IMPORT && <Popover
                             destroyTooltipOnHide
                             trigger={['click']}
                             open={importOpen}
@@ -142,7 +141,7 @@ export default function TopBarComponent(props: Readonly<VisibleTopBarProps>): JS
                                 className='cvat-import-model-dropdown'
                                 icon={<PlusOutlined />}
                             />
-                        </Popover>
+                        </Popover>}
                     </div>
                 </div>
                 {controls}

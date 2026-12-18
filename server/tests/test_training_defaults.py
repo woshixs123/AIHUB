@@ -219,6 +219,7 @@ async def test_defaults_without_history_are_builtin(harness: Harness) -> None:
     assert params["imgsz"] == 640
     assert params["batch"] == 8
     assert params["val_split"] == 0.2
+    assert params["include_empty"] is True
     assert params["base_model"] == "yolo11n.pt"
     # 完整参数：高级参数键都在，未设过的是 null（界面留空 = 用 ultralytics 默认）
     assert params["patience"] is None
@@ -290,7 +291,7 @@ async def test_defaults_accept_stored_base_model(harness: Harness, light_trainin
 async def test_successful_create_persists_params(harness: Harness, light_training) -> None:
     response = await harness.client.post(
         "/trainings",
-        json=_payload(harness.project.id, epochs=120, patience=40, optimizer="SGD"),
+        json=_payload(harness.project.id, epochs=120, patience=40, optimizer="SGD", include_empty=False),
     )
     assert response.status_code == 201
 
@@ -298,6 +299,8 @@ async def test_successful_create_persists_params(harness: Harness, light_trainin
     assert stored["epochs"] == 120
     assert stored["patience"] == 40
     assert stored["optimizer"] == "SGD"
+    params = (await harness.client.get("/trainings/defaults")).json()["params"]
+    assert params["include_empty"] is False
     # 不该进的字段一个都不能进
     for key in ("name", "project_id", "device"):
         assert key not in stored

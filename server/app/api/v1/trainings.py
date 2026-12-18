@@ -46,7 +46,9 @@ LAST_PARAMS_KEY = TRAINING_LAST_PARAMS_KEY
 #   name       —— 每次训练的名字都不同，回填反而要改；
 #   project_id —— 也就是「数据集」，换个项目就该重选，不能沿用；
 #   device     —— 前端硬编码 "0"，用户改不了。
-PERSISTED_FIELDS = ("base_model", "epochs", "imgsz", "batch", "val_split", *ADVANCED_ARGS)
+PERSISTED_FIELDS = (
+    "base_model", "epochs", "imgsz", "batch", "val_split", "include_empty", *ADVANCED_ARGS,
+)
 
 
 class TrainRequest(BaseModel):

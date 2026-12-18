@@ -15,7 +15,13 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.core.config import settings
 
-engine = create_async_engine(settings.database_url, pool_pre_ping=True, echo=settings.debug)
+engine = create_async_engine(
+    settings.database_url,
+    pool_size=15,
+    max_overflow=15,
+    pool_pre_ping=True,
+    echo=settings.debug,
+)
 
 async_session_factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
 

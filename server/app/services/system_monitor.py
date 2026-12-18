@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 INTERVAL = 2
 CHANNEL = "aihub_system_metrics_v1"
 TRAINING_KEYS = ("cpu_pct", "ram_used", "ram_pct", "gpu_pct", "vram_used", "vram_pct", "gpu_temp")
-PEAK_KEYS = (*TRAINING_KEYS, "read_bps", "write_bps", "disk_pct")
+PEAK_KEYS = (*TRAINING_KEYS, "disk_pct")
 
 
 class GPU:
@@ -81,7 +81,6 @@ class Sampler:
         self.primed = False
         self.next_disk = 0
         self.disk = {}
-        self.previous = None
 
     def close(self):
         self.gpu.close()
@@ -115,18 +114,6 @@ class Sampler:
                     disk_pct=disk.percent,
                 )
         values.update(self.disk)
-        with suppress(OSError, psutil.Error, NotImplementedError, TypeError, ValueError):
-            counters = psutil.disk_io_counters()
-            stamp = time.monotonic()
-            if counters and self.previous:
-                before, old = self.previous
-                if stamp > before:
-                    for key in ("read", "write"):
-                        field = key + "_bytes"
-                        delta = getattr(counters, field) - getattr(old, field)
-                        if delta >= 0:
-                            values[key + "_bps"] = round(delta / (stamp - before))
-            self.previous = (stamp, counters) if counters else None
         return values
 
 
@@ -202,7 +189,6 @@ class Monitor:
             data = dict(at=None, current={}, peaks={})
         else:
             data = json.loads(self.payload)
-        data["disk_io_scope"] = "host"
         data["diagnostics"] = dict(
             loop_lag_ms=self.loop_lag,
             log_read_bytes=training_log.read_bytes(),
