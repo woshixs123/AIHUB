@@ -6,9 +6,10 @@
 import { AnyAction, Store } from 'redux';
 import { ThunkAction, ThunkDispatch } from 'utils/redux';
 import isAbleToChangeFrame from 'utils/is-able-to-change-frame';
-import { Canvas3d, CanvasMode as Canvas3DMode } from 'cvat-canvas3d-wrapper';
-import type { RectDrawingMethod, CuboidDrawingMethod, Canvas } from 'cvat-canvas-wrapper';
-import { Mode as Canvas2DMode } from 'aihub-canvas/src/typescript/canvasModel';
+import { CanvasMode as Canvas3DMode } from 'cvat-canvas3d-wrapper';
+import {
+    RectDrawingMethod, CuboidDrawingMethod, Canvas, CanvasMode as Canvas2DMode,
+} from 'cvat-canvas-wrapper';
 import {
     getCore, MLModel, JobType, Job, QualityConflict,
     ObjectState, ObjectType, ShapeType, JobState, JobValidationLayout,
@@ -1034,10 +1035,7 @@ export function getJobAsync({
             const start = Date.now();
 
             getCore().config.globalObjectsCounter = 0;
-            const [[job], { Canvas: Canvas2D }] = await Promise.all([
-                cvat.jobs.get({ jobID }),
-                import('cvat-canvas-wrapper'),
-            ]);
+            const [job] = await cvat.jobs.get({ jobID });
 
             // 本项目不支持 GT 作业（见阶段 1 决策），可直接使用初始帧
             const frameNumber = Number.isInteger(initialFrame) ?
@@ -1073,7 +1071,6 @@ export function getJobAsync({
                 type: AnnotationActionTypes.GET_JOB_SUCCESS,
                 payload: {
                     openTime,
-                    Canvas2D,
                     job,
                     frameNumbers,
                     jobMeta,
@@ -1584,7 +1581,7 @@ export function repeatDrawShapeAsync(): ThunkAction {
         } = getStore().getState().annotation;
 
         let activeControl = ActiveControl.CURSOR;
-        if (activeInteractor && activeInteractorParameters && activeLabelID && canvasInstance && !(canvasInstance instanceof Canvas3d)) {
+        if (activeInteractor && activeInteractorParameters && activeLabelID && canvasInstance instanceof Canvas) {
             if (activeInteractor.kind.includes('tracker')) {
                 canvasInstance.interact({ enabled: true, ...activeInteractorParameters });
                 dispatch(interactWithCanvas(activeInteractor, activeLabelID, activeInteractorParameters));
@@ -1601,7 +1598,7 @@ export function repeatDrawShapeAsync(): ThunkAction {
             activeControl = ShapeTypeToControl[activeShapeType];
         }
 
-        if (canvasInstance && !(canvasInstance instanceof Canvas3d)) {
+        if (canvasInstance instanceof Canvas) {
             canvasInstance.cancel();
         }
 
@@ -1654,7 +1651,7 @@ export function redrawShapeAsync(): ThunkAction {
             const [state] = states.filter((_state: any): boolean => _state.clientID === activatedStateID);
             if (state && state.objectType !== ObjectType.TAG) {
                 const activeControl = ShapeTypeToControl[state.shapeType as ShapeType] || ActiveControl.CURSOR;
-                if (canvasInstance && !(canvasInstance instanceof Canvas3d)) {
+                if (canvasInstance instanceof Canvas) {
                     canvasInstance.cancel();
                 }
 

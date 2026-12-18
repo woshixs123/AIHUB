@@ -49,6 +49,7 @@ import ProjectPageComponent from 'components/project-page/project-page';
 import { ShortcutsContextProvider } from 'components/shortcuts.context';
 
 
+import AnnotationPageContainer from 'containers/annotation-page/annotation-page';
 import RequestsPage from 'components/requests-page/requests-page';
 import TrainingsPage from 'components/trainings-page/trainings-page';
 import CreateTrainingPageComponent from 'components/create-training-page/create-training-page';
@@ -72,7 +73,6 @@ import BulkProgress from './bulk-progress';
 import ProfilePageComponent from './profile-page/profile-page';
 
 const AnnotationGuidePage = React.lazy(() => import('components/md-guide/annotation-guide-page'));
-const AnnotationPageContainer = React.lazy(() => import('containers/annotation-page/annotation-page'));
 
 interface CVATAppProps {
     loadFormats: () => void;
