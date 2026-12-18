@@ -135,10 +135,6 @@ def light_training(monkeypatch, tmp_path):
 
     state: dict[str, Any] = {"image_count": 12, "shape_count": 30, "classes": ["cat"]}
 
-    async def _prepare(db, project, run, task, val_split):  # noqa: ANN001 - 签名对齐
-        return export_dir, state["classes"], state["image_count"], state["shape_count"]
-
-    monkeypatch.setattr(training, "_prepare_dataset", _prepare)
     return state
 
 
@@ -311,25 +307,16 @@ async def test_failed_create_does_not_write(harness: Harness, light_training) ->
     await harness.client.post("/trainings", json=_payload(harness.project.id, epochs=77))
     assert (await harness.stored_params())["epochs"] == 77
 
-    # 下一次导出 0 张图 → create_run 在 commit 之前抛 training.no_frames
-    light_training["image_count"] = 0
     response = await harness.client.post(
-        "/trainings", json=_payload(harness.project.id, epochs=999),
+        "/trainings", json=_payload(harness.project.id, epochs=1001),
     )
-
-    assert response.status_code == 400
+    assert response.status_code == 422
     assert (await harness.stored_params())["epochs"] == 77
 
 
 async def test_last_create_wins(harness: Harness, light_training) -> None:
     await harness.client.post("/trainings", json=_payload(harness.project.id, epochs=10, batch=2))
     await harness.session.commit()
-    # 同一项目同时只允许一条 queued/running，这里把它置成 finished 才能再建
-    await harness.session.execute(
-        TrainingRun.__table__.update().values(status="finished"),
-    )
-    await harness.session.commit()
-
     await harness.client.post("/trainings", json=_payload(harness.project.id, epochs=20, batch=3))
 
     stored = await harness.stored_params()
@@ -393,7 +380,7 @@ async def test_invisible_run_is_still_404_not_403(harness: Harness) -> None:
 
     assert response.status_code == 404
 
-async def test_active_training_is_global_across_projects(
+async def test_queue_accepts_multiple_projects(
     harness: Harness, light_training
 ) -> None:
     """单机单卡：项目 A 有活跃训练时，项目 B 也不能再建训练（全局唯一）。"""
@@ -407,6 +394,34 @@ async def test_active_training_is_global_across_projects(
 
     second = await harness.client.post("/trainings", json=_payload(other.id))
 
-    assert second.status_code == 400
-    assert "当前已有进行中的训练" in second.json()["detail"]
-    assert await harness.run_count() == before + 1
+    assert second.status_code == 201
+    assert second.json()["phase"] == "waiting"
+    assert await harness.run_count() == before + 2
+
+
+async def test_idempotent_enqueue_and_immutable_args(harness: Harness, light_training, monkeypatch):
+    def forbidden(*args):
+        raise AssertionError("POST may not spawn or export")
+
+    monkeypatch.setattr(training, "_spawn", forbidden)
+    monkeypatch.setattr(training.yolo, "export_dataset", forbidden)
+    headers={"Idempotency-Key":"retry-1"}
+    payload=_payload(harness.project.id, patience=8, include_empty=False)
+    first=await harness.client.post("/trainings", json=payload,headers=headers)
+    repeated=await harness.client.post("/trainings",json=payload,headers=headers)
+    assert first.status_code==repeated.status_code==201
+    rid=first.json()["id"]
+    assert rid==repeated.json()["id"]
+    changed={**payload,"patience":10}
+    assert (await harness.client.post("/trainings",json=changed,headers=headers)).status_code==409
+    second=await harness.client.post("/trainings",json=changed)
+    assert second.json()["id"]!=rid
+    await harness.client.post("/trainings", json=payload,headers=headers)
+    assert (await harness.stored_params())["patience"] == 10
+    detail=(await harness.client.get(f"/trainings/{rid}")).json()
+    assert detail["train_args"]["patience"]==8 and not detail["config"]["include_empty"]
+    assert detail["dataset_id"] is None and not training.run_dir(rid).exists()
+    for _ in range(2):
+        cancelled=await harness.client.post(f"/trainings/{rid}/cancel")
+        assert cancelled.json()["phase"]=="cancelled"
+    assert not training.run_dir(rid).exists()

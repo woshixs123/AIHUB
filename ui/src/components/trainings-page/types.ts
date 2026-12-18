@@ -10,6 +10,8 @@ export interface TrainingRun {
     // 「Started by <谁>」用；形状对齐 CVAT 的 owner.username
     owner?: { username?: string };
     status: TrainingStatus;
+    phase: 'waiting' | 'preparing' | 'starting' | 'training' | 'stopping' | 'finalizing' | 'done' | 'cancelled' | 'error';
+    queue_position?: number;
     progress: number;
     message: string;
     cancelled: boolean;

@@ -81,6 +81,7 @@ def _pick_device(config: dict) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True)
+    parser.add_argument("--token")
     args = parser.parse_args()
 
     config = json.loads(Path(args.config).read_text(encoding="utf-8"))
@@ -88,6 +89,10 @@ def main() -> int:
     _LOCALE = str(config.get("locale") or "zh")
     run_dir = Path(config["run_dir"])
     run_dir.mkdir(parents=True, exist_ok=True)
+    if config.get("queue_version"):
+        from app.services.training_slot import enter
+        if args.token != config["token"] or not enter(config):
+            return 2
     state_path = run_dir / "state.json"
     log_path = run_dir / "train.log"
     epochs = int(config.get("epochs") or 50)

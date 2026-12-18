@@ -16,7 +16,7 @@ import { getCore } from 'cvat-core-wrapper';
 import i18n from 'i18n';
 import { subscribe } from '../../live';
 import { markKey } from 'i18n/mark-key';
-import { formatDuration } from './training-item';
+import { formatDuration, phaseLabel } from './training-item';
 import {
     TrainingCurves, TrainingRun, TrainingStatus, isActive,
 } from './types';
@@ -310,7 +310,7 @@ export default function TrainingDetailModal(props: Readonly<Props>): JSX.Element
         >
             <Space direction='vertical' size={12} style={{ width: '100%' }}>
                 <Space size={12} wrap>
-                    <Tag color={meta.color}>{t(meta.text)}</Tag>
+                    <Tag color={meta.color}>{phaseLabel(run) || t(meta.text)}</Tag>
                     <Text type='secondary'>
                         {t('{{epoch}} / {{epochs}} epochs', { epoch, epochs: totalEpochs || '?' })}
                     </Text>
@@ -357,7 +357,7 @@ export default function TrainingDetailModal(props: Readonly<Props>): JSX.Element
                         {t('Export onnx')}
                     </Button>
                     {active && (
-                        <Button danger onClick={() => onCancel(run)} disabled={!canManage}>
+                        <Button danger onClick={() => onCancel(run)} disabled={!canManage || ['stopping', 'finalizing'].includes(run.phase)}>
                             {t('Cancel')}
                         </Button>
                     )}

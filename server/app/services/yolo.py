@@ -572,6 +572,8 @@ async def export_dataset(
     val_ratio: float = DEFAULT_VAL_RATIO,
     include_empty: bool = True,
     build_archive: bool = True,
+    training_dir: Path | None = None,
+    stop=None,
 ) -> ExportResult:
     """导出数据集。
 
@@ -605,14 +607,19 @@ async def export_dataset(
         row["asset"]=snapshot(row["asset"])
         row["shapes"]=[snapshot(x) for x in row["shapes"]]
     return await offload(exports,_write_export,rows,classes,label_index,source_type,source_id,
-                         source_name,scheme,format_name,filename,val_ratio,include_empty,save_images,build_archive)
+                         source_name,scheme,format_name,filename,val_ratio,include_empty,save_images,build_archive,training_dir,stop)
 
 
 def _write_export(rows,classes,label_index,source_type,source_id,source_name,scheme,format_name,
-                  filename,val_ratio,include_empty,save_images,build_archive):
+                  filename,val_ratio,include_empty,save_images,build_archive,training_dir=None,stop=None):
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
     slug = f"yolo_{source_type}_{source_id}_{stamp}"
-    export_dir = Path(settings.datasets_root) / slug
+    import hashlib
+    export_dir = training_dir or Path(settings.datasets_root) / slug
+
+    def check_stop(index):
+        if stop is not None and index % 32 == 0 and stop.is_set():
+            raise InterruptedError("Export cancelled")
 
     multi_task = source_type == "project" and len({r["task_id"] for r in rows}) > 1
     # 多任务项目必须把 task{id} 放进文件名而不是子目录：ultralytics 只会按 data.yaml
@@ -629,7 +636,8 @@ def _write_export(rows,classes,label_index,source_type,source_id,source_name,sch
     prepared = []
     frame_classes: list[set[int]] = []
     line_for = _SCHEMES[scheme]
-    for row in rows:
+    for index, row in enumerate(rows):
+        check_stop(index)
         asset: Asset = row["asset"]
         src = storage.resolve_path(asset.rel_path)
         if not src.exists():
@@ -665,6 +673,7 @@ def _write_export(rows,classes,label_index,source_type,source_id,source_name,sch
     class_counts = [{"train": 0, "val": 0} for _ in classes]
     val_indices = _pick_val_indices(frame_classes, val_ratio)
     for idx, (row, src, w, h, lines) in enumerate(prepared):
+        check_stop(idx)
         asset = row["asset"]
         split = "val" if idx in val_indices else "train"
         base = _safe_name(asset.name, f"frame_{asset.frame:06d}")
@@ -708,6 +717,8 @@ def _write_export(rows,classes,label_index,source_type,source_id,source_name,sch
                 "width": w,
                 "height": h,
                 "boxes": len(lines),
+                "sha256": getattr(asset, "sha256", None),
+                "annotation_sha256": hashlib.sha256(lbl_dst.read_bytes()).hexdigest(),
             }
         )
 

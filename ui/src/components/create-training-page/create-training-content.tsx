@@ -75,6 +75,8 @@ export default function CreateTrainingContent(): JSX.Element {
     // null = 还在探测。加载期间不显示任何 GPU 文案（有卡时也什么都不显示）
     const [gpu, setGpu] = useState<GpuState | null>(null);
     const [submitting, setSubmitting] = useState(false);
+    const inflight = useRef(false);
+    const retry = useRef<{ body: string; key: string } | null>(null);
     const projectId = Form.useWatch<number | null | undefined>('project_id', form);
     const baseModel = Form.useWatch<string | undefined>('base_model', form);
     const scale = scaleOfBaseModel(baseModel);
@@ -163,9 +165,20 @@ export default function CreateTrainingContent(): JSX.Element {
             });
         });
 
+        if (inflight.current) return;
+        inflight.current = true;
         setSubmitting(true);
         try {
-            await core.server.request('/api/trainings', { method: 'POST', data: payload });
+            const body = JSON.stringify(payload);
+            if (retry.current?.body !== body) {
+                // crypto.randomUUID is unavailable on plain HTTP LAN deployments.
+                const bytes = crypto.getRandomValues(new Uint8Array(16));
+                retry.current = { body, key: Array.from(bytes, (v) => v.toString(16).padStart(2, '0')).join('') };
+            }
+            await core.server.request('/api/trainings', {
+                method: 'POST', data: payload, headers: { 'Idempotency-Key': retry.current.key },
+            });
+            retry.current = null;
             message.success(t('The training has been submitted, the progress will be refreshed automatically'));
             if (andOpen) {
                 history.push('/trainings');
@@ -176,6 +189,7 @@ export default function CreateTrainingContent(): JSX.Element {
         } catch (error) {
             message.error(t('Failed to submit: {{error}}', { error: (error as Error).message }));
         } finally {
+            inflight.current = false;
             setSubmitting(false);
         }
     }, [form, history, t]);
@@ -192,8 +206,7 @@ export default function CreateTrainingContent(): JSX.Element {
                         type='error'
                         showIcon
                         className='cvat-create-training-gpu-warning'
-                        message={t('No available CUDA detected, training is unavailable '
-                            + '(this platform does not provide CPU training)')}
+                        message={t('GPU unavailable. Submitted jobs will wait in the queue.')}
                     />
                 </Col>
             )}
@@ -321,7 +334,7 @@ export default function CreateTrainingContent(): JSX.Element {
                             type='primary'
                             onClick={() => submit(true)}
                             loading={submitting}
-                            disabled={!gpu?.cuda}
+                            disabled={submitting}
                         >
                             {t('Submit & Open')}
                         </Button>
@@ -332,7 +345,7 @@ export default function CreateTrainingContent(): JSX.Element {
                             type='primary'
                             onClick={() => submit(false)}
                             loading={submitting}
-                            disabled={!gpu?.cuda}
+                            disabled={submitting}
                         >
                             {t('Submit & Continue')}
                         </Button>

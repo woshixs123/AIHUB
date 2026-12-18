@@ -30,6 +30,33 @@ import { TrainingRun, TrainingStatus, isActive } from './types';
 
 // 状态文案只在右栏消息为空时兜底（请求卡也是这样：状态靠 StatusMessage 表达，
 // 左栏不挂标签）。value 存 i18n key，渲染处 t()。
+export function phaseLabel(run: TrainingRun): string {
+    if (run.status === 'queued') return i18n.t('Queue position {{position}}', { position: run.queue_position ?? '…' });
+    if (run.status !== 'running') return '';
+    switch (run.phase) {
+        case 'preparing': return i18n.t('Preparing dataset');
+        case 'starting': return i18n.t('Starting training');
+        case 'stopping': return i18n.t('Cancelling training');
+        case 'finalizing': return i18n.t('Finalizing training');
+        default: return '';
+    }
+}
+
+function WaitingTime({ created }: { created: string }): JSX.Element {
+    const [now, setNow] = React.useState(Date.now);
+    React.useEffect(() => {
+        const update = (): void => { if (!document.hidden) setNow(Date.now()); };
+        const timer = window.setInterval(update, 10000);
+        document.addEventListener('visibilitychange', update);
+        return () => {
+            window.clearInterval(timer);
+            document.removeEventListener('visibilitychange', update);
+        };
+    }, []);
+    const seconds = Math.max(0, Math.floor((now - Date.parse(created)) / 1000));
+    return <>{i18n.t('Waited {{time}}', { time: formatDuration(seconds) })}</>;
+}
+
 const STATUS_TEXT: Record<TrainingStatus, string> = {
     queued: markKey('Queued'),
     running: markKey('Training'),
@@ -178,7 +205,7 @@ export default function TrainingItem(props: Readonly<Props>): JSX.Element {
             key: 'cancel',
             label: t('Cancel'),
             // 不是自己的训练就置灰（不是隐藏）：按钮忽隐忽现比置灰更让人以为卡了
-            disabled: !active || !canManage,
+            disabled: !active || !canManage || ['stopping', 'finalizing'].includes(run.phase),
             onClick: () => onCancel(run),
         },
         { type: 'divider' as const },
@@ -218,7 +245,8 @@ export default function TrainingItem(props: Readonly<Props>): JSX.Element {
                             <Row />
                             <Row>
                                 <Text type='secondary' ellipsis={{ tooltip: run.message }}>
-                                    {run.message || t(statusText)}
+                                    {phaseLabel(run) || (cancelled ? t(statusText) : run.message || t(statusText))}
+                                    {run.status === 'queued' && <> · <WaitingTime created={run.created_at} /></>}
                                 </Text>
                             </Row>
                             <Row>

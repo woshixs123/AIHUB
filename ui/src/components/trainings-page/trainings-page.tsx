@@ -25,6 +25,11 @@ import { TrainingRun } from './types';
 
 const core = getCore();
 
+interface QueueInfo {
+    waiting: number;
+    running: { id: number; name: string; project: string; owner: string; created_at: string } | null;
+}
+
 interface GpuState {
     cuda: boolean;
     device_name: string;
@@ -38,6 +43,7 @@ function TrainingsPage(): JSX.Element {
     const user = useSelector((state: CombinedState) => state.auth.user);
     const isAdmin = !!user?.isStaff;
     const [runs, setRuns] = useState<TrainingRun[]>([]);
+    const [queue, setQueue] = useState<QueueInfo>({ waiting: 0, running: null });
     const [count, setCount] = useState(0);
     const [fetching, setFetching] = useState(true);
     const [query, setQuery] = useState<TrainingsQuery>({
@@ -86,7 +92,7 @@ function TrainingsPage(): JSX.Element {
                 `/api/trainings?${searchParams.toString()}`,
                 {},
             ) as {
-                data?: { results?: TrainingRun[]; count?: number };
+                data?: { results?: TrainingRun[]; count?: number; queue?: QueueInfo };
             };
             if (version !== requestVersion.current) return;
             setRuns((res.data?.results ?? []).map((row) => {
@@ -94,6 +100,7 @@ function TrainingsPage(): JSX.Element {
                 return update ? { ...row, ...update, owner: row.owner, project_name: row.project_name } : row;
             }));
             setCount(res.data?.count ?? 0);
+            if (res.data?.queue) setQueue(res.data.queue);
         } catch (error) {
             if (!silent) {
                 message.error(t('Failed to load the training list: {{error}}', {
@@ -177,6 +184,7 @@ function TrainingsPage(): JSX.Element {
                 window.clearTimeout(timer);
                 setFetching(false);
                 setDetail(null);
+                setQueue({ waiting: 0, running: null });
                 setRuns([]);
                 setCount(0);
                 return;
@@ -190,7 +198,7 @@ function TrainingsPage(): JSX.Element {
             duringFetch.current.set(run.id, run);
             setRuns((current) => current.map((r) => (r.id === run.id ?
                 { ...r, ...run, owner: r.owner, project_name: r.project_name } : r)));
-            if (kind !== 'progress' && (queryRef.current.filter || queryRef.current.sort)) refresh();
+            if (kind !== 'progress' || run.phase === 'preparing') refresh();
         }, refresh);
         return () => {
             unsubscribe();
@@ -301,7 +309,7 @@ function TrainingsPage(): JSX.Element {
         <div className='cvat-trainings-page'>
             <TopBar
                 query={updatedQuery}
-                disabled={gpu !== null && !gpu.cuda}
+                disabled={false}
                 onCreateTraining={onCreateTraining}
                 onApplySearch={(search: string | null) => setQueryAndHistory({
                     ...updatedQuery,
@@ -319,16 +327,24 @@ function TrainingsPage(): JSX.Element {
                     page: 1,
                 })}
             />
-            {/* 有卡时这一行什么都不显示（不再报显卡型号）；没卡才出一条红告警，
-                同时把创建入口禁用——本项目没有 CPU 兜底，点了也只会拿到 400。 */}
+            {(queue.running || queue.waiting > 0) && (
+                <Row justify='center' style={{ marginBottom: 12 }}>
+                    <Col {...{ md: 22, lg: 19, xl: 16, xxl: 14 }}>
+                        <Alert type='info' showIcon message={[
+                            queue.running && t('Running #{{id}} · {{name}} · {{project}} · {{owner}}', queue.running),
+                            t('Waiting in queue: {{count}}', { count: queue.waiting }),
+                        ].filter(Boolean).join('  |  ')}
+                        />
+                    </Col>
+                </Row>
+            )}
             {gpu && !gpu.cuda && (
                 <Row justify='center' align='middle' className='cvat-trainings-gpu-hint'>
                     <Col {...{ md: 22, lg: 19, xl: 16, xxl: 14 }}>
                         <Alert
                             type='error'
                             showIcon
-                            message={t('No available CUDA detected, training is unavailable '
-                                + '(this platform does not provide CPU training)')}
+                            message={t('GPU unavailable. Submitted jobs will wait in the queue.')}
                         />
                     </Col>
                 </Row>

@@ -773,6 +773,10 @@ MESSAGES: dict[str, dict[str, str]] = {
             "delete that model or run aihub models detach-weights first"
         ),
     },
+    "training.key_conflict": {
+        "zh": "该提交标识已用于其他训练参数，请重新提交。",
+        "en": "This submission key was used with different parameters.",
+    },
     "training.active_exists": {
         "zh": "当前已有进行中的训练（#{id}），本机同一时间只允许一个训练，请等它结束或先取消",
         "en": (

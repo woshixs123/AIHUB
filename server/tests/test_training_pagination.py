@@ -139,7 +139,7 @@ async def test_trainings_filter_search_and_sort(harness: Harness) -> None:
     assert finished.id in {item["id"] for item in by_project["results"]}
 
 
-async def test_partial_unique_index_allows_only_one_active_run(harness: Harness) -> None:
+async def test_partial_unique_index_allows_only_one_running_run(harness: Harness) -> None:
     mark = token()
     active = await harness.add_run(f"{mark}-active", status="running")
 
@@ -157,26 +157,13 @@ async def test_partial_unique_index_allows_only_one_active_run(harness: Harness)
             )
             await harness.session.flush()
 
-    with pytest.raises(IntegrityError):
-        async with harness.session.begin_nested():
-            harness.session.add(
-                TrainingRun(
-                    name=f"{mark}-queued",
-                    status="queued",
-                    project_id=harness.project.id,
-                    project_name=harness.project.name,
-                    owner_id=harness.admin.id,
-                    config={},
-                )
-            )
-            await harness.session.flush()
-
-    # 终态行不受约束；活跃行仍只有一条
+    queued = await harness.add_run(f"{mark}-queued", status="queued")
+    another = await harness.add_run(f"{mark}-another", status="queued")
     finished = await harness.add_run(f"{mark}-done", status="finished")
     active_ids = list(
         await harness.session.scalars(
             select(TrainingRun.id).where(TrainingRun.status.in_(("queued", "running")))
         )
     )
-    assert active_ids == [active.id]
+    assert set(active_ids) == {active.id, queued.id, another.id}
     assert (await harness.session.get(TrainingRun, finished.id)).status == "finished"

@@ -4,27 +4,27 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import hashlib
 import json
 import logging
 import os
 import subprocess
 import sys
 import threading
-import uuid
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 from types import SimpleNamespace
 
-from sqlalchemy import select
+from sqlalchemy import func, select, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.constants import TRAINING_LAST_PARAMS_KEY
 from app.core.i18n import LocalizedError, get_locale, translate
-from app.models import Dataset, Project, TrainingRun, User
+from app.models import Project, TrainingRun, User
 from app.services import base_models, reclaim, system_settings, task_state, yolo
 from app.services.system_monitor import monitor
 from app.services.workers import lock
@@ -117,72 +117,22 @@ def _task_of(weights: Path) -> str:
     return "detect"
 
 
-async def _prepare_dataset(
-    db: AsyncSession,
-    project: Project,
-    run: TrainingRun,
-    task: str,
-    val_split: float,
-) -> tuple[Path, list[str], int, int]:
-    """导出 YOLO 数据集，返回 (目录, 类别, 帧数, 标注数)。
-
-    `save_images=False`：图片在导出目录里仍然存在，但那是硬链接（同卷零字节），
-    只是**不打进 zip**。训练子进程直接读导出目录，读不到也无所谓——它要的就是
-    磁盘上那份 `images/`（ultralytics 靠把 `/images/` 换成 `/labels/` 找标签路径）。
-    用户那句「导出数据集只要 txt」落在这里：下载到的包里只有标签和数据清单。
-    """
-    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    # 训练任务的 task 与导出 scheme 同名（detect / segment / obb），直接透传
-    try:
-        result = await yolo.export_dataset(
-            db,
-            source_type="project",
-            source_id=project.id,
-            save_images=False,
-            build_archive=False,
-            scheme=task,
-            filename=f"train_p{project.id}_{stamp}.zip",
-            val_ratio=val_split,
-            include_empty=run.config["include_empty"],
-        )
-    except yolo.DatasetError as exc:
-        raise TrainingError(exc.key, **exc.params) from exc
-    dataset = Dataset(
-        name=result.name,
-        purpose="training",
-        source_type="project",
-        source_id=project.id,
-        export_dir=str(result.export_dir),
-        classes=result.classes,
-        image_count=result.image_count,
-        status="finished",
-        message=translate(
-            "dataset.preview_frames",
-            frames=result.image_count,
-            shapes=result.shape_count,
-        ),
-        split=result.split,
-    )
-    db.add(dataset)
-    await db.flush()
-    run.dataset_id = dataset.id
-    return result.export_dir, result.classes, result.image_count, result.shape_count
-
-
 async def _spawn(config_path: Path) -> int:
     return await asyncio.to_thread(_start_child, config_path, asyncio.get_running_loop())
 
 
 def _start_child(config_path, loop):
+    token = json.loads(config_path.read_text(encoding="utf8"))["token"]
     flags = 0
     if os.name == "nt":
         flags = subprocess.CREATE_NEW_PROCESS_GROUP  # 允许单独发 Ctrl-Break / taskkill /T
     process = subprocess.Popen(  # noqa: S603 参数列表固定，无 shell
-        [sys.executable, "-m", "app.services.trainer_worker", "--config", str(config_path)],
+        [sys.executable, "-m", "app.services.trainer_worker", "--config", str(config_path), "--token", token],
         cwd=str(BACKEND_DIR),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         creationflags=flags,
+        start_new_session=os.name != "nt",
     )
 
     def observe_exit():
@@ -201,6 +151,7 @@ async def create_run(
     user: User,
     params: TrainParams,
     last_params: dict | None = None,
+    idempotency_key: str | None = None,
 ) -> TrainingRun:
     """建一次训练。
 
@@ -208,25 +159,17 @@ async def create_run(
     ``system_settings['training.last_params']``——训练没建成（下面任何一步抛
     TrainingError）就不会写；写了就会跟着这次 commit 一起生效。
     """
-    # 强制 CUDA：本项目不做 CPU 兜底（见 app/services/gpu.py）。
-    # 放在最前面，是因为建 run → 导出数据集都是重活，没卡时不该白做一遍。
-    from app.services.gpu import GpuUnavailable, require_cuda
-
-    try:
-        await asyncio.to_thread(require_cuda)
-    except GpuUnavailable as exc:
-        raise TrainingError(exc.key, **exc.params) from exc
-
-    # 单机单卡：全局同时只允许一条活跃训练（不按项目区分，否则两个项目会抢同一张
-    # GPU 的显存）。数据库层另有部分唯一索引 uq_training_runs_single_active 兜底
-    # 并发创建的竞态，见下面的 IntegrityError 分支。
-    active = await db.scalar(
-        select(TrainingRun)
-        .where(TrainingRun.status.in_(("queued", "running")))
-        .order_by(TrainingRun.id.desc())
-    )
-    if active is not None:
-        raise TrainingError("training.active_exists", id=active.id)
+    digest = hashlib.sha256(json.dumps(
+        {"project": project.id, **asdict(params)}, sort_keys=True, separators=(",", ":")
+    ).encode()).hexdigest()
+    if idempotency_key:
+        lookup = select(TrainingRun).where(
+            TrainingRun.owner_id == user.id, TrainingRun.idempotency_key == idempotency_key)
+        previous = await db.scalar(lookup)
+        if previous:
+            if previous.request_hash != digest:
+                raise TrainingError("training.key_conflict")
+            return previous
 
     if params.epochs < 1 or params.epochs > 1000:
         raise TrainingError("training.epochs_range")
@@ -250,12 +193,24 @@ async def create_run(
     if task not in SUPPORTED_TASKS:
         raise TrainingError("training.task_unsupported", task=task)
 
-    run = TrainingRun(
+    # clock_timestamp is evaluated after the admission lock, unlike now() which
+    # reflects the start of the request transaction. Commit order defines FIFO.
+    admitted = select(func.clock_timestamp()).select_from(
+        text("pg_advisory_xact_lock(hashtextextended('aihub:admit',0))")
+    ).scalar_subquery()
+    submission = insert(TrainingRun).values(
+        project_id=project.id,
+        created_at=admitted,
+        idempotency_key=idempotency_key,
+        request_hash=digest if idempotency_key else None,
+        phase="waiting",
         name=params.name.strip() or f"{project.name}-train",
         base_model=params.base_model,
         model_type="yolo",
         config={
             "epochs": params.epochs,
+            "train_args": {k: v for k,v in params.train_args.items() if v is not None},
+            "locale": get_locale(),
             "imgsz": params.imgsz,
             "batch": params.batch,
             # 不走 params.device：平台只允许 GPU，这里落库也固定成 0 便于审计
@@ -271,23 +226,24 @@ async def create_run(
         # 项目名快照：项目被删（project_id → NULL）之后，训练卡与详情仍要显示它
         project_name=project.name,
     )
-    # project_id 列在 initial schema 里已有，走 ORM 属性
-    run.project_id = project.id  # type: ignore[attr-defined]
-    db.add(run)
+    inserted = submission.on_conflict_do_nothing(
+        index_elements=[TrainingRun.owner_id, TrainingRun.idempotency_key]
+    ).returning(TrainingRun).cte("submitted")
+    stmt = select(TrainingRun).from_statement(select(inserted))
+    if last_params is not None:
+        # Only the INSERT winner writes defaults. A replay cannot undo another
+        # administrator's newer parameter snapshot.
+        persist = system_settings.training_defaults_insert(inserted, last_params, user.id)
+        stmt = select(TrainingRun).from_statement(select(inserted).add_cte(persist.cte()))
     try:
-        await db.flush()
+        run = await db.scalar(stmt)
+        if run is None:
+            previous = await db.scalar(lookup)
+            if not previous or previous.request_hash != digest:
+                raise TrainingError("training.key_conflict")
+            return previous
     except IntegrityError as exc:
         detail = str(getattr(exc, "orig", exc))
-        # 竞态：检查活跃训练 + 建 run 之间，另一个请求先提交了一条活跃训练。
-        # 部分唯一索引在 INSERT 时拦下，回滚后查出胜出的那条返回给前端。
-        if "uq_training_runs_single_active" in detail:
-            await db.rollback()
-            active = await db.scalar(
-                select(TrainingRun)
-                .where(TrainingRun.status.in_(("queued", "running")))
-                .order_by(TrainingRun.id.desc())
-            )
-            raise TrainingError("training.active_exists", id=active.id if active else 0) from exc
         # 竞态：检查项目可见 + 建 run 之间，另一个请求把项目删了。
         # 删项目那边对 projects 行加了 FOR UPDATE，插入会等它提交，然后在这里撞外键。
         # 只有 project_id 的外键违例才翻译成业务错误，别把唯一约束之类也吞成「项目没了」。
@@ -296,82 +252,8 @@ async def create_run(
             raise TrainingError("training.project_gone") from exc
         raise
 
-    export_dir, classes, image_count, shape_count = await _prepare_dataset(
-        db, project, run, task, params.val_split
-    )
-    if image_count == 0:
-        raise TrainingError("training.no_frames")
-    if not classes:
-        raise TrainingError("training.no_labels")
-    if shape_count == 0:
-        raise TrainingError("training.no_annotations")
-
-    directory = run_dir(run.id)
-    await asyncio.to_thread(directory.mkdir, parents=True, exist_ok=True)
-    run.output_dir = str(directory / "train")
-    config = {
-        "token": uuid.uuid4().hex,
-        "data": str(export_dir / "data.yaml"),
-        # 绝对路径：旧版这里是裸文件名，YOLO() 找不到会下载到进程 cwd（仓库根）
-        "base_model": str(weights),
-        "task": task,
-        "epochs": params.epochs,
-        "imgsz": params.imgsz,
-        "batch": params.batch,
-        # 强制 GPU（见 app/services/gpu.py）：历史 run 的 config.json 里可能是 "" 或
-        # "cpu"，子进程那边也会再兜一次，这里写死避免新 run 再产生 CPU 记录。
-        "device": "0",
-        "run_dir": str(directory),
-        "seed": 0,
-        # Windows 上每轮都要重建 dataloader 进程，小数据集用 0（主进程加载）反而快；
-        # 数据量大时才值得开多 worker 预取。
-        "workers": 0 if image_count < 500 else 4,
-        # 高级参数只带非 None 的键（接口层已白名单校验），子进程原样透传给 model.train
-        "train_args": {k: v for k, v in (params.train_args or {}).items() if v is not None},
-        # 子进程写 state.json 的 message 用哪种语言（它没有请求上下文，只能由父进程告诉它）
-        "locale": get_locale(),
-    }
-    config_path = directory / "config.json"
-    await asyncio.to_thread(
-        config_path.write_text, json.dumps(config, ensure_ascii=False), encoding="utf-8"
-    )
-    await asyncio.to_thread(
-        _write_state,
-        directory / "state.json",
-        {
-            "status": "queued",
-            "token": config["token"],
-            "epoch": 0,
-            "epochs": params.epochs,
-            "progress": 0.0,
-            "metrics": {},
-            "message": translate("training.queued"),
-            "weights": "",
-            "updated_at": datetime.now(UTC).isoformat(),
-        },
-    )
-
-    run.status = "running"
-    run.started_at = datetime.now(UTC)
-    run.message = translate("training.starting")
-    import inspect
-
-    spawned = _spawn(config_path)
-    pid = await spawned if inspect.isawaitable(spawned) else spawned
-    run.config = {
-        **run.config,
-        "token": config["token"],
-        "pid_created": await asyncio.to_thread(_birth, pid),
-    }
-    run.config = {**run.config, "pid": pid, "classes": classes, "frames": image_count}
-    db.add(run)
-    if last_params is not None:
-        # 最后一次成功创建时的参数，供创建页预填（键定义见 api/v1/trainings.py）。
-        # 放在 commit 之前的最后一步：前面任何失败都不会留下这条记录。
-        await system_settings.update(db, {TRAINING_LAST_PARAMS_KEY: last_params}, user.id)
     await db.commit()
     wakeup.set()
-    await db.refresh(run)
     return run
 
 
@@ -409,7 +291,10 @@ def _identity(config):
         birth = config.get("pid_created")
         if birth is not None and proc.create_time() != birth:
             return "gone"
-        if birth is None or "app.services.trainer_worker" not in proc.cmdline():
+        args = proc.cmdline()
+        if config.get("queue_version") and config["token"] not in args:
+            return "unknown"
+        if birth is None or "app.services.trainer_worker" not in args:
             return "unknown"
         return "alive"
     except psutil.NoSuchProcess:
@@ -443,6 +328,9 @@ async def _locked(db, run):
 
 
 async def _finish(db, run, reason=None, *, reported_at=None):
+    run.phase = "cancelled" if reason == "cancelled" else (
+        "done" if run.status == "finished" else "error"
+    )
     run.ended_at = datetime.now(UTC)
     run.termination_reason = reason
     # A restart can delay terminal reconciliation. Do not count unrelated GPU
@@ -455,7 +343,8 @@ async def _finish(db, run, reason=None, *, reported_at=None):
                 cutoff = reported
         except (TypeError, ValueError):
             pass
-    run.resource_peaks = monitor.for_run(run, cutoff)
+    if run.started_at:
+        run.resource_peaks = monitor.for_run(run, cutoff)
     await db.commit()
     wakeup.set()
     # A retained dataset_id is also a durable retry marker.
@@ -469,7 +358,7 @@ async def _finish(db, run, reason=None, *, reported_at=None):
 
 
 async def sync_run(db: AsyncSession, run: TrainingRun) -> TrainingRun:
-    if run.status not in ("running", "queued"):
+    if run.status != "running":
         return run
     if not await _locked(db, run):
         await db.refresh(run)
@@ -483,7 +372,16 @@ async def sync_run(db: AsyncSession, run: TrainingRun) -> TrainingRun:
     if config.get("token") and state.get("token") != config["token"]:
         state = {}
     status = state.get("status")
-    if status not in ("finished", "failed"):
+    if config.get("queue_version"):
+        from app.services.training_queue import reconcile
+        if await reconcile(db, run, state):
+            return run
+        config = run.config
+    if config.get("queue_version") and not state:
+        if monitor.checkpoint(run) or db.is_modified(run):
+            await db.commit()
+        return run
+    if status not in ("finished", "failed") and not config.get("queue_version"):
         started = run.started_at or run.created_at
         stale = _state_stale(state) if state else (datetime.now(UTC) - started).total_seconds() > 20
         if stale or config.get("stop_requested"):
@@ -502,7 +400,7 @@ async def sync_run(db: AsyncSession, run: TrainingRun) -> TrainingRun:
             if monitor.checkpoint(run):
                 await db.commit()
             return run
-    if config.get("stop_requested"):
+    if config.get("stop_requested") and not config.get("queue_version"):
         if await asyncio.to_thread(_identity, config) != "gone":
             return run
         run.status = "failed"
@@ -539,6 +437,21 @@ async def cancel_run(db: AsyncSession, run: TrainingRun) -> TrainingRun:
         await db.refresh(run)
         return run
     config = run.config or {}
+    if run.status == "queued":
+        run.cancel_requested_at = datetime.now(UTC)
+        run.status = "failed"
+        run.message = CANCELLED_MESSAGE
+        await _finish(db, run, "cancelled")
+        return run
+    if config.get("queue_version"):
+        if run.cancel_requested_at or run.phase == "finalizing":
+            return run
+        run.cancel_requested_at = datetime.now(UTC)
+        run.phase = "stopping"
+        run.config = {**config, "stop_requested": True}
+        await db.commit()
+        wakeup.set()
+        return run
     if config.get("pid"):
         if config.get("stop_requested"):
             return run
@@ -721,15 +634,10 @@ async def watch_loop() -> None:
         wakeup.clear()
         try:
             start = time.monotonic()
+            from app.services.training_queue import tick
             async with async_session_factory() as session:
                 if await lock(session, "watch"):
-                    run = await session.scalar(
-                        select(TrainingRun).where(TrainingRun.status.in_(("queued", "running")))
-                    )
-                    if run:
-                        await sync_run(session, run)
-                    else:
-                        delay = 60
+                    delay = await tick()
                     task_state.mark(
                         "training_watch",
                         next_run=datetime.now(UTC) + timedelta(seconds=delay),

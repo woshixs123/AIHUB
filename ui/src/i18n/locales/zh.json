@@ -1,4 +1,13 @@
 {
+  "Queue position {{position}}": "排队中 · 第 {{position}} 位",
+  "Preparing dataset": "准备数据集",
+  "Starting training": "启动训练",
+  "Cancelling training": "正在取消",
+  "Finalizing training": "正在结束",
+  "Waited {{time}}": "已等待 {{time}}",
+  "Running #{{id}} \u00b7 {{name}} \u00b7 {{project}} \u00b7 {{owner}}": "正在运行 #{{id}} · {{name}} · {{project}} · {{owner}}",
+  "Waiting in queue: {{count}}": "排队中 {{count}} 项",
+  "GPU unavailable. Submitted jobs will wait in the queue.": "GPU 暂不可用，已提交的任务会留在队列中等待。",
   "Log rotated. Reloaded the latest lines.": "日志已轮转，已重新加载最新内容。",
   "CPU usage": "CPU 使用率",
   "System memory": "系统内存",

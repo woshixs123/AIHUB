@@ -224,8 +224,11 @@ class Hub:
                         continue
                     if raw is None or conn.is_closed():
                         break
+                    msg = json.loads(raw)
+                    if msg["kind"] in ("created", "cancelled", "finished", "failed"):
+                        training.wakeup.set()
                     if self.clients:
-                        await self.dispatch(json.loads(raw))
+                        await self.dispatch(msg)
             except Exception:
                 logger.exception("SSE listener interrupted")
             finally:

@@ -6,7 +6,7 @@ import logging
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Header, Query, status
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import or_, select, func
@@ -179,6 +179,8 @@ def _run_json(
         # 列表卡片上「Started by <谁>」用；形状对齐 CVAT 的 `owner.username`
         "owner": {"username": owner_name or ""},
         "status": run.status,
+        "phase": run.phase,
+        "termination_reason": run.termination_reason,
         "progress": run.progress,
         "message": run.message,
         "cancelled": run.termination_reason == "cancelled"
@@ -332,6 +334,20 @@ async def list_trainings(
         )
 
     total, runs = await paginate(db, stmt, params, training_spec())
+    active_rows = (await db.execute(stmt.with_only_columns(
+        TrainingRun.id, TrainingRun.name, TrainingRun.status, TrainingRun.phase,
+        Project.name, User.username, TrainingRun.created_at
+    ).outerjoin(User, User.id == TrainingRun.owner_id).where(
+        TrainingRun.status.in_(("queued", "running"))
+    ).order_by(TrainingRun.created_at, TrainingRun.id))).all()
+    positions = {}
+    running = None
+    for rid, name, state, phase, project, owner, created in active_rows:
+        if state == "queued":
+            positions[rid] = len(positions) + 1
+        else:
+            running = {"id": rid, "name": name, "phase": phase, "project": project,
+                       "owner": owner, "created_at": created.isoformat()}
 
     project_ids = {r.project_id for r in runs if r.project_id}
     names: dict[int, str] = {}
@@ -347,14 +363,19 @@ async def list_trainings(
 
     return {
         "count": total,
+        "queue": {"waiting": len(positions), "running": running},
         "results": [
-            _run_json(r, names.get(r.project_id or 0), owners.get(r.owner_id or 0)) for r in runs
+            {**_run_json(r, names.get(r.project_id or 0), owners.get(r.owner_id or 0)),
+             "queue_position": positions.get(r.id)} for r in runs
         ],
     }
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-async def create_training(payload: TrainRequest, db: DbSession, user: SuperUser) -> dict:
+async def create_training(
+    payload: TrainRequest, db: DbSession, user: SuperUser,
+    idempotency_key: str | None = Header(None, min_length=1, max_length=128, pattern=r"^[!-~]+$"),
+) -> dict:
     """建训练：**仅管理员**。
 
     `SuperUser` 依赖在解析 body 之前就抛 403（auth.admin_required），所以非管理员
@@ -379,9 +400,10 @@ async def create_training(payload: TrainRequest, db: DbSession, user: SuperUser)
             ),
             # 与创建训练同一个事务：训练没建成就不会写（见 services/training.py）
             last_params=_persisted_params(payload),
+            idempotency_key=idempotency_key,
         )
     except training.TrainingError as exc:
-        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
+        raise api_error_from(409 if exc.key == "training.key_conflict" else 400, exc) from exc
     return _run_json(run, project.name, user.username)
 
 
@@ -396,7 +418,8 @@ async def active_trainings(db: DbSession, user: CurrentUser) -> dict:
                 Project.assignee_id == user.id,
             )
         )
-    active = await db.scalar(visible.where(TrainingRun.status.in_(("running", "queued"))))
+    active = await db.scalar(visible.where(TrainingRun.status.in_(("running", "queued")))
+        .order_by((TrainingRun.status == "running").desc(), TrainingRun.created_at, TrainingRun.id).limit(1))
     count, latest = (
         await db.execute(
             visible.with_only_columns(func.count(TrainingRun.id), func.max(TrainingRun.id))
@@ -411,6 +434,7 @@ async def active_trainings(db: DbSession, user: CurrentUser) -> dict:
             "resource_peaks": active.resource_peaks or {},
             "message": active.message,
             "status": active.status,
+            "phase": active.phase,
         }
         if active
         else None,

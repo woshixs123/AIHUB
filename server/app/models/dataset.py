@@ -69,13 +69,13 @@ class TrainingRun(Base, TimestampMixin):
         Index("idx_training_dataset", "dataset_id"),
         Index("idx_training_owner", "owner_id"),
         Index("idx_training_project", "project_id"),
-        # 单机单卡全局同时只允许一条活跃训练（queued/running）：
-        # 部分唯一索引兜底并发创建，避免同一张 GPU 上叠两个训练抢显存。
+        Index("ix_training_fifo", "created_at", "id", postgresql_where=text("status = 'queued'")),
+        Index("uq_training_submission", "owner_id", "idempotency_key", unique=True),
         Index(
             "uq_training_runs_single_active",
             text("(true)"),
             unique=True,
-            postgresql_where=text("status IN ('queued', 'running')"),
+            postgresql_where=text("status = 'running'"),
         ),
     )
 
@@ -103,6 +103,10 @@ class TrainingRun(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(
         String(16), nullable=False, default="queued", server_default="queued"
     )
+    phase: Mapped[str] = mapped_column(String(16), server_default="waiting")
+    idempotency_key: Mapped[str | None] = mapped_column(String(128))
+    request_hash: Mapped[str | None] = mapped_column(String(64))
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     termination_reason: Mapped[str | None] = mapped_column(String(32))
     progress: Mapped[float] = mapped_column(Float, nullable=False, default=0, server_default="0")
     resource_peaks: Mapped[dict] = mapped_column(

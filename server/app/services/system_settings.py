@@ -319,6 +319,23 @@ async def get(db, key: str) -> Any:
     return SCHEMA[key]["default"] if row is None else _decode(key, row.value)
 
 
+def training_defaults_insert(submitted, params, actor_id):
+    """Write the default snapshot only when the enqueue CTE inserted a row."""
+    from sqlalchemy import literal
+
+    key = TRAINING_LAST_PARAMS_KEY
+    value = _encode(key, _coerce(key, params))
+    stmt = pg_insert(SystemSetting).from_select(
+        ["key", "value", "updated_by_id"],
+        select(literal(key), literal(value), literal(actor_id)).select_from(submitted),
+    )
+    return stmt.on_conflict_do_update(
+        index_elements=[SystemSetting.key],
+        set_={"value": stmt.excluded.value, "updated_by_id": stmt.excluded.updated_by_id,
+              "updated_at": func.clock_timestamp()},
+    )
+
+
 async def update(db, changes: dict[str, Any], actor_id: int | None) -> list[str]:
     """批量写入；返回实际变更的键。``None`` 表示「保持不变」（用于 secret 留空）。
 
