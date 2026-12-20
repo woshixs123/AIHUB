@@ -69,6 +69,12 @@ class TrainingRun(Base, TimestampMixin):
         Index("idx_training_dataset", "dataset_id"),
         Index("idx_training_owner", "owner_id"),
         Index("idx_training_project", "project_id"),
+        Index(
+            "uq_training_project_active",
+            "project_id",
+            unique=True,
+            postgresql_where=text("project_id IS NOT NULL AND status IN ('queued','running')"),
+        ),
         Index("ix_training_fifo", "created_at", "id", postgresql_where=text("status = 'queued'")),
         Index("uq_training_submission", "owner_id", "idempotency_key", unique=True),
         Index(

@@ -4,11 +4,11 @@ import asyncio
 import logging
 from pathlib import Path
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 
 from app.core.config import settings
 from app.db.base import async_session_factory
-from app.models import Model, TrainingRun
+from app.models import TrainingRun
 from app.services import reclaim, weights
 from app.services.workers import lock, maintenance, offload
 
@@ -18,19 +18,18 @@ changed = asyncio.Event()
 
 
 def schedule(project_id):
-    if project_id is not None:
+    if settings.training_retention_enabled and project_id is not None:
         pending.add(project_id)
         changed.set()
 
 
 async def referenced(db, run_id):
-    if await db.scalar(select(Model.id).where(Model.training_run_id == run_id).limit(1)):
-        return True
-    if await weights.models_in_run_dir(db, run_id):
-        return True
+    # Model imports live under models_root. Only live trainers may need a run's files.
     paths = (
         await db.execute(
-            select(TrainingRun.base_model, TrainingRun.weights_ref).where(TrainingRun.id != run_id)
+            select(TrainingRun.base_model, TrainingRun.weights_ref).where(
+                TrainingRun.id != run_id, TrainingRun.status.in_(("queued", "running"))
+            )
         )
     ).all()
     return await offload(
@@ -71,16 +70,34 @@ async def retry_directory(db, run_id):
     return result[1] if result else 0
 
 
+def over_limit_projects(after=0, limit=128):
+    return (
+        select(TrainingRun.project_id)
+        .where(
+            TrainingRun.project_id > after,
+            TrainingRun.status.in_(("finished", "failed")),
+        )
+        .group_by(TrainingRun.project_id)
+        .having(func.count() > settings.training_retention_count)
+        .order_by(TrainingRun.project_id)
+        .limit(limit)
+    )
+
+
 def older(project_id):
+    # A cancelled wait has no output. Discard those first within the same five slots.
+    empty_cancel = TrainingRun.started_at.is_(None) & (TrainingRun.phase == "cancelled")
     return (
         select(TrainingRun.id)
         .where(TrainingRun.project_id == project_id, TrainingRun.status.in_(("finished", "failed")))
-        .order_by(TrainingRun.created_at.desc(), TrainingRun.id.desc())
+        .order_by(empty_cancel.asc(), TrainingRun.created_at.desc(), TrainingRun.id.desc())
         .offset(max(1, settings.training_retention_count))
     )
 
 
 async def remove(db, run, *, automatic):
+    if automatic and not settings.training_retention_enabled:
+        return "disabled"
     rid, project = run.id, run.project_id
     if not await lock(db, f"retention:{project}") or not await lock(db, f"run:{rid}"):
         return "busy"
@@ -107,10 +124,6 @@ async def remove(db, run, *, automatic):
     path = Path(settings.training_root) / f"run_{rid}"
     if not await offload(maintenance, reclaim.resolve_inside, path, Path(settings.training_root)):
         return "unsafe"
-    if automatic and not settings.storage_cleanup_apply:
-        size = await offload(maintenance, reclaim.estimate_tree, path, reclaim.ByteLedger())
-        logger.info("Preview project=%s run=%s estimated_bytes=%s", project, rid, size)
-        return "preview"
     if current.dataset_id:
         shared = await db.scalar(
             select(TrainingRun.id)
@@ -135,16 +148,29 @@ async def remove(db, run, *, automatic):
 
 
 async def prune_project(project_id):
-    async with async_session_factory() as db:
-        ids = list(await db.scalars(older(project_id)))
-    for rid in ids:
+    if not settings.training_retention_enabled:
+        return 0
+    removed = 0
+    while True:
         async with async_session_factory() as db:
-            run = await db.get(TrainingRun, rid)
-            if run:
+            ids = list(await db.scalars(older(project_id).limit(128)))
+        if not ids:
+            return removed
+        batch_removed = 0
+        for rid in ids:
+            async with async_session_factory() as db:
+                run = await db.get(TrainingRun, rid)
+                if not run:
+                    batch_removed += 1
+                    continue
                 reason = await remove(db, run, automatic=True)
                 if reason:
                     logger.info("Skipped project=%s run=%s reason=%s", project_id, rid, reason)
-    return len(ids)
+                else:
+                    removed += 1
+                    batch_removed += 1
+        if batch_removed == 0:
+            return removed
 
 
 async def watch_loop():

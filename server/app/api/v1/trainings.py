@@ -9,8 +9,7 @@ from typing import Literal
 from fastapi import APIRouter, Header, Query, status
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import or_, select, func
-from app.services.training_log import tail_log
+from sqlalchemy import func, or_, select
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import CurrentUser, DbSession, SuperUser
@@ -19,9 +18,9 @@ from app.core.constants import TRAINING_LAST_PARAMS_KEY
 from app.core.i18n import api_error, api_error_from
 from app.models import Project, TrainingRun, User
 from app.services import base_models, retention, system_settings, training
-from app.services.workers import lock
-from app.services import weights as weights_service
 from app.services.access import get_visible_project
+from app.services.training_log import tail_log
+from app.services.workers import lock
 
 logger = logging.getLogger(__name__)
 
@@ -335,21 +334,27 @@ async def list_trainings(
             )
         )
 
-    total, runs = await paginate(db, stmt, params, training_spec())
-    active_rows = (await db.execute(stmt.with_only_columns(
-        TrainingRun.id, TrainingRun.name, TrainingRun.status, TrainingRun.phase,
-        Project.name, User.username, TrainingRun.created_at
-    ).outerjoin(User, User.id == TrainingRun.owner_id).where(
-        TrainingRun.status.in_(("queued", "running"))
-    ).order_by(TrainingRun.created_at, TrainingRun.id))).all()
+    visible = stmt
+    total, runs = await paginate(db, visible, params, training_spec())
+    # Queue counts and ranks ignore table filters, as before, but respect project and access scope.
+    queue = visible.where(TrainingRun.status == "queued")
+    waiting = await db.scalar(queue.with_only_columns(func.count(TrainingRun.id)))
     positions = {}
-    running = None
-    for rid, name, state, phase, project, owner, created in active_rows:
-        if state == "queued":
-            positions[rid] = len(positions) + 1
-        else:
-            running = {"id": rid, "name": name, "phase": phase, "project": project,
-                       "owner": owner, "created_at": created.isoformat()}
+    queued_ids = [r.id for r in runs if r.status == "queued"]
+    if queued_ids:
+        ranked = queue.with_only_columns(
+            TrainingRun.id,
+            func.row_number().over(order_by=(TrainingRun.created_at, TrainingRun.id)).label("pos"),
+        ).subquery()
+        positions = dict((await db.execute(
+            select(ranked.c.id, ranked.c.pos).where(ranked.c.id.in_(queued_ids))
+        )).all())
+    current = (await db.execute(
+        stmt.outerjoin(User, User.id == TrainingRun.owner_id).where(TrainingRun.status == "running")
+        .with_only_columns(TrainingRun.id, TrainingRun.name, TrainingRun.phase,
+                           Project.name.label("project"), User.username.label("owner"), TrainingRun.created_at)
+    )).mappings().first()
+    running = {**current, "created_at": current["created_at"].isoformat()} if current else None
 
     project_ids = {r.project_id for r in runs if r.project_id}
     names: dict[int, str] = {}
@@ -365,7 +370,7 @@ async def list_trainings(
 
     return {
         "count": total,
-        "queue": {"waiting": len(positions), "running": running},
+        "queue": {"waiting": waiting, "running": running},
         "results": [
             {**_run_json(r, names.get(r.project_id or 0), owners.get(r.owner_id or 0)),
              "queue_position": positions.get(r.id)} for r in runs
@@ -405,8 +410,31 @@ async def create_training(
             idempotency_key=idempotency_key,
         )
     except training.TrainingError as exc:
-        raise api_error_from(409 if exc.key == "training.key_conflict" else 400, exc) from exc
+        conflict = exc.key in {"training.key_conflict", "training.project_busy", "training.queue_changed"}
+        raise api_error_from(409 if conflict else 400, exc) from exc
     return _run_json(run, project.name, user.username)
+
+
+@router.get("/projects")
+async def training_projects(
+    db: DbSession, _: SuperUser,
+    search: str = Query("", max_length=256),
+    project_id: int | None = Query(None, gt=0),
+) -> dict:
+    """训练选择器只读当前十个项目，不加载任务、图像、标签或历史记录。"""
+    candidates = select(Project.id, Project.name)
+    if project_id is not None:
+        candidates = candidates.where(Project.id == project_id)
+    elif search.strip():
+        candidates = candidates.where(Project.name.icontains(search.strip(), autoescape=True))
+    projects = candidates.order_by(Project.id.desc()).limit(10).subquery()
+    rows = await db.execute(
+        select(projects.c.id, projects.c.name, TrainingRun.status, TrainingRun.phase)
+        .outerjoin(TrainingRun, (TrainingRun.project_id == projects.c.id)
+                   & TrainingRun.status.in_(("queued", "running")))
+        .order_by(projects.c.id.desc())
+    )
+    return {"results": [dict(row) for row in rows.mappings()]}
 
 
 @router.get("/active")
@@ -553,16 +581,6 @@ async def delete_training(run_id: int, db: DbSession, user: CurrentUser) -> None
     if run.status in ("queued", "running"):
         # 409 而不是 400：请求本身没毛病，是对象当前状态不允许删（训练还在写 run_<id>/）
         raise api_error(status.HTTP_409_CONFLICT, "training.in_progress")
-    # 仍有模型的 weights_ref 落在 run_<id>/ 内：删目录会让模型卡片指向不存在的文件。
-    # 先让用户删除模型或执行 aihub models detach-weights 脱钩（双向 409 兜底之一）。
-    blocking = await weights_service.models_in_run_dir(db, run_id)
-    if blocking:
-        raise api_error(
-            status.HTTP_409_CONFLICT,
-            "training.has_model_weights",
-            id=blocking[0].id,
-            name=blocking[0].name,
-        )
     reason = await retention.remove(db, run, automatic=False)
     if reason:
         logger.warning("Refused deletion run=%s reason=%s", run_id, reason)

@@ -3,7 +3,7 @@
 覆盖：
 * detach-weights 的 dry-run 不改库、apply 后路径已改且源文件仍在、重跑无副作用；
 * 源文件缺失标 skip-missing 并在汇总里列出；目标已存在且大小一致只改路径；
-* 删训练 / 删模型的双向 409；
+* 旧自动登记的模型不阻止删训练，删模型仍检查训练引用；
 * reclaim 不误删 project_id=NULL 的 finished run 目录（超 TTL + apply=True）；
 * 删项目后独占图片被回收、与他项目共享的图片保留。
 """
@@ -229,25 +229,22 @@ async def test_cli_detach_prints_skip_missing(
 
 
 # --------------------------------------------------------------------------- #
-# 双向 409
+# 历史模型关系与独立训练记录
 # --------------------------------------------------------------------------- #
 
 
-async def test_delete_training_blocked_when_model_weights_in_run_dir(
+async def test_legacy_registration_does_not_pin_training(
     db_session: AsyncSession, roots: SimpleNamespace
 ) -> None:
     run, model, source = await _make_run_and_model(db_session, roots)
     run_dir = roots.runs / f"run_{run.id}"
     admin = User(username=f"w-admin-{uuid.uuid4().hex[:8]}", password_hash="x", role="superuser")
 
-    with pytest.raises(HTTPException) as excinfo:
-        await trainings.delete_training(run.id, db_session, admin)
-
-    assert excinfo.value.status_code == 409
-    assert model.name in excinfo.value.detail
-    assert await db_session.get(TrainingRun, run.id) is not None
-    assert await db_session.get(Model, model.id) is not None
-    assert run_dir.is_dir() and source.is_file()
+    await trainings.delete_training(run.id, db_session, admin)
+    assert await db_session.get(TrainingRun, run.id) is None
+    await db_session.refresh(model)
+    assert model.training_run_id is None
+    assert not run_dir.exists() and not source.exists()
 
 
 async def test_delete_model_blocked_when_training_references_same_weights(

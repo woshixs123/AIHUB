@@ -12,9 +12,9 @@ from sqlalchemy import select, text
 
 from app.core.config import settings
 from app.db.base import async_session_factory
-from app.models import Dataset, TrainingRun, Request
+from app.models import Dataset, Request, TrainingRun
 from app.services import reclaim, retention, task_state
-from app.services.workers import lock, maintenance, offload, image_locks
+from app.services.workers import image_locks, lock, maintenance, offload
 
 logger = logging.getLogger(__name__)
 BATCH = 500
@@ -271,14 +271,17 @@ async def archives(db):
 
 async def daily(db):
     count = freed = 0
-    projects = list(
-        await db.scalars(
-            select(TrainingRun.project_id).where(TrainingRun.project_id.is_not(None)).distinct()
-        )
-    )
-    await db.commit()
-    for project in projects:
-        count += await retention.prune_project(project)
+    if settings.training_retention_enabled:
+        project_id = 0
+        while True:
+            projects = list(await db.scalars(retention.over_limit_projects(after=project_id)))
+            await db.commit()
+            if not projects:
+                break
+            project_id = projects[-1]
+            for project in projects:
+                count += await retention.prune_project(project)
+    removed = count
     ids = list(
         await db.scalars(
             select(TrainingRun.id).where(
@@ -343,7 +346,8 @@ async def daily(db):
             count += 1
             await db.commit()
     legacy = await db.scalar(text("SELECT count(*) FROM datasets WHERE purpose='legacy'"))
-    return count, freed, f"保留未分类历史导出 {legacy} 条"
+    orphan_mode = "已清理" if settings.storage_cleanup_apply else "仅预览"
+    return count, freed, f"删除训练记录 {removed} 条，孤立目录{orphan_mode}，保留未分类历史导出 {legacy} 条"
 
 
 def orphan_process(path):
@@ -410,7 +414,7 @@ async def scheduled(name):
             {"due": due, "pause": deferred, "n": name},
         )
         await owner.commit()
-        preview = not settings.storage_cleanup_apply and name != "export_cache_cleanup"
+        preview = not settings.storage_cleanup_apply and name == "image_cleanup"
         task_state.mark(
             name,
             next_run=due,

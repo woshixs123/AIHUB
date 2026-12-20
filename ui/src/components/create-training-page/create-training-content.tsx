@@ -3,7 +3,7 @@
 //
 //   Text.cvat-title  Basic configuration
 //   Name（Form.Item hasFeedback，必填）
-//   Text  Project  + ProjectSearchField（Autocomplete，边输边搜）
+//   Text  Project  + 训练项目选择器（按名称搜索，显示占用状态）
 //   Text  Project labels will be used（选了项目才出现）
 //   Text  Base model + 分组下拉（左名字 / 右绿勾或蓝下载）
 //   轮数 / 分辨率 / 批大小
@@ -28,7 +28,7 @@ import Text from 'antd/lib/typography/Text';
 import message from 'antd/lib/message';
 import { getCore } from 'cvat-core-wrapper';
 import { CombinedState } from 'reducers';
-import ProjectSearchField from 'components/create-task-page/project-search-field';
+import Select from 'antd/lib/select';
 import AdvancedConfigurationForm, { ADVANCED_GROUPS } from './advanced-configuration-form';
 import ModelSelect from './model-select';
 
@@ -75,10 +75,13 @@ export default function CreateTrainingContent(): JSX.Element {
     // null = 还在探测。加载期间不显示任何 GPU 文案（有卡时也什么都不显示）
     const [gpu, setGpu] = useState<GpuState | null>(null);
     const [submitting, setSubmitting] = useState(false);
+    const [busyProject, setBusyProject] = useState<number | null>(null);
+    const [revision, setRevision] = useState(0);
     const inflight = useRef(false);
     const retry = useRef<{ body: string; key: string } | null>(null);
     const projectId = Form.useWatch<number | null | undefined>('project_id', form);
     const baseModel = Form.useWatch<string | undefined>('base_model', form);
+    const blocked = submitting || (projectId != null && busyProject === projectId);
     const scale = scaleOfBaseModel(baseModel);
     const batchHint = BATCH_HINT_BY_SCALE[scale];
 
@@ -138,6 +141,7 @@ export default function CreateTrainingContent(): JSX.Element {
     }, [form, isAdmin]);
 
     const submit = useCallback(async (andOpen: boolean) => {
+        if (blocked) return;
         let values: Record<string, any>;
         try {
             values = await form.validateFields();
@@ -186,16 +190,18 @@ export default function CreateTrainingContent(): JSX.Element {
             if (andOpen) {
                 history.push('/trainings');
             } else {
-                form.resetFields(['name', 'project_id']);
+                form.resetFields(['name']);
+                form.setFieldValue('project_id', undefined);
                 inputRef.current?.focus();
             }
         } catch (error) {
+            setRevision((previous) => previous + 1);
             message.error(t('Failed to submit: {{error}}', { error: (error as Error).message }));
         } finally {
             inflight.current = false;
             setSubmitting(false);
         }
-    }, [form, history, t]);
+    }, [blocked, form, history, t]);
 
     return (
         <Row justify='start' align='middle' className='cvat-create-training-content'>
@@ -247,7 +253,7 @@ export default function CreateTrainingContent(): JSX.Element {
                         noStyle
                         rules={[{ required: true, message: t('Please select a project') }]}
                     >
-                        <ProjectField />
+                        <ProjectField revision={revision} onBusy={setBusyProject} />
                     </Form.Item>
                 </Col>
 
@@ -333,7 +339,7 @@ export default function CreateTrainingContent(): JSX.Element {
                             type='primary'
                             onClick={() => submit(true)}
                             loading={submitting}
-                            disabled={submitting}
+                            disabled={blocked}
                         >
                             {t('Submit & Open')}
                         </Button>
@@ -344,7 +350,7 @@ export default function CreateTrainingContent(): JSX.Element {
                             type='primary'
                             onClick={() => submit(false)}
                             loading={submitting}
-                            disabled={submitting}
+                            disabled={blocked}
                         >
                             {t('Submit & Continue')}
                         </Button>
@@ -355,16 +361,107 @@ export default function CreateTrainingContent(): JSX.Element {
     );
 }
 
-// Form.Item 注入的是 value/onChange，ProjectSearchField 用的是 value/onSelect，
-// 这里做一层薄适配（不改那个组件：move-task-modal 也在用它）。
-function ProjectField(
-    props: { value?: number | null; onChange?: (value: number | null) => void },
-): JSX.Element {
-    const { value, onChange } = props;
+interface ProjectOption {
+    id: number;
+    name: string;
+    status: 'queued' | 'running' | null;
+    phase: string | null;
+}
+
+async function projectOptions(query: string): Promise<ProjectOption[]> {
+    const response = await core.server.request('/api/trainings/projects?' + query, {}) as {
+        data: { results: ProjectOption[] };
+    };
+    return response.data.results;
+}
+
+function ProjectField(props: {
+    value?: number;
+    onChange?: (value?: number) => void;
+    onBusy: (id: number | null) => void;
+    revision: number;
+}): JSX.Element {
+    const { value, onChange, onBusy, revision } = props;
+    const { t } = useTranslation();
+    const [options, setOptions] = useState<ProjectOption[]>([]);
+    const [selected, setSelected] = useState<ProjectOption>();
+    const [search, setSearch] = useState('');
+    const [open, setOpen] = useState(false);
+    const [loading, setLoading] = useState(false);
+
+    useEffect(() => {
+        if (!open) return undefined;
+        let alive = true;
+        setLoading(true);
+        setOptions([]);
+        const timer = window.setTimeout(() => {
+            projectOptions('search=' + encodeURIComponent(search)).then((rows) => {
+                if (alive) setOptions(rows);
+            }).catch((error) => {
+                if (alive) message.error(error.message);
+            }).finally(() => {
+                if (alive) setLoading(false);
+            });
+        }, search ? 300 : 0);
+        return () => {
+            alive = false;
+            window.clearTimeout(timer);
+        };
+    }, [open, search, revision]);
+
+    // Also check deep links and refresh a stale selection after a submission conflict.
+    useEffect(() => {
+        let alive = true;
+        if (!value) {
+            setSelected(undefined);
+            onBusy(null);
+            return undefined;
+        }
+        projectOptions('project_id=' + value).then(([row]) => {
+            if (!alive) return;
+            setSelected(row);
+            onBusy(row?.status ? value : null);
+            if (!row) onChange?.(undefined);
+        }).catch((error) => {
+            if (alive) message.error(error.message);
+        });
+        return () => { alive = false; };
+    }, [value, revision, open, onBusy]);
+
+    const label = (project: ProjectOption): string => {
+        const name = project.name + ' (#' + project.id + ')';
+        if (!project.status) return name;
+        if (project.status === 'queued') return name + ' · ' + t('Queued');
+        const phase = {
+            preparing: t('Preparing dataset'),
+            starting: t('Starting training'),
+            stopping: t('Cancelling training'),
+            finalizing: t('Finalizing training'),
+        }[project.phase || ''] || t('Training in progress');
+        return name + ' · ' + phase;
+    };
+
     return (
-        <ProjectSearchField
-            value={typeof value === 'number' ? value : null}
-            onSelect={(id) => onChange?.(id)}
+        <Select
+            showSearch
+            allowClear
+            filterOption={false}
+            value={value}
+            className='cvat-project-search-field'
+            placeholder={t('Select project')}
+            onSearch={setSearch}
+            onDropdownVisibleChange={(visible) => {
+                setOpen(visible);
+                if (!visible) setSearch('');
+            }}
+            onChange={onChange}
+            loading={loading && open}
+            labelRender={({ label: fallback }) => (
+                selected && selected.id === value ? label(selected) : fallback
+            )}
+            options={options.map((project) => ({
+                value: project.id, label: label(project), disabled: Boolean(project.status),
+            }))}
         />
     );
 }

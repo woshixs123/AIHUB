@@ -33,6 +33,8 @@ class Project(Base, TimestampMixin):
             "status IN ('annotation', 'validation', 'completed')", name="ck_projects_status"
         ),
         Index("idx_projects_assignee", "assignee_id"),
+        Index("ix_projects_name_trgm", "name", postgresql_using="gin",
+              postgresql_ops={"name": "gin_trgm_ops"}),
         Index("idx_projects_owner", "owner_id"),
     )
 

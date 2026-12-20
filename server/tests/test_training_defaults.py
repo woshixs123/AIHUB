@@ -319,8 +319,10 @@ async def test_failed_create_does_not_write(harness: Harness, light_training) ->
 
 async def test_last_create_wins(harness: Harness, light_training) -> None:
     await harness.client.post("/trainings", json=_payload(harness.project.id, epochs=10, batch=2))
+    other = Project(name="new-defaults")
+    harness.session.add(other)
     await harness.session.commit()
-    await harness.client.post("/trainings", json=_payload(harness.project.id, epochs=20, batch=3))
+    await harness.client.post("/trainings", json=_payload(other.id, epochs=20, batch=3))
 
     stored = await harness.stored_params()
     assert stored["epochs"] == 20
@@ -386,7 +388,7 @@ async def test_invisible_run_is_still_404_not_403(harness: Harness) -> None:
 async def test_queue_accepts_multiple_projects(
     harness: Harness, light_training
 ) -> None:
-    """单机单卡：项目 A 有活跃训练时，项目 B 也不能再建训练（全局唯一）。"""
+    """单机单卡：不同项目可以按顺序排队。"""
     before = await harness.run_count()
     first = await harness.client.post("/trainings", json=_payload(harness.project.id))
     assert first.status_code == 201, first.text
@@ -417,8 +419,13 @@ async def test_idempotent_enqueue_and_immutable_args(harness: Harness, light_tra
     assert rid==repeated.json()["id"]
     changed={**payload,"patience":10}
     assert (await harness.client.post("/trainings",json=changed,headers=headers)).status_code==409
-    second=await harness.client.post("/trainings",json=changed)
-    assert second.json()["id"]!=rid
+    assert (await harness.client.post("/trainings", json=changed)).status_code == 409
+    assert (await harness.stored_params())["patience"] == 8
+    other = Project(name="other")
+    harness.session.add(other)
+    await harness.session.commit()
+    second = await harness.client.post("/trainings", json={**changed, "project_id": other.id})
+    assert second.status_code == 201 and second.json()["id"] != rid
     await harness.client.post("/trainings", json=payload,headers=headers)
     assert (await harness.stored_params())["patience"] == 10
     detail=(await harness.client.get(f"/trainings/{rid}")).json()
@@ -428,3 +435,42 @@ async def test_idempotent_enqueue_and_immutable_args(harness: Harness, light_tra
         cancelled=await harness.client.post(f"/trainings/{rid}/cancel")
         assert cancelled.json()["phase"]=="cancelled"
     assert not training.run_dir(rid).exists()
+
+    again = await harness.client.post("/trainings", json=payload)
+    assert again.status_code == 201 and again.json()["id"] != rid
+
+
+@pytest.mark.parametrize("phase", ["preparing", "starting", "training", "stopping", "finalizing"])
+async def test_busy_project_is_global_and_rejected_before_io(harness, phase, monkeypatch):
+    def forbidden(*args):
+        raise AssertionError("busy project must not touch model files")
+
+    monkeypatch.setattr(training, "_submission_weights", forbidden)
+    run = await harness.add_run(status="running", phase=phase)
+    response = await harness.client.post("/trainings", json=_payload(harness.project.id))
+    assert response.status_code == 409
+    assert f"#{run.id}" in response.json()["detail"]
+    options = await harness.client.get("/trainings/projects", params={"project_id": harness.project.id})
+    assert options.json()["results"] == [
+        {"id": harness.project.id, "name": harness.project.name, "status": "running", "phase": phase}
+    ]
+
+
+async def test_queued_project_is_rejected_and_visible(harness):
+    run = await harness.add_run(status="queued", phase="waiting")
+    response = await harness.client.post("/trainings", json=_payload(harness.project.id))
+    assert response.status_code == 409
+    assert f"#{run.id}" in response.json()["detail"]
+    options = await harness.client.get("/trainings/projects")
+    assert options.json()["results"] == [
+        {"id": harness.project.id, "name": harness.project.name, "status": "queued", "phase": "waiting"}
+    ]
+
+
+async def test_training_options_bounded_and_admin_only(harness):
+    harness.session.add_all([Project(name=f"match%_{i}") for i in range(13)])
+    await harness.session.commit()
+    response = await harness.client.get("/trainings/projects", params={"search": "match%_"})
+    assert len(response.json()["results"]) == 10
+    harness.as_user("member")
+    assert (await harness.client.get("/trainings/projects")).status_code == 403

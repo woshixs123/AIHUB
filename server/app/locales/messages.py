@@ -765,24 +765,24 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "训练进行中，请先取消再删除",
         "en": "The training is in progress, cancel it before deleting",
     },
-    # 删训练的 409 兜底：仍有模型的 weights_ref 指向该 run_<id>/ 内的权重
-    "training.has_model_weights": {
-        "zh": "模型「{name}」(#{id}) 的权重仍指向该训练目录，请先删除该模型或执行 aihub models detach-weights",
-        "en": (
-            "Model \"{name}\" (#{id}) still points its weights into this training directory; "
-            "delete that model or run aihub models detach-weights first"
-        ),
-    },
+    "training.project_preparing": {"zh": "正在准备数据", "en": "preparing data"},
+    "training.project_stopping": {"zh": "正在停止", "en": "stopping"},
+    "training.project_finalizing": {"zh": "正在收尾", "en": "finishing"},
     "training.key_conflict": {
         "zh": "该提交标识已用于其他训练参数，请重新提交。",
         "en": "This submission key was used with different parameters.",
     },
-    "training.active_exists": {
-        "zh": "当前已有进行中的训练（#{id}），本机同一时间只允许一个训练，请等它结束或先取消",
-        "en": (
-            "A training is already in progress (#{id}); only one training can run at a time, "
-            "wait for it to finish or cancel it first"
-        ),
+    "training.project_busy": {
+        "zh": "该项目已有训练 #{id}（{state}），请等待结束或取消后再提交。",
+        "en": "Training #{id} for this project is {state}. Wait for it to finish or cancel it first.",
+    },
+    "training.project_running": {
+        "zh": "运行中",
+        "en": "running",
+    },
+    "training.queue_changed": {
+        "zh": "训练队列已更新，请刷新后重试。",
+        "en": "The training queue changed. Please refresh and retry.",
     },
     "training.epochs_range": {
         "zh": "epochs 需在 1~1000 之间",

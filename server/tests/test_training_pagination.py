@@ -157,8 +157,24 @@ async def test_partial_unique_index_allows_only_one_running_run(harness: Harness
             )
             await harness.session.flush()
 
-    queued = await harness.add_run(f"{mark}-queued", status="queued")
-    another = await harness.add_run(f"{mark}-another", status="queued")
+    with pytest.raises(IntegrityError):
+        async with harness.session.begin_nested():
+            harness.session.add(TrainingRun(name="duplicate", project_id=harness.project.id, status="queued"))
+            await harness.session.flush()
+
+    b, c = Project(name="B"), Project(name="C")
+    harness.session.add_all([b, c])
+    await harness.session.flush()
+    queued = await harness.add_run(f"{mark}-queued", status="queued", project_id=b.id)
+    another = await harness.add_run(f"{mark}-another", status="queued", project_id=c.id)
+    page = await harness.get_list(search=mark, page_size=1)
+    assert page["queue"]["waiting"] == 2
+    assert page["queue"]["running"]["id"] == active.id
+    assert page["results"][0]["queue_position"] == 2
+    with pytest.raises(IntegrityError):
+        async with harness.session.begin_nested():
+            harness.session.add(TrainingRun(name="duplicate", project_id=b.id, status="queued"))
+            await harness.session.flush()
     finished = await harness.add_run(f"{mark}-done", status="finished")
     active_ids = list(
         await harness.session.scalars(

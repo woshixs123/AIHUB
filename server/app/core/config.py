@@ -50,7 +50,8 @@ class Settings(BaseSettings):
     aihub_host: str = "0.0.0.0"
     aihub_port: int = Field(8091, ge=1, le=65535)
     aihub_workers: int = 1
-    training_retention_count: int = 5
+    training_retention_enabled: bool = True
+    training_retention_count: int = Field(5, ge=1)
     storage_cleanup_apply: bool = False
     business_timezone: str = "Asia/Shanghai"
 

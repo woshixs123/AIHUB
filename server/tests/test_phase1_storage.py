@@ -5,8 +5,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.models import Project, TrainingRun, Dataset
-from app.services import maintenance, retention, training, reclaim
+from app.models import Dataset, Model, Project, TrainingRun
+from app.services import maintenance, reclaim, retention, training
 from app.services.training_log import LIMIT, TrainingOutput, tail_log
 from app.services.workers import lock
 
@@ -46,7 +46,7 @@ def test_export_dates():
     )
 
 
-async def test_history_preview_and_retention(db_session, tmp_path, monkeypatch):
+async def test_history_disk_retention(db_session, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "training_root", str(tmp_path))
     db = db_session
     project = Project(name="history")
@@ -60,11 +60,36 @@ async def test_history_preview_and_retention(db_session, tmp_path, monkeypatch):
     await db.commit()
     assert list(await db.scalars(retention.older(project.id))) == [runs[1].id, runs[0].id]
     monkeypatch.setattr(settings, "storage_cleanup_apply", False)
-    assert await retention.remove(db, runs[0], automatic=True) == "preview"
-    monkeypatch.setattr(settings, "storage_cleanup_apply", True)
+    assert settings.training_retention_enabled
+    old = tmp_path / f"run_{runs[0].id}"
+    old.mkdir()
+    (old / "best.pt").write_bytes(b"training")
+    imported = tmp_path / "models" / "best.pt"
+    imported.parent.mkdir()
+    imported.write_bytes(b"import")
+    db.add(Model(name="independent", source="import", weights_ref=str(imported)))
+    db.add(Model(name="legacy", source="training", training_run_id=runs[0].id,
+                 weights_ref=str(old / "best.pt")))
+    queued = TrainingRun(project_id=project.id, name="waiting", status="queued")
+    db.add(queued)
+    await db.commit()
+    assert project.id in (await db.scalars(retention.over_limit_projects())).all()
+    monkeypatch.setattr(settings, "training_retention_enabled", False)
+    assert await retention.remove(db, runs[0], automatic=True) == "disabled"
+    assert old.exists()
+    monkeypatch.setattr(settings, "training_retention_enabled", True)
     assert await retention.remove(db, runs[6], automatic=True) == "retained"
-    assert not await retention.remove(db, runs[0], automatic=True)
-    assert await db.get(TrainingRun, runs[0].id) is None
+    assert await retention.remove(db, queued, automatic=True) == "active"
+    for run in runs[:2]:
+        assert not await retention.remove(db, run, automatic=True)
+        assert await db.get(TrainingRun, run.id) is None
+    assert not old.exists() and imported.read_bytes() == b"import"
+    assert project.id not in (await db.scalars(retention.over_limit_projects())).all()
+    queued.phase, queued.status = "cancelled", "failed"
+    newer = TrainingRun(project_id=project.id, name="new-result", status="finished")
+    db.add(newer)
+    await db.commit()
+    assert list(await db.scalars(retention.older(project.id))) == [runs[2].id, queued.id]
 
 
 async def test_file_leases(pg_engine):

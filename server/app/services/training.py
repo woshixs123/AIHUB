@@ -1,4 +1,4 @@
-"""训练闭环服务：准备数据集 → 起训练子进程 → 同步进度 → 注册模型。"""
+"""训练闭环服务：准备数据集 → 起训练子进程 → 同步进度 → 回收训练产物。"""
 
 from __future__ import annotations
 
@@ -174,6 +174,34 @@ def _start_child(config_path, loop):
     return process.pid
 
 
+async def _existing_submission(db, project_id, owner_id, key, digest):
+    active = (await db.execute(
+        select(TrainingRun.id, TrainingRun.status, TrainingRun.phase).where(
+            TrainingRun.project_id == project_id,
+            TrainingRun.status.in_(("queued", "running")),
+        ).limit(1)
+    )).first()
+    # Check the key after the active row so a concurrent replay gets the original ID.
+    if key:
+        previous = await db.scalar(select(TrainingRun).where(
+            TrainingRun.owner_id == owner_id, TrainingRun.idempotency_key == key
+        ))
+        if previous:
+            if previous.request_hash != digest:
+                raise TrainingError("training.key_conflict")
+            return previous
+    if active:
+        state = {
+            "preparing": "training.project_preparing",
+            "stopping": "training.project_stopping",
+            "finalizing": "training.project_finalizing",
+        }.get(active.phase, "training.project_running")
+        if active.status == "queued":
+            state = "training.queued"
+        raise TrainingError("training.project_busy", id=active.id, state=translate(state))
+    return None
+
+
 async def create_run(
     db: AsyncSession,
     *,
@@ -192,19 +220,15 @@ async def create_run(
     digest = hashlib.sha256(json.dumps(
         {"project": project.id, **asdict(params)}, sort_keys=True, separators=(",", ":")
     ).encode()).hexdigest()
-    if idempotency_key:
-        lookup = select(TrainingRun).where(
-            TrainingRun.owner_id == user.id, TrainingRun.idempotency_key == idempotency_key)
-        previous = await db.scalar(lookup)
-        if previous:
-            if previous.request_hash != digest:
-                raise TrainingError("training.key_conflict")
-            return previous
-
     if params.epochs < 1 or params.epochs > 1000:
         raise TrainingError("training.epochs_range")
     if params.imgsz < 64 or params.imgsz > 2048 or params.imgsz % 32 != 0:
         raise TrainingError("training.imgsz_rule")
+
+    identity = (project.id, user.id, idempotency_key, digest)
+    previous = await _existing_submission(db, *identity)
+    if previous:
+        return previous
 
     # 鉴权、项目可见性和幂等查询共用请求会话。结束只读事务，文件检查期间归还连接。
     # 会话配置了 expire_on_commit=False，后续仍可读取项目和用户快照。
@@ -256,9 +280,8 @@ async def create_run(
         # 项目名快照：项目被删（project_id → NULL）之后，训练卡与详情仍要显示它
         project_name=project.name,
     )
-    inserted = submission.on_conflict_do_nothing(
-        index_elements=[TrainingRun.owner_id, TrainingRun.idempotency_key]
-    ).returning(TrainingRun).cte("submitted")
+    # Both project and request-key conflicts must leave the defaults CTE empty.
+    inserted = submission.on_conflict_do_nothing().returning(TrainingRun).cte("submitted")
     stmt = select(TrainingRun).from_statement(select(inserted))
     if last_params is not None:
         # Only the INSERT winner writes defaults. A replay cannot undo another
@@ -268,10 +291,11 @@ async def create_run(
     try:
         run = await db.scalar(stmt)
         if run is None:
-            previous = await db.scalar(lookup)
-            if not previous or previous.request_hash != digest:
-                raise TrainingError("training.key_conflict")
-            return previous
+            previous = await _existing_submission(db, *identity)
+            if previous:
+                return previous
+            # The winning row may already have ended or been removed.
+            raise TrainingError("training.queue_changed")
     except IntegrityError as exc:
         detail = str(getattr(exc, "orig", exc))
         # 竞态：检查项目可见 + 建 run 之间，另一个请求把项目删了。

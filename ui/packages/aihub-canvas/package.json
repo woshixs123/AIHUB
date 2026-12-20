@@ -1,6 +1,6 @@
 {
   "name": "aihub-canvas",
-  "version": "0.0.18beta",
+  "version": "0.0.19beta",
   "description": "AIHUB SVG 标注画布引擎（移植自 CVAT cvat-canvas，MIT License）",
   "type": "module",
   "main": "src/typescript/canvas.ts",
