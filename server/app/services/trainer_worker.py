@@ -124,10 +124,15 @@ def main() -> int:
 
         print(f"[aihub] {_now()} 开始训练 base={config.get('base_model')} data={config.get('data')}")
         model = YOLO(config.get("base_model") or "yolo11n.pt")
+        batch_state = {"seen": 0, "epoch_start": 0, "per_epoch": 0, "epoch": 0}
 
         def on_fit_epoch_end(trainer) -> None:
+            # Ultralytics validates best.pt with a synthetic epoch after training.
+            # Count only epochs that actually started, including the patience window.
+            if trainer.epoch != batch_state["epoch"]:
+                return
             metrics = dict(getattr(trainer, "metrics", {}) or {})
-            done = int(getattr(trainer, "epoch", 0)) + 1
+            done = int(trainer.epoch) + 1
             losses = {}
             tloss = getattr(trainer, "tloss", None)
             if tloss is not None:
@@ -157,9 +162,8 @@ def main() -> int:
             )
             _write_state(state_path, state)
 
-        batch_state = {"seen": 0, "epoch_start": 0, "per_epoch": 0}
-
         def on_train_epoch_start(trainer) -> None:
+            batch_state["epoch"] = trainer.epoch
             batch_state["epoch_start"] = batch_state["seen"]
             try:
                 batch_state["per_epoch"] = len(trainer.train_loader)
@@ -240,7 +244,6 @@ def main() -> int:
             {
                 "status": "finished",
                 "progress": 1.0,
-                "epoch": state.get("epochs", epochs),
                 "metrics": metrics or state.get("metrics", {}),
                 "message": _tr("training.completed"),
                 "weights": str(best) if best.exists() else "",
