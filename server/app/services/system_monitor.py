@@ -117,13 +117,23 @@ class Sampler:
         return values
 
 
-def update_peaks(target, at, values, keys):
+def _peak(key, value, at, values):
+    peak = {"value": value, "at": at}
+    if key in ("ram_pct", "disk_pct", "vram_pct"):
+        group = key.split("_")[0]
+        used, total = values.get(group + "_used"), values.get(group + "_total")
+        if used is not None and total and 0 <= used <= total:
+            peak.update(used=used, total=total)
+    return peak
+
+
+def update_peaks(target, at, values, keys, *, capacity=False):
     for key in keys:
         value = values.get(key)
         if value is None or not math.isfinite(value) or value < 0:
             continue
         if key not in target or value > target[key]["value"]:
-            target[key] = {"value": value, "at": at}
+            target[key] = _peak(key, value, at, values) if capacity else {"value": value, "at": at}
 
 
 class History:
@@ -149,7 +159,7 @@ class History:
         }
         stamp = at.timestamp()
         iso = at.isoformat()
-        update_peaks(self.lifetime, iso, values, PEAK_KEYS)
+        update_peaks(self.lifetime, iso, values, PEAK_KEYS, capacity=True)
         peaks = {"runtime": self.lifetime}
         for duration, queues in self.windows.items():
             window = {}
@@ -158,11 +168,11 @@ class History:
                     queue.popleft()
                 value = values.get(key)
                 if value is not None and math.isfinite(value) and value >= 0:
-                    while queue and queue[-1][1] < value:
+                    while queue and queue[-1][1]["value"] < value:
                         queue.pop()
-                    queue.append((stamp, value, iso))
+                    queue.append((stamp, _peak(key, value, iso, values)))
                 if queue:
-                    window[key] = {"value": queue[0][1], "at": queue[0][2]}
+                    window[key] = queue[0][1]
             peaks[str(duration)] = window
         return json.dumps(
             dict(at=iso, current=values, peaks=peaks), separators=(",", ":"), allow_nan=False

@@ -134,6 +134,10 @@ class TrainingRun(Base, TimestampMixin):
     owner_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("users.id", ondelete="SET NULL")
     )
+    # Notification recipient only. Visibility is still determined by project/owner.
+    assignee_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
 
 
 class Model(Base, TimestampMixin):

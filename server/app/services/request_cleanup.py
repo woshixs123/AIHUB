@@ -10,10 +10,9 @@ CVAT 的请求就是 RQ job，到期后 Redis 直接删 key，请求接口再也
 from __future__ import annotations
 
 import asyncio
-import time
-from datetime import timedelta
 import logging
-from datetime import UTC, datetime
+import time
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete
 
@@ -30,9 +29,9 @@ CLEANUP_INTERVAL = 600
 class RequestCleaner:
     async def cron_cleanup(self) -> int:
         """只删除终态且已经到期的请求，返回数据库实际删除的行数。"""
-        from app.db.base import async_session_factory
-
         from sqlalchemy import select
+
+        from app.db.base import async_session_factory
         from app.services.workers import lock
 
         total = 0
@@ -68,17 +67,17 @@ async def watch_loop() -> None:
             removed = await cleaner.cron_cleanup()
             if removed:
                 logger.info("已清理 %d 条过期请求", removed)
-            # detail 不再拼中文：交给前端用 t('admin.request_cleanup_detail') 渲染，
-            # 否则英文界面里会混进一句中文（见 stage 7）。异常路径仍传原文 detail。
             task_state.mark(
                 "request_cleanup",
                 duration_ms=round((time.monotonic() - started) * 1000),
                 next_run=datetime.now(UTC) + timedelta(seconds=CLEANUP_INTERVAL),
-                detail_key="admin.request_cleanup_detail",
-                detail_params={"count": removed},
             )
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             logger.exception("清理过期请求失败")
-            task_state.mark("request_cleanup", ok=False, detail=str(exc))
+            task_state.mark(
+                "request_cleanup", ok=False, detail=str(exc),
+                duration_ms=round((time.monotonic() - started) * 1000),
+                next_run=datetime.now(UTC) + timedelta(seconds=CLEANUP_INTERVAL),
+            )

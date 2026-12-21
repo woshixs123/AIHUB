@@ -163,6 +163,9 @@ def remove(task_ids):
         shutil.rmtree(root() / str(int(task_id)), ignore_errors=True)
 
 
+CLEANUP_INTERVAL = 3600
+
+
 def expire():
     cutoff = time.time() - settings.upload_ttl_hours * 3600
     if not root().is_dir():
@@ -174,19 +177,24 @@ def expire():
 
 
 async def watch_loop():
-    from datetime import UTC,datetime,timedelta
-    from app.services import task_state
-    from app.services.workers import lock,maintenance,offload
+    from datetime import UTC, datetime, timedelta
+
     from app.db.base import async_session_factory
+    from app.services import task_state
+    from app.services.workers import lock, maintenance, offload
     while True:
+        start = time.monotonic()
         try:
             async with async_session_factory() as db:
                 if await lock(db,"upload_cleanup"):
-                    start=time.monotonic()
                     await offload(maintenance,expire)
                     task_state.mark("upload_cleanup",duration_ms=round((time.monotonic()-start)*1000),
-                                    next_run=datetime.now(UTC)+timedelta(hours=1))
+                                    next_run=datetime.now(UTC)+timedelta(seconds=CLEANUP_INTERVAL))
         except Exception as exc:
-            task_state.mark("upload_cleanup",ok=False,detail=str(exc))
+            task_state.mark(
+                "upload_cleanup", ok=False, detail=str(exc),
+                duration_ms=round((time.monotonic() - start) * 1000),
+                next_run=datetime.now(UTC) + timedelta(seconds=CLEANUP_INTERVAL),
+            )
             logging.getLogger(__name__).exception("Upload cleanup failed")
-        await asyncio.sleep(3600)
+        await asyncio.sleep(CLEANUP_INTERVAL)

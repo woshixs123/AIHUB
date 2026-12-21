@@ -745,8 +745,8 @@ MESSAGES: dict[str, dict[str, str]] = {
     # 「能不能看到」之外还有一档「能不能干预」：同项目其他成员可看可下权重，
     # 但不能停 / 删别人的训练（见 trainings.py::_require_run_owner）
     "training.not_owner": {
-        "zh": "只有该训练的发起人或管理员可以停止或删除它",
-        "en": "Only the user who started this training or an administrator can cancel or delete it",
+        "zh": "只有该训练的发起人或管理员可以改名、指派、停止或删除它",
+        "en": "Only the user who started this training or an administrator can rename, assign, cancel or delete it",
     },
     # 竞态：建训练时项目刚被删掉（建 run 撞 fk_training_runs_project_id）
     "training.project_gone": {
@@ -1254,8 +1254,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "空",
         "en": "empty",
     },
+    "admin.storage_schedule": {"zh": "每天 02:00", "en": "daily at 02:00"},
+    "admin.scan_schedule": {"zh": "每周日 03:00", "en": "Sundays at 03:00"},
     "admin.cache_cleanup_schedule": {
-        "zh": "每天 0:00 / 12:00",
+        "zh": "每天 00:00 / 12:00",
         "en": "daily at 00:00 and 12:00",
     },
     "common.no_suffix": {

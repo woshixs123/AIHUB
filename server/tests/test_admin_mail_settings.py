@@ -136,3 +136,25 @@ async def test_no_plaintext_leaks_in_response_or_audit(harness: Harness):
     rows = list(await harness.session.scalars(select(AuditLog)))
     dumped = json.dumps([str(getattr(row, "details", "")) for row in rows])
     assert CODE_1 not in dumped
+
+
+@pytest.mark.parametrize("locale", ["zh", "en"])
+async def test_training_template_preview_override_and_reset(harness: Harness, locale: str):
+    url = "/admin/mail-templates/training_finished"
+    templates = (await harness.client.get("/admin/mail-templates")).json()["templates"]
+    item = next(item for item in templates if item["key"] == "training_finished")
+    assert set(item["locales"]) == {"zh", "en"}
+    assert {"training_name", "epoch", "epochs", "duration"} <= set(item["variables"])
+
+    async def preview():
+        response = await harness.client.post(url + "/preview", json={"locale": locale})
+        assert response.status_code == 200
+        return response.json()
+
+    initial = await preview()
+    assert "288 / 600" in initial["html"] and "YOLO11s" in initial["subject"]
+    patch = {"subject": "Done {{training_name}}", "body": "<b>{{username}}</b>", "locale": locale}
+    assert (await harness.client.put(url, json=patch)).status_code == 200
+    assert await preview() == {"subject": "Done YOLO11s", "html": "<b>zhangsan</b>"}
+    assert (await harness.client.delete(url, params={"locale": locale})).status_code == 200
+    assert await preview() == initial

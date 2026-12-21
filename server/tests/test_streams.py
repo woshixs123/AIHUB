@@ -88,16 +88,20 @@ async def test_notifications_follow_commit_and_skip_rollback(pg_engine):
             rolled_back = await db.scalar(sql)
             await db.rollback()
             row = await db.scalar(sql)
+            await db.execute(
+                text("UPDATE training_runs SET name='renamed', assignee_id=NULL WHERE id=:id"),
+                {"id": row},
+            )
             await db.execute(text("DELETE FROM training_runs WHERE id=:id"), {"id": row})
             await db.commit()
             received = []
             async with asyncio.timeout(5):
-                while len(received) < 2:
+                while len(received) < 3:
                     event = await events.get()
                     assert event["id"] != rolled_back
                     if event["id"] == row:
                         received.append(event["kind"])
-            assert received == ["created", "deleted"]
+            assert received == ["created", "updated", "deleted"]
     finally:
         await conn.close()
 

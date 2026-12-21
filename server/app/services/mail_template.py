@@ -17,6 +17,7 @@ CVAT 用 Django 的模板引擎（``templates/email/*.html``）渲染邮件，�
     reset    ← password_reset（忘记密码）
     account  ← 管理员建号通知（CVAT 由 Django admin 发，本项目自己发）
     test     ← 后台「发送测试邮件」
+    training_finished ← 训练成功后通知被指派人
 
 英文文案的来源（AGENTS.md 规则）：上游有对应原文的逐字照抄，文件里用注释标明出处；
 上游没有的（按钮、正文小标题、账号通知、测试邮件）按同一风格自撰。
@@ -245,6 +246,32 @@ TEMPLATES: dict[str, dict[str, Any]] = {
             ),
         },
     },
+    "training_finished": {
+        "label": {"zh": "训练完成通知", "en": "Training completed"},
+        "description": {
+            "zh": "训练成功后发送给被指派人，包括提前停止的成功训练。",
+            "en": "Sent to the assignee on successful completion, including early stopping.",
+        },
+        "variables": [*_COMMON_VARS, "training_name", "epoch", "epochs", "duration"],
+        "subject": {
+            "zh": "【{{site_short_name}}】{{training_name}} 已完成",
+            "en": "[{{site_short_name}}] {{training_name}} completed",
+        },
+        "body": {
+            "zh": (
+                '<div style="font-family:sans-serif;line-height:1.7">'
+                "<p>您好，{{username}}：</p>"
+                "<p>您负责的训练任务「{{training_name}}」已完成。</p>"
+                "<p>实际训练轮数：{{epoch}} / {{epochs}}<br>训练耗时：{{duration}}</p></div>"
+            ),
+            "en": (
+                '<div style="font-family:sans-serif;line-height:1.7">'
+                "<p>Hello {{username}},</p>"
+                "<p>Your assigned training “{{training_name}}” has completed.</p>"
+                "<p>Epochs: {{epoch}} / {{epochs}}<br>Duration: {{duration}}</p></div>"
+            ),
+        },
+    },
 }
 
 
@@ -319,6 +346,10 @@ def sample_variables(name: str, site_name: str, site_short_name: str) -> dict[st
         "site_name": site_name,
         "site_short_name": site_short_name,
         "username": "zhangsan",
+        "training_name": "YOLO11s",
+        "epoch": 288,
+        "epochs": 600,
+        "duration": "01:27:00",
         "email": "zhangsan@example.com",
         "link": "https://aihub.example.com/auth/verify?token=sample-token",
         "password": "Abc12345",

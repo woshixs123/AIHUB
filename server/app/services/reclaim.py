@@ -40,8 +40,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.models import Asset, Dataset, Project, Task, TrainingRun, Job
-from app.services.workers import offload, maintenance, lock
+from app.models import Asset, Dataset, Job, Project, Task, TrainingRun
+from app.services.workers import lock, maintenance, offload
 
 logger = logging.getLogger(__name__)
 
@@ -341,8 +341,14 @@ def _copy_manifest(export_dir: Path, run_id: int) -> None:
         logger.warning("拷贝数据集 manifest 失败（不影响清理）：%s（%s）", source, exc)
 
 
+@dataclass
+class CleanupStats:
+    freed_bytes: int = 0
+
+
 async def cleanup_run_export(
-    db: AsyncSession, run: TrainingRun, *, wait_seconds: float = 3.0, commit: bool = True
+    db: AsyncSession, run: TrainingRun, *, wait_seconds: float = 3.0, commit: bool = True,
+    stats: CleanupStats | None = None,
 ) -> None:
     """训练进入终态后回收该次训练的导出目录与 datasets 行。
 
@@ -387,6 +393,8 @@ async def cleanup_run_export(
                     return
                 if removed is None:
                     return  # 越界/删除失败：保留 datasets 行，下一轮再试
+                if stats is not None:
+                    stats.freed_bytes += removed[1]
         if dataset is not None:
             run.dataset_id = None
             await db.delete(dataset)

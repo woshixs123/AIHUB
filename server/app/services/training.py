@@ -27,7 +27,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.i18n import LocalizedError, get_locale, translate
 from app.models import Project, TrainingRun, User
-from app.services import base_models, model_paths, reclaim, system_settings, task_state, yolo
+from app.services import (
+    base_models,
+    mailer,
+    model_paths,
+    reclaim,
+    system_settings,
+    task_state,
+    yolo,
+)
 from app.services.system_monitor import monitor
 from app.services.workers import exports, lock, offload
 
@@ -523,6 +531,32 @@ async def export_onnx_async(
         return path
 
 
+_MAIL_TASKS: set[asyncio.Task[None]] = set()
+
+
+def _notify_assignee(run: TrainingRun) -> None:
+    if run.assignee_id is None:
+        return
+    config, metrics = run.config or {}, run.metrics or {}
+    run_id = run.id
+    task = asyncio.create_task(mailer.send_training_finished(
+        assignee_id=run.assignee_id,
+        name=run.name,
+        epoch=metrics.get("epoch"),
+        epochs=metrics.get("epochs") or config.get("epochs"),
+        seconds=int((run.ended_at - run.started_at).total_seconds()) if run.started_at else None,
+        locale=config.get("locale") or "zh",
+    ))
+    _MAIL_TASKS.add(task)
+
+    def done(completed: asyncio.Task[None]) -> None:
+        _MAIL_TASKS.discard(completed)
+        if not completed.cancelled() and (error := completed.exception()):
+            logger.warning("Training %s notification failed (%s)", run_id, type(error).__name__)
+
+    task.add_done_callback(done)
+
+
 async def _finish(db, run, reason=None, *, reported_at=None):
     run.phase = "cancelled" if reason == "cancelled" else (
         "done" if run.status == "finished" else "error"
@@ -545,6 +579,8 @@ async def _finish(db, run, reason=None, *, reported_at=None):
     run.onnx_status = "pending" if succeeded else "not_applicable"
     await db.commit()
     wakeup.set()
+    if succeeded:
+        _notify_assignee(run)
     # A retained dataset_id is also a durable retry marker.
     try:
         await reclaim.cleanup_run_export(db, run, wait_seconds=10 if reason == "cancelled" else 3)
@@ -849,12 +885,17 @@ async def watch_loop() -> None:
                     delay = await tick()
                     task_state.mark(
                         "training_watch",
+                        interval_seconds=delay,
                         next_run=datetime.now(UTC) + timedelta(seconds=delay),
                         duration_ms=round((time.monotonic() - start) * 1000),
                     )
         except Exception as exc:
             logger.exception("Training watchdog")
-            task_state.mark("training_watch", ok=False, detail=str(exc))
+            task_state.mark(
+                "training_watch", ok=False, detail=str(exc), interval_seconds=delay,
+                duration_ms=round((time.monotonic() - start) * 1000),
+                next_run=datetime.now(UTC) + timedelta(seconds=delay),
+            )
         try:
             await asyncio.wait_for(wakeup.wait(), timeout=delay)
         except TimeoutError:

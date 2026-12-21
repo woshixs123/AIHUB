@@ -11,12 +11,6 @@
     }
 }
 
-.cvat-training-detail-page {
-    height: 100%;
-    overflow-y: auto;
-    padding-bottom: $grid-unit-size * 2;
-}
-
 .cvat-trainings-page-top-bar {
     .cvat-trainings-page-search-bar {
         width: $grid-unit-size * 32;
@@ -147,18 +141,19 @@
     }
 }
 
-// 卡片预览区（旧四列网格的样式）已随横条改版删除；这里只留空列表与详情弹窗用到的类。
+// 训练详情
 
 .cvat-training-info {
     margin-top: $grid-unit-size;
 }
 
-.cvat-training-advanced {
-    margin-top: $grid-unit-size;
+.cvat-training-fields {
+    margin-top: $grid-unit-size * 3;
+    overflow-wrap: anywhere;
+}
 
-    .cvat-training-advanced-list {
-        margin-top: $grid-unit-size * 0.5;
-    }
+.cvat-training-peaks {
+    width: 100%;
 }
 
 .cvat-training-curves {
@@ -175,16 +170,22 @@
 }
 
 .cvat-training-log {
-    max-height: 60vh;
-    overflow: auto;
+    max-height: 40vh;
+    overflow-y: auto;
     margin: 0;
-    padding: 12px;
-    background: #fafafa;
-    border: 1px solid #f0f0f0;
-    border-radius: 4px;
-    font-family: Consolas, Menlo, monospace;
+    padding: $grid-unit-size * 1.5;
+    border-radius: $border-radius-base;
+    color: $text-color;
+    background: $background-color-2;
+    font-family: $monospaced-fonts-stack;
     font-size: 12px;
     line-height: 1.5;
     white-space: pre-wrap;
-    word-break: break-all;
+    overflow-wrap: anywhere;
+
+    &.cvat-training-log-dark {
+        background: $player-buttons-color;
+        color: $background-color-2;
+        color-scheme: dark;
+    }
 }

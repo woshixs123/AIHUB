@@ -182,3 +182,32 @@ async def test_two_postgres_connections_share_one_sampler(pg_engine, monkeypatch
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+
+
+@pytest.mark.parametrize("group", ["ram", "disk", "vram"])
+def test_capacity_stays_with_first_matching_peak(group):
+    history = sm.History()
+    start = datetime.now(UTC)
+    key = group + "_pct"
+
+    def record(offset, used, total):
+        return json.loads(history.record(start + timedelta(seconds=offset), {
+            key: used * 100 / total, group + "_used": used, group + "_total": total,
+        }))["peaks"]
+
+    record(0, 8, 10)
+    record(100, 16, 20)
+    peaks = record(200, 21, 30)
+    for window in ("900", "3600", "runtime"):
+        assert peaks[window][key] == dict(value=80, used=8, total=10, at=start.isoformat())
+    peaks = record(900, 6, 10)
+    assert peaks["900"][key]["used"] == 16
+    assert peaks["3600"][key]["total"] == 10
+    peaks = record(3600, 3, 10)
+    assert peaks["3600"][key]["used"] == 16
+    assert peaks["runtime"][key]["used"] == 8
+    assert peaks["900"][key]["used"] == 3
+    training_peaks = {}
+    sm.update_peaks(training_peaks, start.isoformat(), {key: 80, group + "_total": 10,
+                                                       group + "_used": 8}, (key,))
+    assert training_peaks[key] == {"value": 80, "at": start.isoformat()}

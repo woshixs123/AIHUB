@@ -250,7 +250,12 @@ function TrainingsPage(): JSX.Element {
                 page,
                 pageSize,
             })}
-            onOpen={(run) => history.push(`/trainings/${run.id}`)}
+            onOpen={(run) => history.push(`/trainings/${run.id}`, {
+                returnTo: history.location.pathname + history.location.search,
+            })}
+            onAssigned={(id, assignee) => setRuns((current) => current.map((item) => (
+                item.id === id ? { ...item, assignee } : item
+            )))}
             onCancel={cancelRun}
             onDownloadWeights={(run) => downloadWeights(run.id)}
             onDownloadOnnx={(run) => downloadTrainingOnnx(run.id, run.name)}

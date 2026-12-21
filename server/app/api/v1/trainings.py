@@ -8,8 +8,8 @@ from typing import Literal
 
 from fastapi import APIRouter, Header, Query, status
 from fastapi.responses import FileResponse, PlainTextResponse
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import func, or_, select
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from sqlalchemy import func, or_, select, update
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
@@ -50,6 +50,19 @@ LAST_PARAMS_KEY = TRAINING_LAST_PARAMS_KEY
 PERSISTED_FIELDS = (
     "base_model", "epochs", "imgsz", "batch", "val_split", "include_empty", *ADVANCED_ARGS,
 )
+
+
+class UpdateTrainingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str | None = Field(default=None, min_length=1, max_length=128, pattern=r"^[^\x00-\x1f\x7f]+$")
+    assignee_id: int | None = Field(default=None, gt=0, le=2**63 - 1, strict=True)
+
+    @model_validator(mode="after")
+    def validate_patch(self) -> UpdateTrainingRequest:
+        if not self.model_fields_set or ("name" in self.model_fields_set and self.name is None):
+            raise ValueError("Expected a training name or assignee_id")
+        return self
 
 
 class TrainRequest(BaseModel):
@@ -157,7 +170,7 @@ def _merge_defaults(stored: dict | None) -> dict:
 
 
 def _require_run_owner(run: TrainingRun, user: User) -> None:
-    """停止 / 删除的额外一档校验：只有发起人或管理员能干预。
+    """改名 / 停止 / 删除的额外一档校验：只有发起人或管理员能干预。
 
     可见性（services/access.py）回答的是「能不能看到」——同项目的其他成员
     可以看进度、看日志、下权重，但不能停别人的训练，更不能删。
@@ -171,6 +184,7 @@ def _run_json(
     run: TrainingRun,
     project_name: str | None = None,
     owner_name: str | None = None,
+    assignee_name: str | None = None,
 ) -> dict:
     config = run.config or {}
     return {
@@ -181,6 +195,7 @@ def _run_json(
         "project_name": project_name or run.project_name or None,
         # 列表卡片上「Started by <谁>」用；形状对齐 CVAT 的 `owner.username`
         "owner": {"username": owner_name or ""},
+        "assignee": {"id": run.assignee_id, "username": assignee_name} if assignee_name else None,
         "status": run.status,
         "phase": run.phase,
         "termination_reason": run.termination_reason,
@@ -310,6 +325,13 @@ def _gpu_hint() -> dict:
     return device_hint()
 
 
+async def _usernames(db: DbSession, ids: set[int]) -> dict[int, str]:
+    if not ids:
+        return {}
+    rows = await db.execute(select(User.id, User.username).where(User.id.in_(ids)))
+    return dict(rows.all())
+
+
 @router.get("")
 async def list_trainings(
     db: DbSession,
@@ -365,17 +387,14 @@ async def list_trainings(
         rows = await db.scalars(select(Project).where(Project.id.in_(project_ids)))
         names = {p.id: p.name for p in rows}
 
-    owner_ids = {r.owner_id for r in runs if r.owner_id}
-    owners: dict[int, str] = {}
-    if owner_ids:
-        rows = await db.scalars(select(User).where(User.id.in_(owner_ids)))
-        owners = {u.id: u.username for u in rows}
+    user_ids = {uid for r in runs for uid in (r.owner_id, r.assignee_id) if uid}
+    users = await _usernames(db, user_ids)
 
     return {
         "count": total,
         "queue": {"waiting": waiting, "running": running},
         "results": [
-            {**_run_json(r, names.get(r.project_id or 0), owners.get(r.owner_id or 0)),
+            {**_run_json(r, names.get(r.project_id or 0), users.get(r.owner_id), users.get(r.assignee_id)),
              "queue_position": positions.get(r.id)} for r in runs
         ],
     }
@@ -415,7 +434,8 @@ async def create_training(
     except training.TrainingError as exc:
         conflict = exc.key in {"training.key_conflict", "training.project_busy", "training.queue_changed"}
         raise api_error_from(409 if conflict else 400, exc) from exc
-    return _run_json(run, project.name, user.username)
+    users = await _usernames(db, {run.assignee_id} if run.assignee_id else set())
+    return _run_json(run, project.name, user.username, users.get(run.assignee_id))
 
 
 @router.get("/projects")
@@ -478,8 +498,40 @@ async def active_trainings(db: DbSession, user: CurrentUser) -> dict:
 async def get_training(run_id: int, db: DbSession, user: CurrentUser) -> dict:
     run = await _get_visible_run(db, user, run_id)
     project = await db.get(Project, run.project_id) if run.project_id else None
-    owner = await db.get(User, run.owner_id) if run.owner_id else None
-    return _run_json(run, project.name if project else None, owner.username if owner else None)
+    users = await _usernames(db, {uid for uid in (run.owner_id, run.assignee_id) if uid})
+    return _run_json(
+        run, project.name if project else None, users.get(run.owner_id), users.get(run.assignee_id)
+    )
+
+
+@router.patch("/{run_id}")
+async def update_training(
+    run_id: int, payload: UpdateTrainingRequest, db: DbSession, user: CurrentUser
+) -> dict:
+    run = await _get_visible_run(db, user, run_id)
+    _require_run_owner(run, user)
+    fields = payload.model_dump(exclude_unset=True)
+    result = {}
+    if "assignee_id" in fields:
+        result["assignee"] = None
+        if payload.assignee_id is not None:
+            username = await db.scalar(
+                select(User.username)
+                .where(User.id == payload.assignee_id, User.is_active.is_(True))
+                .with_for_update(read=True, key_share=True)
+            )
+            if not username:
+                raise api_error(status.HTTP_400_BAD_REQUEST, "engine.assignee_not_found")
+            result["assignee"] = {"id": payload.assignee_id, "username": username}
+    if "name" in fields:
+        result["name"] = fields["name"]
+    updated = await db.scalar(
+        update(TrainingRun).where(TrainingRun.id == run_id).values(**fields).returning(TrainingRun.id)
+    )
+    if updated is None:
+        raise api_error(status.HTTP_404_NOT_FOUND, "training.not_found")
+    await db.commit()
+    return result
 
 
 @router.post("/{run_id}/cancel")
@@ -490,7 +542,8 @@ async def cancel_training(run_id: int, db: DbSession, user: CurrentUser) -> dict
         await training.cancel_run(db, run)
     except training.TrainingError as exc:
         raise api_error_from(409, exc) from exc
-    return _run_json(run)
+    users = await _usernames(db, {run.assignee_id} if run.assignee_id else set())
+    return _run_json(run, assignee_name=users.get(run.assignee_id))
 
 
 @router.get("/{run_id}/log", response_class=PlainTextResponse)

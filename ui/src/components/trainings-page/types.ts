@@ -37,6 +37,7 @@ export interface TrainingRun {
     weights_ref: string | null;
     dataset_id: number | null;
     owner_id: number | null;
+    assignee: { id: number; username: string } | null;
     created_at: string;
     started_at: string | null;
     ended_at: string | null;

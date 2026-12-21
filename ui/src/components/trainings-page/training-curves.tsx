@@ -12,11 +12,7 @@ import { TrainingCurves } from './types';
 
 interface Props {
     curves: TrainingCurves;
-    /**
-     * 当前页签是不是这一页。chart.js 在**隐藏**的容器里创建时拿到的尺寸是 0，
-     * 于是画布只按创建那一刻的宽度铺开（表现为「曲线只画了一半 / 挤在一条窄带里」）。
-     * 所以切到曲线页时要调一次 resize()。
-     */
+    // 仅在曲线区域可见时更新图表。
     active?: boolean;
 }
 
@@ -42,7 +38,7 @@ export default function TrainingCurvesComponent(props: Readonly<Props>): JSX.Ele
 
     const hasData = curves.epochs.length > 0;
 
-    // 页签从隐藏变为可见时重新量一次尺寸（原因见 Props.active 的注释）
+    // 曲线重新进入视口时同步画布尺寸。
     useEffect(() => {
         if (active) {
             chartRef.current?.resize();

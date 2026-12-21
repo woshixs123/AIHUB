@@ -95,7 +95,7 @@ def older(project_id):
     )
 
 
-async def remove(db, run, *, automatic):
+async def remove(db, run, *, automatic, stats: reclaim.CleanupStats | None = None):
     if automatic and not settings.training_retention_enabled:
         return "disabled"
     rid, project = run.id, run.project_id
@@ -131,7 +131,7 @@ async def remove(db, run, *, automatic):
             .limit(1)
         )
         if not shared:
-            await reclaim.cleanup_run_export(db, current, wait_seconds=0, commit=False)
+            await reclaim.cleanup_run_export(db, current, wait_seconds=0, commit=False, stats=stats)
             if current.dataset_id:
                 return "export"
     await db.execute(
@@ -143,11 +143,13 @@ async def remove(db, run, *, automatic):
     await db.delete(current)
     await db.commit()
     logger.info("Removed training project=%s id=%s automatic=%s", project, rid, automatic)
-    await retry_directory(db, rid)
+    freed = await retry_directory(db, rid)
+    if stats is not None:
+        stats.freed_bytes += freed
     return None
 
 
-async def prune_project(project_id):
+async def prune_project(project_id, *, stats: reclaim.CleanupStats | None = None):
     if not settings.training_retention_enabled:
         return 0
     removed = 0
@@ -163,7 +165,7 @@ async def prune_project(project_id):
                 if not run:
                     batch_removed += 1
                     continue
-                reason = await remove(db, run, automatic=True)
+                reason = await remove(db, run, automatic=True, stats=stats)
                 if reason:
                     logger.info("Skipped project=%s run=%s reason=%s", project_id, rid, reason)
                 else:

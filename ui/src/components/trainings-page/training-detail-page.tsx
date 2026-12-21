@@ -60,50 +60,78 @@ export default function TrainingDetailPage(): JSX.Element {
         }
     }, [id, t]);
 
+    const mergeUpdate = useCallback((update: TrainingRun) => {
+        setRun((previous) => previous?.id === update.id ? {
+            ...update, owner: previous.owner, project_name: previous.project_name,
+        } : previous);
+    }, []);
+
     useEffect(() => {
         setLoading(true);
         setNotFound(false);
-        void loadRun();
-    }, [loadRun]);
-
-    useEffect(() => {
+        setRun(null);
+        // Read once after the stream is subscribed, with a fallback if SSE is unavailable.
+        let started = false;
+        const refresh = (): void => {
+            if (document.hidden) return;
+            void loadRun(started);
+            started = true;
+        };
+        const deadline = window.setTimeout(refresh, 500);
         const unsubscribe = subscribe<{
             kind: string;
             id?: number;
             run?: TrainingRun;
         }>('/api/stream/trainings', user?.id ?? 0, (event) => {
             if (document.hidden) return;
-            if (event.kind === 'snapshot' || event.kind === 'resync') {
-                void loadRun(true);
-            } else if (event.kind === 'deleted' && event.id === id) {
+            if (event.kind === 'snapshot') {
+                window.clearTimeout(deadline);
+                refresh();
+            } else if (event.kind === 'revoked' || (event.kind === 'deleted' && event.id === id)) {
+                window.clearTimeout(deadline);
                 requestVersion.current += 1;
+                setLoading(false);
                 setRun(null);
                 setNotFound(true);
             } else if (event.run?.id === id) {
-                setRun(event.run);
+                mergeUpdate(event.run);
             }
-        }, () => { if (!document.hidden) void loadRun(true); });
-        const onVisibilityChange = (): void => {
-            if (!document.hidden) void loadRun(true);
-        };
-        document.addEventListener('visibilitychange', onVisibilityChange);
+        }, refresh);
         return () => {
+            window.clearTimeout(deadline);
+            requestVersion.current += 1;
             unsubscribe();
-            document.removeEventListener('visibilitychange', onVisibilityChange);
         };
-    }, [id, loadRun, user?.id]);
+    }, [id, loadRun, mergeUpdate, user?.id]);
 
     const cancelRun = useCallback(async (current: TrainingRun) => {
         try {
             const response = await core.server.request(`/api/trainings/${current.id}/cancel`, {
                 method: 'POST',
             }) as { data?: TrainingRun };
-            if (response.data) setRun(response.data);
+            if (response.data) mergeUpdate(response.data);
             message.success(t('The training has been cancelled'));
         } catch (error) {
             message.error((error as Error).message);
         }
-    }, [t]);
+    }, [mergeUpdate, t]);
+
+    const renameRun = useCallback(async (value: string) => {
+        const name = value.trim();
+        if (!run || name === run.name) return;
+        if (!name) {
+            notification.error({ message: t('Training name cannot be empty') });
+            return;
+        }
+        try {
+            const response = await core.server.request(`/api/trainings/${run.id}`, {
+                method: 'PATCH', data: { name },
+            }) as { data: { name: string } };
+            setRun((current) => current?.id === run.id ? { ...current, name: response.data.name } : current);
+        } catch (error) {
+            notification.error({ message: t('Could not rename the training'), description: (error as Error).message });
+        }
+    }, [run, t]);
 
     const deleteRun = useCallback((current: TrainingRun) => {
         Modal.confirm({
@@ -142,8 +170,13 @@ export default function TrainingDetailPage(): JSX.Element {
     const canManage = !!user?.isStaff || (run.owner_id != null && run.owner_id === user?.id);
     return (
         <TrainingDetailPanel
+            key={run.id}
             userId={user?.id ?? 0}
+            onRename={renameRun}
             run={run}
+            onAssigned={(runId, assignee) => setRun((current) => (
+                current?.id === runId ? { ...current, assignee } : current
+            ))}
             onCancel={cancelRun}
             onDelete={deleteRun}
             onDownloadWeights={downloadWeights}

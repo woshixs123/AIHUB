@@ -7,12 +7,12 @@ import logging
 from contextlib import suppress
 
 import asyncpg
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.engine import make_url
 
 from app.core.config import settings
 from app.db.base import async_session_factory
-from app.models import Project, TrainingRun
+from app.models import Project, TrainingRun, User
 from app.services import training
 from app.services.training_log import tail_log
 
@@ -179,12 +179,18 @@ class Hub:
                 project_id, owner = msg["project"], msg["owner"]
                 data = encode(kind, id=ident)
             else:
-                run = await db.get(TrainingRun, ident)
-                if not run:
+                row = (await db.execute(
+                    select(TrainingRun, User.username)
+                    .outerjoin(User, User.id == TrainingRun.assignee_id)
+                    .where(TrainingRun.id == ident)
+                )).first()
+                if not row:
                     return  # the delete notification follows
+                run, assignee = row
                 project_id, owner = run.project_id, run.owner_id
                 data = encode(
-                    kind, id=ident, run=_run_json(run), version=run.updated_at.isoformat()
+                    kind, id=ident, run=_run_json(run, assignee_name=assignee),
+                    version=run.updated_at.isoformat(),
                 )
             audience = {owner}
             if project_id:

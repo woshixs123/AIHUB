@@ -159,6 +159,13 @@ async def test_owned_download_cleanup(db_session, tmp_path, monkeypatch):
     )
     db_session.add(ds)
     await db_session.commit()
-    await maintenance.archives(db_session)
+    (folder / "labels.txt").write_bytes(b"label")
+    monkeypatch.setattr(settings, "storage_cleanup_apply", False)
+    _, freed, detail = await maintenance.archives(db_session)
+    assert not archive.exists() and folder.exists()
+    assert freed == 2 and "预览" in detail
+    monkeypatch.setattr(settings, "storage_cleanup_apply", True)
+    _, freed, detail = await maintenance.archives(db_session)
+    assert freed == 5 and not detail
     assert not archive.exists() and not folder.exists()
     assert await db_session.get(Dataset, ds.id) is None

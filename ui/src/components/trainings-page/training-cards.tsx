@@ -8,19 +8,15 @@ import { Row, Col } from 'antd/lib/grid';
 import Pagination from 'antd/lib/pagination';
 import dimensions from 'utils/dimensions';
 import { TrainingsQuery } from 'reducers';
-import TrainingItem from './training-item';
+import TrainingItem, { TrainingActions } from './training-item';
 import { TrainingRun } from './types';
 
-interface Props {
+interface Props extends Omit<TrainingActions, 'run' | 'canManage'> {
     query: TrainingsQuery;
     runs: TrainingRun[];
     totalCount: number;
     onChangePage: (page: number, pageSize: number) => void;
     onOpen: (run: TrainingRun) => void;
-    onCancel: (run: TrainingRun) => void;
-    onDownloadWeights: (run: TrainingRun) => void;
-    onDownloadOnnx: (run: TrainingRun) => void;
-    onDelete: (run: TrainingRun) => void;
     // 能否停止 / 删除这一条：发起人本人或管理员（见 trainings-page.tsx 的 canManageRun）
     canManageRun: (run: TrainingRun) => boolean;
 }

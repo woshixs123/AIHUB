@@ -74,17 +74,13 @@ export interface AdminPage<T> {
 
 export interface AdminTaskState {
     duration_ms?: number;
-    count?: number;
+    interval_seconds?: number;
     next_run_at?: string | null;
     freed_bytes?: number;
-    runs?: number;
     last_run_at?: string | null;
     ok?: boolean;
     /** 已成文的字符串（多为异常信息），原样显示，兼容旧版本后端 */
     detail?: string;
-    /** 结构化文案：前端用 t(detail_key, detail_params) 渲染（如「清理 12 条」） */
-    detail_key?: string;
-    detail_params?: Record<string, unknown>;
     schedule?: string;
 }
 
@@ -114,7 +110,7 @@ export interface SystemMetrics {
         disk_used?: number;
         [name: string]: number | string | undefined;
     };
-    peaks: Record<string, Record<string, { value: number; at: string }>>;
+    peaks: Record<string, Record<string, { value: number; at: string; used?: number; total?: number }>>;
     diagnostics: { loop_lag_ms: number | null; log_read_bytes: number; task_ms: Record<string, number> };
 }
 

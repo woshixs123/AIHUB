@@ -18,7 +18,7 @@ import { useUpdateEffect } from 'utils/hooks';
 const core = getCore();
 
 interface Props {
-    value: User | null;
+    value: Pick<User, 'id' | 'username'> | null;
     username?: string;
     className?: string;
     onSelect: (user: User | null) => void;
@@ -128,11 +128,13 @@ export default function UserSelector(props: Readonly<Props>): JSX.Element {
     const handleSelect = (_value: SelectValue): void => {
         if (_value === 'RESET_ASSIGNEE') {
             onSelect(null);
-            setSearchPhrase('');
+            setSearchPhrase(value?.username || '');
         } else {
             const user = _value ? users.filter((_user) => _user.id === +_value)[0] : null;
             if ((user?.id || null) !== (value?.id || null)) {
                 onSelect(user);
+                // Keep the saved value until the server confirms the change.
+                setSearchPhrase(value?.username || '');
             }
         }
     };
@@ -146,7 +148,7 @@ export default function UserSelector(props: Readonly<Props>): JSX.Element {
                 }
             });
         }
-    }, [value]);
+    }, [value?.id, value?.username]);
 
     useEffect(() => {
         if (value) {
@@ -154,7 +156,7 @@ export default function UserSelector(props: Readonly<Props>): JSX.Element {
         } else {
             setSearchPhrase('');
         }
-    }, [value]);
+    }, [value?.id, value?.username]);
 
     const combinedClassName = className ? `${className} cvat-user-search-field` : 'cvat-user-search-field';
     return (

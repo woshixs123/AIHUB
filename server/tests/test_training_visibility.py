@@ -34,7 +34,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
-from app.api.v1 import projects, trainings
+from app.api.v1 import projects, trainings, users
 from app.core.config import settings
 from app.db.base import get_db
 from app.models import Project, TrainingRun, User
@@ -101,6 +101,7 @@ async def harness(tmp_path, monkeypatch, db_session: AsyncSession) -> AsyncItera
     app = FastAPI()
     app.include_router(trainings.router)
     app.include_router(projects.router)
+    app.include_router(users.router)
 
     async def _db() -> AsyncIterator[AsyncSession]:
         yield session
@@ -125,6 +126,30 @@ async def harness(tmp_path, monkeypatch, db_session: AsyncSession) -> AsyncItera
 # --------------------------------------------------------------------------- #
 # 1) 项目还在：按项目可见性
 # --------------------------------------------------------------------------- #
+
+
+async def test_rename_training_only_changes_name(harness: Harness) -> None:
+    run = await harness.add_run(harness.project.id, status="running", phase="training")
+    url = f"/trainings/{run.id}"
+    response = await harness.client.patch(url, json={"name": "  镜片分割  "})
+    assert response.status_code == 200
+    assert response.json() == {"name": "镜片分割"}
+    await harness.session.refresh(run)
+    assert (run.name, run.status, run.phase) == ("镜片分割", "running", "training")
+    for invalid in ({"name": " "}, {"name": "a" * 129}, {"name": "bad\nname"},
+                    {"name": "test", "status": "finished"}):
+        assert (await harness.client.patch(url, json=invalid)).status_code == 422
+    assert (await harness.client.get(url)).json()["name"] == "镜片分割"
+
+
+async def test_rename_training_permissions(harness: Harness) -> None:
+    run = await harness.add_run(harness.project.id)
+    url = f"/trainings/{run.id}"
+    for role, expected in (("member", 403), ("stranger", 404), ("admin", 200)):
+        harness.as_user(role)
+        response = await harness.client.patch(url, json={"name": role})
+        assert response.status_code == expected
+    assert (await harness.client.get(url)).json()["name"] == "admin"
 
 
 async def test_owner_sees_own_run(harness: Harness) -> None:
@@ -331,3 +356,53 @@ async def test_create_run_on_deleted_project_raises_business_error(
     assert await harness.session.scalar(
         select(func.count()).select_from(TrainingRun).where(TrainingRun.name == "race")
     ) == 0
+
+
+async def test_training_assignee_is_notification_only(harness: Harness):
+    run = await harness.add_run(harness.project.id)
+    url = f"/trainings/{run.id}"
+    other = harness.users["stranger"]
+    target = {"id": other.id, "username": other.username}
+    response = await harness.client.patch(url, json={"assignee_id": other.id, "name": "new"})
+    assert response.json() == {"name": "new", "assignee": target}
+    # The harness reuses one identity map across requests. Read back the persisted row.
+    await harness.session.refresh(run)
+    assert run.assignee_id == other.id
+    assert (await harness.client.get(url)).json()["assignee"] == target
+    assert (await harness.list_runs())[0]["assignee"] == target
+    harness.as_user("stranger")
+    assert await harness.list_runs() == []
+    for path in ("", "/log/tail", "/weights", "/metrics", "/onnx"):
+        assert (await harness.client.get(url + path)).status_code == 404
+    harness.as_user("member")
+    assert (await harness.client.patch(url, json={"assignee_id": None})).status_code == 403
+    harness.as_user("admin")
+    assert (await harness.client.patch(url, json={"assignee_id": None})).json() == {"assignee": None}
+    await harness.session.refresh(run)
+    assert run.assignee_id is None
+    assert (await harness.client.get(url)).json()["name"] == "new"
+    for invalid in ({}, {"name": None}, {"assignee_id": False}, {"assignee_id": -1}):
+        assert (await harness.client.patch(url, json=invalid)).status_code == 422
+    other.is_active = False
+    await harness.session.commit()
+    for uid in (other.id, 2**62):
+        assert (await harness.client.patch(url, json={"assignee_id": uid})).status_code == 400
+
+
+async def test_training_assignee_deleted_and_selector_scope(harness: Harness):
+    harness.as_user("admin")
+    users = harness.users
+    member = users["member"]
+    run = await harness.add_run(harness.project.id, assignee_id=member.id)
+    users["stranger"].is_active = False
+    await harness.session.commit()
+    matches = (await harness.client.get("/users?search=VIS-&limit=1&is_active=true")).json()
+    assert len(matches["results"]) == 1 and matches["count"] == 3
+    single = (await harness.client.get(f"/users?id={member.id}")).json()
+    assert single["count"] == 1 and single["results"][0]["username"] == member.username
+    harness.as_user("owner")
+    assert (await harness.client.get(f"/users?id={member.id}")).json()["results"] == []
+    await harness.session.delete(member)
+    await harness.session.commit()
+    await harness.session.refresh(run)
+    assert run.assignee_id is None

@@ -59,7 +59,16 @@ from app.schemas.admin import (
     AdminUserUpdate,
 )
 from app.schemas.common import Page
-from app.services import audit, mail_template, mailer, system_settings, task_state
+from app.services import (
+    audit,
+    mail_template,
+    mailer,
+    maintenance,
+    request_cleanup,
+    system_settings,
+    task_state,
+    uploads,
+)
 from app.services.system_monitor import monitor
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -124,17 +133,20 @@ _TASK_NAMES = ("training_watch", "request_cleanup", "export_cache_cleanup", "sto
 
 
 def _background_tasks() -> dict[str, dict]:
-    """三个常驻/定时任务的心跳快照。
-
-    抽出来给 ``/overview`` 和 ``/tasks`` 共用：前端概览页每 5 秒轮询的只有这一块，
-    没必要连带重查 8 个表的 count 和磁盘用量（``/overview`` 每次都查，比较贵）。
-    """
+    """与系统 SSE 共用的轻量心跳快照，不查询业务表。"""
     tasks = task_state.snapshot()
-    # 三个循环即使一次都没跑过也要列出来，否则重启后页面上会"少一项"
+    # 未运行的任务也显示调度规则。
     for name in _TASK_NAMES:
         tasks.setdefault(name, {})
-    # 导出缓存清理是 cron 语义（0 点 / 12 点），把时刻告诉前端，避免误解成"没在跑"
-    tasks["export_cache_cleanup"]["schedule"] = translate("admin.cache_cleanup_schedule")
+    tasks["request_cleanup"]["interval_seconds"] = request_cleanup.CLEANUP_INTERVAL
+    tasks["upload_cleanup"]["interval_seconds"] = uploads.CLEANUP_INTERVAL
+    tasks["image_cleanup"].setdefault("interval_seconds", int(maintenance.HALF_HOUR.total_seconds()))
+    for name, key in (
+        ("export_cache_cleanup", "admin.cache_cleanup_schedule"),
+        ("storage_reclaim", "admin.storage_schedule"),
+        ("image_scan", "admin.scan_schedule"),
+    ):
+        tasks[name]["schedule"] = translate(key)
     return tasks
 
 

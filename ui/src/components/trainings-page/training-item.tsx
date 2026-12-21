@@ -19,7 +19,13 @@ import Card from 'antd/lib/card';
 import Text from 'antd/lib/typography/Text';
 import Progress from 'antd/lib/progress';
 import Button from 'antd/lib/button';
-import Dropdown from 'antd/lib/dropdown';
+import Dropdown, { DropdownProps } from 'antd/lib/dropdown';
+import type { MenuProps } from 'antd/lib/menu';
+import notification from 'antd/lib/notification';
+import { getCore, User } from 'cvat-core-wrapper';
+import { useDropdownEditField } from 'utils/hooks';
+import { CVATMenuEditLabel } from 'components/common/cvat-menu-edit-label';
+import UserSelector from 'components/task-page/user-selector';
 import { Col, Row } from 'antd/lib/grid';
 import { MoreOutlined } from '@ant-design/icons';
 import { BaseType } from 'antd/lib/typography/Base';
@@ -131,10 +137,10 @@ function constructTimestamps(run: TrainingRun): JSX.Element {
     }
 }
 
-interface Props {
+export interface TrainingActions {
     run: TrainingRun;
-    onOpen: (run: TrainingRun) => void;
     onCancel: (run: TrainingRun) => void;
+    onAssigned: (id: number, assignee: TrainingRun['assignee']) => void;
     onDownloadWeights: (run: TrainingRun) => void;
     onDownloadOnnx: (run: TrainingRun) => void;
     onDelete: (run: TrainingRun) => void;
@@ -142,11 +148,78 @@ interface Props {
     canManage: boolean;
 }
 
+export function useTrainingMenu(props: Readonly<TrainingActions>) {
+    const { dropdownOpen, editField, startEditField, stopEditField, onOpenChange, onMenuClick } = useDropdownEditField();
+    const { run, onCancel, onDownloadWeights, onDownloadOnnx, onDelete, canManage } = props;
+    const active = isActive(run);
+    const pending = React.useRef<number | null>();
+    const assign = async (user: User | null): Promise<void> => {
+        stopEditField();
+        const id = user?.id ?? null;
+        if (!canManage || (run.assignee?.id ?? null) === id || pending.current === id) return;
+        pending.current = id;
+        try {
+            const response = await getCore().server.request(`/api/trainings/${run.id}`, {
+                method: 'PATCH', data: { assignee_id: id },
+            }) as { data: Pick<TrainingRun, 'assignee'> };
+            if (pending.current === id) props.onAssigned(run.id, response.data.assignee);
+        } catch (error) {
+            notification.error({
+                message: i18n.t('Could not update the training assignee'),
+                description: (error as Error).message,
+            });
+        } finally {
+            if (pending.current === id) pending.current = undefined;
+        }
+    };
+    const items: MenuProps['items'] = editField && canManage ? [{
+        key: 'assignee-selector',
+        label: <UserSelector value={run.assignee} onSelect={assign} />,
+    }] : [
+        {
+            key: 'weights',
+            label: i18n.t('Download pt'),
+            disabled: !run.has_weights,
+            onClick: () => onDownloadWeights(run),
+        },
+        {
+            key: 'onnx',
+            label: i18n.t('Download onnx'),
+            disabled: run.status !== 'finished',
+            onClick: () => onDownloadOnnx(run),
+        },
+        {
+            key: 'edit_assignee',
+            label: <CVATMenuEditLabel>{i18n.t('Assignee')}</CVATMenuEditLabel>,
+            disabled: !canManage,
+            onClick: () => startEditField('assignee'),
+        },
+        { type: 'divider' },
+        {
+            key: active ? 'cancel' : 'delete',
+            label: active ? i18n.t('Cancel') : i18n.t('Delete'),
+            danger: !active,
+            disabled: !canManage || (active && ['stopping', 'finalizing'].includes(run.phase)),
+            onClick: () => (active ? onCancel(run) : onDelete(run)),
+        },
+    ];
+    const dropdown: DropdownProps = {
+        destroyPopupOnHide: true,
+        trigger: ['click'],
+        open: dropdownOpen,
+        onOpenChange,
+        menu: { selectable: false, className: 'cvat-project-actions-menu', items, onClick: onMenuClick },
+    };
+    return { dropdown, assign: canManage ? assign : undefined };
+}
+
+interface Props extends TrainingActions {
+    onOpen: (run: TrainingRun) => void;
+}
+
 export default function TrainingItem(props: Readonly<Props>): JSX.Element {
-    const {
-        run, onOpen, onCancel, onDownloadWeights, onDownloadOnnx, onDelete,
-        canManage,
-    } = props;
+    const { run, onOpen } = props;
+    const { dropdown } = useTrainingMenu(props);
     const { t } = useTranslation();
 
     const cancelled = run.status === 'failed' && run.cancelled;
@@ -158,28 +231,6 @@ export default function TrainingItem(props: Readonly<Props>): JSX.Element {
     const percent = run.status === 'finished' ? 100 : Math.round((run.progress || 0) * 100);
     const percentProgress = (run.status === 'failed' || !percent) ? '' : `${percent.toFixed(2)}%`;
     const taskLabel = TASK_LABEL[run.config.task ?? 'detect'] ?? TASK_LABEL.detect;
-
-    const menuItems = [
-        {
-            key: 'weights',
-            label: t('Download pt'),
-            disabled: !run.has_weights,
-            onClick: () => onDownloadWeights(run),
-        },
-        {
-            key: 'onnx',
-            label: t('Download onnx'),
-            disabled: run.status !== 'finished',
-            onClick: () => onDownloadOnnx(run),
-        },
-        {
-            key: active ? 'cancel' : 'delete',
-            label: active ? t('Cancel') : t('Delete'),
-            danger: !active,
-            disabled: !canManage || (active && ['stopping', 'finalizing'].includes(run.phase)),
-            onClick: () => (active ? onCancel(run) : onDelete(run)),
-        },
-    ];
 
     return (
         <Card className='cvat-training-row' hoverable onClick={() => onOpen(run)}>
@@ -248,11 +299,8 @@ export default function TrainingItem(props: Readonly<Props>): JSX.Element {
                                 </Col>
                             </Row>
                         </Col>
-                        <Col span={3} className='cvat-training-row-actions'>
-                            <Dropdown
-                                trigger={['click']}
-                                menu={{ items: menuItems }}
-                            >
+                        <Col span={3} className='cvat-training-row-actions' onClick={(event) => event.stopPropagation()}>
+                            <Dropdown {...dropdown}>
                                 <Button
                                     type='link'
                                     size='middle'

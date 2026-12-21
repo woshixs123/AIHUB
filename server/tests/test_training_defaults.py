@@ -343,7 +343,7 @@ async def test_member_can_read_log_but_not_cancel(harness: Harness) -> None:
 
     cancel = await harness.client.post(f"/trainings/{run.id}/cancel")
     assert cancel.status_code == 403
-    assert cancel.json()["detail"] == "只有该训练的发起人或管理员可以停止或删除它"
+    assert cancel.json()["detail"] == "只有该训练的发起人或管理员可以改名、指派、停止或删除它"
 
 
 async def test_member_cannot_delete_run(harness: Harness) -> None:

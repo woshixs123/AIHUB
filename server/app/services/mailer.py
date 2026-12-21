@@ -19,8 +19,13 @@ import smtplib
 from datetime import datetime
 from email.message import EmailMessage
 from email.utils import formataddr
+from html import escape, unescape
+
+from sqlalchemy import select
 
 from app.core.i18n import LocalizedError, get_locale, translate
+from app.db.base import async_session_factory
+from app.models import User
 from app.services import mail_template, system_settings
 
 logger = logging.getLogger(__name__)
@@ -205,7 +210,9 @@ def render_mail(
     locale = locale or get_locale()
     subject_tpl, body_tpl = _template_parts(cfg, name, locale)
     merged = {**_base_variables(cfg), **variables}
-    subject = mail_template.render(subject_tpl, merged).replace("\n", " ").strip()
+    subject = " ".join(mail_template.render(subject_tpl, merged).splitlines()).strip()
+    if name == "training_finished":
+        merged = {key: escape(str(value)) for key, value in merged.items()}
     html = mail_template.render(body_tpl, merged)
     return subject, html
 
@@ -219,6 +226,45 @@ def plain_text(html: str) -> str:
     text = re.sub(r"<[^>]+>", "", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
+
+
+def _training_duration(seconds: int | None, locale: str) -> str:
+    if seconds is None:
+        return "—"
+    hours, rest = divmod(max(0, seconds), 3600)
+    minutes, seconds = divmod(rest, 60)
+    labels = ("h", "min", "s") if locale == "en" else ("小时", "分", "秒")
+    parts = [
+        f"{value} {label}" for value, label in zip((hours, minutes, seconds), labels, strict=True)
+        if value
+    ]
+    return " ".join(parts) or f"0 {labels[-1]}"
+
+
+async def send_training_finished(
+    *, assignee_id: int, name: str, epoch: int | None, epochs: int | None,
+    seconds: int | None, locale: str,
+) -> None:
+    # Release the connection before SMTP. Never look up the run after retention may have removed it.
+    async with async_session_factory() as db:
+        recipient = (await db.execute(
+            select(User.username, User.email).where(User.id == assignee_id, User.is_active.is_(True))
+        )).first()
+        if not recipient or not (to := (recipient.email or "").strip()):
+            return
+        cfg = await system_settings.load(db)
+    resolved = resolve_config(cfg)
+    if not resolved["configured"]:
+        return
+    subject, html = render_mail(cfg, "training_finished", {
+        "username": recipient.username,
+        "email": to,
+        "training_name": name,
+        "epoch": epoch if epoch is not None else "—",
+        "epochs": epochs if epochs is not None else "—",
+        "duration": _training_duration(seconds, locale),
+    }, locale)
+    await _deliver(resolved, to, subject, html, unescape(plain_text(html)))
 
 
 async def send_test(db, to: str, locale: str | None = None) -> None:

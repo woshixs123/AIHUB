@@ -47,37 +47,30 @@ def test_background_tasks_does_not_pollute_snapshot():
     assert task_state.TASKS == {}, f"快照被污染: {task_state.TASKS}"
 
 
-def test_background_tasks_reflects_heartbeat():
+def test_background_tasks_reflect_only_latest_heartbeat():
     task_state.TASKS.clear()
-    task_state.mark("training_watch", detail="")
+    task_state.mark("training_watch", duration_ms=32, interval_seconds=5)
+    task_state.mark("training_watch", duration_ms=2, interval_seconds=60)
     tasks = admin._background_tasks()
-    assert tasks["training_watch"]["runs"] == 1
     assert tasks["training_watch"]["last_run_at"]
+    assert tasks["training_watch"]["duration_ms"] == 2
+    assert tasks["training_watch"]["interval_seconds"] == 60
+    assert tasks["request_cleanup"]["interval_seconds"] == 600
+    assert tasks["image_cleanup"]["interval_seconds"] == 1800
+    assert tasks["upload_cleanup"]["interval_seconds"] == 3600
+    assert "02:00" in tasks["storage_reclaim"]["schedule"]
+    assert "03:00" in tasks["image_scan"]["schedule"]
+    assert all("runs" not in state and "count" not in state for state in tasks.values())
     task_state.TASKS.clear()
 
 
-def test_structured_detail_replaces_free_text():
-    """阶段 7：请求清理的 detail 改由前端 t() 渲染，后端只给 key + 参数。
-
-    旧的成文 detail（异常信息等）仍要能原样保留 —— 前端会直接显示它。
-    """
+def test_failed_cleanup_does_not_reuse_previous_results():
     task_state.TASKS.clear()
-    task_state.mark("request_cleanup", detail="清理 3 条")
-    assert task_state.TASKS["request_cleanup"]["detail"] == "清理 3 条"
-
-    task_state.mark(
-        "request_cleanup",
-        detail_key="admin.request_cleanup_detail",
-        detail_params={"count": 3},
-    )
-    item = task_state.TASKS["request_cleanup"]
-    assert item["detail_key"] == "admin.request_cleanup_detail"
-    assert item["detail_params"] == {"count": 3}
-    # 切换成结构化后不能同时留着上一轮的成文 detail（否则前端不知道该显示哪个）
-    assert "detail" not in item
-
-    task_state.mark("request_cleanup", ok=False, detail="boom")
-    item = task_state.TASKS["request_cleanup"]
-    assert item["detail"] == "boom"
-    assert "detail_key" not in item and "detail_params" not in item
+    task_state.mark("image_cleanup", freed_bytes=128, duration_ms=7)
+    assert admin._background_tasks()["image_cleanup"]["freed_bytes"] == 128
+    task_state.mark("image_cleanup", ok=False, detail="boom", interval_seconds=60)
+    item = admin._background_tasks()["image_cleanup"]
+    assert item["detail"] == "boom" and not item["ok"]
+    assert item["interval_seconds"] == 60
+    assert "duration_ms" not in item and "freed_bytes" not in item
     task_state.TASKS.clear()

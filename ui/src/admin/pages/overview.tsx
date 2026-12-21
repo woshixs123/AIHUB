@@ -56,7 +56,7 @@ const TASK_LABELS: Record<string, string> = {
 };
 
 function bytes(value: number): string {
-    const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
     let size = value;
     let unit = 0;
     while (size >= 1024 && unit < units.length - 1) {
@@ -64,6 +64,10 @@ function bytes(value: number): string {
         unit += 1;
     }
     return `${size.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
+}
+
+function capacity(value: number): string {
+    return (value / 1024 ** 3).toFixed(1) + ' GB';
 }
 
 function formatTime(value?: string | null): string {
@@ -192,8 +196,8 @@ function ResourcePanel({ data, samples }: ResourceState) {
                     const value = typeof raw === 'number' ? raw : null;
                     const temperature = key === 'gpu_temp';
                     const group = key.split('_')[0];
-                    const total = current[group + '_total'];
-                    const used = current[group + '_used'];
+                    const total = live ? current[group + '_total'] : peak?.total;
+                    const used = live ? current[group + '_used'] : peak?.used;
                     return (
                         <div key={key} className='grid min-w-0 grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1'>
                             <dt className='col-start-2 flex items-center gap-2 self-end text-sm font-medium'>
@@ -204,11 +208,11 @@ function ResourcePanel({ data, samples }: ResourceState) {
                                 <MetricRing value={value} temperature={temperature} period={period} />
                             </dd>
                             <dd className='col-start-2 min-w-0 self-start text-xs tabular-nums text-muted-foreground'>
-                                {peak && formatTime(peak.at)}
-                                {live && !temperature && typeof total === 'number' && typeof used === 'number'
-                                    && <div>{bytes(used)} / {bytes(total)}</div>}
+                                {typeof total === 'number' && typeof used === 'number'
+                                    && <div>{capacity(used)} / {capacity(total)}</div>}
+                                {peak && <div>{formatTime(peak.at)}</div>}
                                 {live && key === 'disk_pct' && current.disk_free != null
-                                    && <div>{t('{{amount}} free', { amount: bytes(current.disk_free) })}</div>}
+                                    && <div>{t('{{amount}} free', { amount: capacity(current.disk_free) })}</div>}
                                 {live && value != null && (
                                     <div className={'max-w-40 ' + color}>
                                         <Trend samples={samples} metric={key} />
@@ -284,7 +288,23 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
 
     // 轮询结果优先；用户点「刷新」后 overview 变了会重置回 null，改用新快照
     const tasks = liveTasks ?? overview.tasks;
-    const rows = Object.entries(tasks).map(([key, state]) => ({ key, state }));
+    const rows = Object.entries(tasks).map(([key, state]) => {
+        const details: string[] = [];
+        const { duration_ms: ms, freed_bytes: freed, interval_seconds: interval } = state;
+        if (ms != null) {
+            const elapsed = ms < 1000 ? ms + ' ms' : t('{{seconds}} s', { seconds: (ms / 1000).toFixed(1) });
+            details.push(t('Elapsed time') + ' ' + elapsed);
+        }
+        if (freed != null) details.push(t('Freed') + ' ' + bytes(freed));
+        if (state.schedule) details.push(state.schedule);
+        if (interval) {
+            if (interval === 3600) details.push(t('Every hour'));
+            else if (interval >= 600 && interval % 60 === 0) {
+                details.push(t('Every {{minutes}} minutes', { minutes: interval / 60 }));
+            } else details.push(t('Every {{seconds}} seconds', { seconds: interval }));
+        }
+        return { key, state, details: details.join(' · ') };
+    });
 
     return (
         <div className='flex flex-col gap-6'>
@@ -388,7 +408,7 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
                             </TableRow>
                         </TableHeader>
                         <TableBody>
-                            {rows.map(({ key, state }) => (
+                            {rows.map(({ key, state, details }) => (
                                 <TableRow key={key}>
                                     <TableCell className='font-medium'>
                                         {TASK_LABELS[key] ? t(TASK_LABELS[key]) : key}
@@ -401,20 +421,8 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
                                         {formatTime(state.next_run_at)}
                                     </TableCell>
                                     <TableCell className='text-muted-foreground'>
-                                        <div>
-                                            {t('Runs')} {state.runs ?? 0}
-                                            {state.duration_ms != null && (' · ' + state.duration_ms + ' ms')}
-                                            {state.count != null && (' · ' + t('Processed') + ' ' + state.count)}
-                                            {state.freed_bytes != null && (' · ' + t('Freed') + ' ' +
-                                                (state.freed_bytes / 1048576).toFixed(2) + ' MiB')}
-                                        </div>
-                                        {(
-                                            // 结构化文案（如「清理 12 条」）用 t() 渲染；
-                                            // 旧版本后端留下的成文 detail 原样显示
-                                            state.detail_key
-                                                ? t(state.detail_key, state.detail_params)
-                                                : state.detail
-                                        ) || '—'}
+                                        {details || (!state.detail && '—')}
+                                        {state.detail && <div>{state.detail}</div>}
                                     </TableCell>
                                 </TableRow>
                             ))}

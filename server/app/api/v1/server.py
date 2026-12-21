@@ -22,8 +22,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, File, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse
-from sqlalchemy import select,func
-from app.services.workers import lock
+from sqlalchemy import func, select
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import CurrentUser, DbSession, SuperUser
@@ -35,6 +34,7 @@ from app.models import User
 from app.schemas.server import AboutOut, PluginsOut
 from app.services import audit, system_settings, yolo
 from app.services import share as share_service
+from app.services.workers import lock
 from app.services.yolo import FORMAT_EXT
 
 router = APIRouter(tags=["cvat-compat"])
@@ -42,7 +42,7 @@ router = APIRouter(tags=["cvat-compat"])
 # 对外暴露的是 AIHUB 自己的版本号（关于弹窗「服务器版本」、后台概览都读它）。
 # 上游 CVAT 的版本只在注释里标注对照基线（2.84.1-alpha @ e13066f），不对外显示 ——
 # 之前这里写 2.64.0 是为了对齐移植基线，但界面上会误导成「这是 CVAT 2.64.0」。
-VERSION = "0.0.19beta"
+VERSION = "0.0.20beta"
 
 
 def _page(results: list[Any], total: int | None = None) -> dict[str, Any]:

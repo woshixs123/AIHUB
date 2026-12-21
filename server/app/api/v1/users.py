@@ -13,8 +13,8 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, status
-from sqlalchemy import select
+from fastapi import APIRouter, Query, status
+from sqlalchemy import func, or_, select
 
 from app.api.deps import CurrentUser, DbSession
 from app.core.i18n import LocalizedError, api_error, api_error_from
@@ -29,13 +29,30 @@ router = APIRouter(prefix="/users", tags=["users"])
 
 
 @router.get("", response_model=Page[UserOut])
-async def list_users(db: DbSession, current: CurrentUser) -> Page[UserOut]:
+async def list_users(
+    db: DbSession, current: CurrentUser,
+    search: str = "", limit: int | None = Query(None, ge=1, le=100),
+    is_active: bool | None = None, user_id: int | None = Query(None, alias="id"),
+) -> Page[UserOut]:
     stmt = select(User).order_by(User.id)
     # users.rego 的 base_filter：管理员看全部，普通用户只看自己（沙箱态）
     if current.role != "superuser":
         stmt = stmt.where(User.id == current.id)
-    users = list(await db.scalars(stmt))
-    return Page(count=len(users), results=users)
+    if user_id is not None:
+        stmt = stmt.where(User.id == user_id)
+    if is_active is not None:
+        stmt = stmt.where(User.is_active == is_active)
+    if term := search.strip():
+        stmt = stmt.where(or_(
+            User.username.icontains(term, autoescape=True),
+            User.first_name.icontains(term, autoescape=True),
+            User.last_name.icontains(term, autoescape=True),
+        ))
+    if limit is None:
+        users = list(await db.scalars(stmt))
+        return Page(count=len(users), results=users)
+    rows = (await db.execute(stmt.add_columns(func.count().over()).limit(limit))).all()
+    return Page(count=rows[0][1] if rows else 0, results=[row[0] for row in rows])
 
 
 @router.get("/self", response_model=UserOut)

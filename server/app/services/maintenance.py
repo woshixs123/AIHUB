@@ -192,6 +192,7 @@ def zip_paths():
 
 async def archives(db):
     count = freed = 0
+    preview = False
     root = Path(settings.datasets_root)
     for path in await offload(maintenance, zip_paths):
         if not await lock(db, f"zip:{path.name}"):
@@ -264,13 +265,15 @@ async def archives(db):
                 freed += result[1]
                 await db.delete(ds)
         else:
+            preview = True
             logger.info("Preview expired export %s", path)
         await db.commit()
-    return count, freed, ""
+    return count, freed, "过期导出目录仅预览" if preview else ""
 
 
 async def daily(db):
-    count = freed = 0
+    stats = reclaim.CleanupStats()
+    count = 0
     if settings.training_retention_enabled:
         project_id = 0
         while True:
@@ -280,8 +283,7 @@ async def daily(db):
                 break
             project_id = projects[-1]
             for project in projects:
-                count += await retention.prune_project(project)
-    removed = count
+                count += await retention.prune_project(project, stats=stats)
     ids = list(
         await db.scalars(
             select(TrainingRun.id).where(
@@ -292,7 +294,8 @@ async def daily(db):
     for rid in ids:
         run = await db.get(TrainingRun, rid)
         if run and run.status in ("finished", "failed"):
-            await reclaim.cleanup_run_export(db, run, wait_seconds=0)
+            await reclaim.cleanup_run_export(db, run, wait_seconds=0, stats=stats)
+    freed = stats.freed_bytes
     retries = list(
         await db.scalars(text("SELECT run_id FROM cleanup_work WHERE kind='run' AND due<=now()"))
     )
@@ -345,9 +348,7 @@ async def daily(db):
                 logger.info("Preview orphan %s", path)
             count += 1
             await db.commit()
-    legacy = await db.scalar(text("SELECT count(*) FROM datasets WHERE purpose='legacy'"))
-    orphan_mode = "已清理" if settings.storage_cleanup_apply else "仅预览"
-    return count, freed, f"删除训练记录 {removed} 条，孤立目录{orphan_mode}，保留未分类历史导出 {legacy} 条"
+    return count, freed, "" if settings.storage_cleanup_apply else "孤立目录仅预览"
 
 
 def orphan_process(path):
@@ -382,7 +383,7 @@ async def scheduled(name):
         ).one()
         if row.next_run > now:
             await owner.commit()
-            task_state.TASKS.setdefault(name, {"runs": 0})["next_run_at"] = row.next_run.isoformat()
+            task_state.TASKS.setdefault(name, {})["next_run_at"] = row.next_run.isoformat()
             return (row.next_run - now).total_seconds()
         start = time.monotonic()
         deferred = False
@@ -420,8 +421,8 @@ async def scheduled(name):
             next_run=due,
             ok=not overdue,
             detail=("预览 " if preview else "") + detail,
-            count=count,
-            freed_bytes=freed,
+            freed_bytes=None if preview or name == "image_scan" else freed,
+            interval_seconds=int(HALF_HOUR.total_seconds()) if deferred else None,
             duration_ms=round((time.monotonic() - start) * 1000),
         )
         return (due - now).total_seconds()
@@ -429,12 +430,17 @@ async def scheduled(name):
 
 async def loop(name):
     while True:
+        start = time.monotonic()
         try:
             delay = await scheduled(name)
         except Exception as exc:
             logger.exception("Scheduled task %s", name)
-            task_state.mark(name, ok=False, detail=str(exc))
             delay = 60
+            task_state.mark(
+                name, ok=False, detail=str(exc), interval_seconds=delay,
+                duration_ms=round((time.monotonic() - start) * 1000),
+                next_run=datetime.now(UTC) + timedelta(seconds=delay),
+            )
         await asyncio.sleep(max(1, delay))
 
 
