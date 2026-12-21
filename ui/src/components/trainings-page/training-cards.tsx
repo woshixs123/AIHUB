@@ -17,19 +17,17 @@ interface Props {
     totalCount: number;
     onChangePage: (page: number, pageSize: number) => void;
     onOpen: (run: TrainingRun) => void;
-    onLog: (run: TrainingRun) => void;
     onCancel: (run: TrainingRun) => void;
-    onExportOnnx: (run: TrainingRun) => void;
     onDownloadWeights: (run: TrainingRun) => void;
+    onDownloadOnnx: (run: TrainingRun) => void;
     onDelete: (run: TrainingRun) => void;
     // 能否停止 / 删除这一条：发起人本人或管理员（见 trainings-page.tsx 的 canManageRun）
     canManageRun: (run: TrainingRun) => boolean;
-    exportingId: number | null;
 }
 
 export default function TrainingListComponent(props: Readonly<Props>): JSX.Element {
     const {
-        query, runs, totalCount, onChangePage, exportingId, canManageRun, ...handlers
+        query, runs, totalCount, onChangePage, canManageRun, ...handlers
     } = props;
     const { page, pageSize } = query;
 
@@ -41,7 +39,6 @@ export default function TrainingListComponent(props: Readonly<Props>): JSX.Eleme
                         <TrainingItem
                             key={run.id}
                             run={run}
-                            exporting={exportingId === run.id}
                             canManage={canManageRun(run)}
                             {...handlers}
                         />

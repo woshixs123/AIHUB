@@ -1,4 +1,4 @@
-// AIHUB 训练页：顶栏（搜索/排序/筛选/添加）+ 卡片网格 + 详情弹窗。
+// AIHUB 训练列表页：顶栏（搜索/排序/筛选/添加）+ 卡片列表。
 // 改造前是一个 Table + 三个 Modal，见 .workbuddy/tmp/plan-trainings-ui.md。
 
 import './styles.scss';
@@ -19,9 +19,9 @@ import { CombinedState, TrainingsQuery } from 'reducers';
 
 import EmptyListComponent from './empty-list';
 import TopBar from './top-bar';
-import TrainingDetailModal from './training-detail-modal';
 import TrainingCards from './training-cards';
 import { TrainingRun } from './types';
+import { downloadTrainingOnnx } from './download-onnx';
 
 const core = getCore();
 
@@ -56,8 +56,6 @@ function TrainingsPage(): JSX.Element {
     });
     // null = 还没探测完。加载中不渲染任何 GPU 文案，避免首屏闪一下红告警。
     const [gpu, setGpu] = useState<GpuState | null>(null);
-    const [detail, setDetail] = useState<{ id: number; tab: 'overview' | 'curves' | 'log' } | null>(null);
-    const [exportingId, setExportingId] = useState<number | null>(null);
 
     // 分页/搜索/过滤/排序都交给服务端（GET /api/trainings 走 list_query 契约），
     // 前端只保留当前页与总数，不再全量拉取后在内存里 filter/slice。
@@ -183,7 +181,6 @@ function TrainingsPage(): JSX.Element {
                 requestVersion.current += 1;
                 window.clearTimeout(timer);
                 setFetching(false);
-                setDetail(null);
                 setQueue({ waiting: 0, running: null });
                 setRuns([]);
                 setCount(0);
@@ -215,8 +212,6 @@ function TrainingsPage(): JSX.Element {
         }
     }, [fetching, count, updatedQuery.page, updatedQuery.pageSize]);
 
-    const detailRun = detail ? runs.find((run) => run.id === detail.id) ?? null : null;
-
     const cancelRun = useCallback(async (run: TrainingRun) => {
         try {
             await core.server.request(`/api/trainings/${run.id}/cancel`, { method: 'POST' });
@@ -238,7 +233,6 @@ function TrainingsPage(): JSX.Element {
             cancelText: t('Cancel'),
             onOk: async () => {
                 await core.server.request(`/api/trainings/${run.id}`, { method: 'DELETE' });
-                setDetail(null);
                 await fetchRuns(queryRef.current, true);
             },
         });
@@ -254,48 +248,20 @@ function TrainingsPage(): JSX.Element {
         anchor.click();
     }, []);
 
-    const downloadOnnx = useCallback((runId: number) => {
-        const anchor = document.createElement('a');
-        anchor.href = `/api/trainings/${runId}/onnx`;
-        anchor.download = '';
-        anchor.click();
-    }, []);
-
-    const exportOnnx = useCallback(async (run: TrainingRun) => {
-        setExportingId(run.id);
-        try {
-            await core.server.request(`/api/trainings/${run.id}/export?format=onnx`, {
-                method: 'POST',
-            });
-            message.success(t('The model has been exported to onnx'));
-            downloadOnnx(run.id);
-        } catch (error) {
-            message.error((error as Error).message);
-        } finally {
-            setExportingId(null);
-        }
-    }, [downloadOnnx, t]);
-
-    const openDetail = useCallback((run: TrainingRun, tab: 'overview' | 'log' = 'overview') => {
-        setDetail({ id: run.id, tab });
-    }, []);
-
     const content = count ? (
         <TrainingCards
             query={updatedQuery}
             runs={runs}
             totalCount={count}
-            exportingId={exportingId}
             onChangePage={(page: number, pageSize: number) => setQueryAndHistory({
                 ...updatedQuery,
                 page,
                 pageSize,
             })}
-            onOpen={(run) => openDetail(run)}
-            onLog={(run) => openDetail(run, 'log')}
+            onOpen={(run) => history.push(`/trainings/${run.id}`)}
             onCancel={cancelRun}
-            onExportOnnx={exportOnnx}
             onDownloadWeights={(run) => downloadWeights(run.id)}
+            onDownloadOnnx={(run) => downloadTrainingOnnx(run.id, run.name)}
             onDelete={deleteRun}
             canManageRun={canManageRun}
         />
@@ -355,18 +321,6 @@ function TrainingsPage(): JSX.Element {
                 </div>
             ) : content }
 
-            <TrainingDetailModal
-                userId={user?.id}
-                run={detailRun}
-                initialTab={detail?.tab}
-                exporting={!!detail && exportingId === detail.id}
-                onClose={() => setDetail(null)}
-                onCancel={cancelRun}
-                onDelete={deleteRun}
-                onExportOnnx={exportOnnx}
-                onDownloadWeights={(run) => downloadWeights(run.id)}
-                canManage={detailRun ? canManageRun(detailRun) : false}
-            />
         </div>
     );
 }

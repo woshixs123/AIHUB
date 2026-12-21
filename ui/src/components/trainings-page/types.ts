@@ -33,6 +33,7 @@ export interface TrainingRun {
     train_args: Record<string, number | boolean | string>;
     base_model: string;
     has_weights: boolean;
+    onnx_status: 'not_applicable' | 'pending' | 'ready' | 'failed';
     weights_ref: string | null;
     dataset_id: number | null;
     owner_id: number | null;

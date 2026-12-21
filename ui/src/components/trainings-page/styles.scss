@@ -11,6 +11,12 @@
     }
 }
 
+.cvat-training-detail-page {
+    height: 100%;
+    overflow-y: auto;
+    padding-bottom: $grid-unit-size * 2;
+}
+
 .cvat-trainings-page-top-bar {
     .cvat-trainings-page-search-bar {
         width: $grid-unit-size * 32;

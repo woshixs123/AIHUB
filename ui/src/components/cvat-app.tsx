@@ -48,10 +48,11 @@ import ProjectPageComponent from 'components/project-page/project-page';
 
 import { ShortcutsContextProvider } from 'components/shortcuts.context';
 
-
+import AnnotationGuidePage from 'components/md-guide/annotation-guide-page';
 import AnnotationPageContainer from 'containers/annotation-page/annotation-page';
 import RequestsPage from 'components/requests-page/requests-page';
 import TrainingsPage from 'components/trainings-page/trainings-page';
+import TrainingDetailPage from 'components/trainings-page/training-detail-page';
 import CreateTrainingPageComponent from 'components/create-training-page/create-training-page';
 
 import { getCore } from 'cvat-core-wrapper';
@@ -71,8 +72,6 @@ import { authQuery } from 'utils/auth-query';
 import CVATMarkdown from './common/cvat-markdown';
 import BulkProgress from './bulk-progress';
 import ProfilePageComponent from './profile-page/profile-page';
-
-const AnnotationGuidePage = React.lazy(() => import('components/md-guide/annotation-guide-page'));
 
 interface CVATAppProps {
     loadFormats: () => void;
@@ -464,40 +463,39 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
                                 <Header />
                                 <Layout.Content style={{ height: '100%' }}>
                                     <ShortcutsDialog />
-                                    <React.Suspense fallback={<Spin delay={150} size='large' className='cvat-spinner' />}>
-                                        <Switch>
-                                            <Route exact path='/auth/logout' component={LogoutComponent} />
-                                            <Route exact path='/projects' component={ProjectsPageComponent} />
-                                            <Route exact path='/projects/create' component={CreateProjectPageComponent} />
-                                            <Route exact path='/projects/:id' component={ProjectPageComponent} />
-                                            <Route exact path='/projects/:id/guide' component={AnnotationGuidePage} />
-                                            <Route exact path='/tasks' component={TasksPageContainer} />
-                                            <Route exact path='/tasks/create' component={CreateTaskPageContainer} />
-                                            <Route exact path='/tasks/:id' component={TaskPageComponent} />
-                                            <Route exact path='/tasks/:id/guide' component={AnnotationGuidePage} />
-                                            <Route exact path='/tasks/:tid/jobs/:jid' component={AnnotationPageContainer} />
-                                            <Route exact path='/jobs' component={JobsPageComponent} />
-                                            <Route exact path='/requests' component={RequestsPage} />
-                                            <Route exact path='/trainings' component={TrainingsPage} />
-                                            <Route exact path='/trainings/create' component={CreateTrainingPageComponent} />
-                                            <Route exact path='/profile' component={ProfilePageComponent} />
-                                            { routesToRender }
-                                            <Route
-                                                path='/models'
-                                            >
-                                                <Switch>
-                                                    <Route exact path='/models' component={ModelsPageComponent} />
-                                                </Switch>
-                                            </Route>
-                                            <Redirect
-                                                push
-                                                to={{
-                                                    pathname: queryParams.get('next') ?? '/projects',
-                                                    search: authParams ? new URLSearchParams(authParams).toString() : '',
-                                                }}
-                                            />
-                                        </Switch>
-                                    </React.Suspense>
+                                    <Switch>
+                                        <Route exact path='/auth/logout' component={LogoutComponent} />
+                                        <Route exact path='/projects' component={ProjectsPageComponent} />
+                                        <Route exact path='/projects/create' component={CreateProjectPageComponent} />
+                                        <Route exact path='/projects/:id' component={ProjectPageComponent} />
+                                        <Route exact path='/projects/:id/guide' component={AnnotationGuidePage} />
+                                        <Route exact path='/tasks' component={TasksPageContainer} />
+                                        <Route exact path='/tasks/create' component={CreateTaskPageContainer} />
+                                        <Route exact path='/tasks/:id' component={TaskPageComponent} />
+                                        <Route exact path='/tasks/:id/guide' component={AnnotationGuidePage} />
+                                        <Route exact path='/tasks/:tid/jobs/:jid' component={AnnotationPageContainer} />
+                                        <Route exact path='/jobs' component={JobsPageComponent} />
+                                        <Route exact path='/requests' component={RequestsPage} />
+                                        <Route exact path='/trainings' component={TrainingsPage} />
+                                        <Route exact path='/trainings/create' component={CreateTrainingPageComponent} />
+                                        <Route exact path='/trainings/:id' component={TrainingDetailPage} />
+                                        <Route exact path='/profile' component={ProfilePageComponent} />
+                                        { routesToRender }
+                                        <Route
+                                            path='/models'
+                                        >
+                                            <Switch>
+                                                <Route exact path='/models' component={ModelsPageComponent} />
+                                            </Switch>
+                                        </Route>
+                                        <Redirect
+                                            push
+                                            to={{
+                                                pathname: queryParams.get('next') ?? '/projects',
+                                                search: authParams ? new URLSearchParams(authParams).toString() : '',
+                                            }}
+                                        />
+                                    </Switch>
                                     <ExportDatasetModal />
                                     <ExportBackupModal />
                                     <ImportDatasetModal />

@@ -109,6 +109,9 @@ class TrainingRun(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(
         String(16), nullable=False, default="queued", server_default="queued"
     )
+    onnx_status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="not_applicable", server_default="not_applicable"
+    )
     phase: Mapped[str] = mapped_column(String(16), server_default="waiting")
     idempotency_key: Mapped[str | None] = mapped_column(String(128))
     request_hash: Mapped[str | None] = mapped_column(String(64))

@@ -9,7 +9,7 @@
  *
  * 检查项：
  *   1. keys         源码里 t('...') 用到的 key，zh.json 必须全部覆盖
- *   2. untranslated zh.json 的值不能等于 key（英文原文），也不能不含中文
+ *   2. untranslated zh.json 的值不能等于 key（英文原文），不含中文的译文需核对
  *   3. interp       key 与译文里的 {{变量}} 集合必须一致（漏变量会导致运行时显示 {{name}}）
  *   4. cjk          全站源码不得出现中文字面量（注释除外；数据常量用 `i18n-ignore` 标注豁免）
  *
@@ -78,6 +78,12 @@ const DYNAMIC_KEYS_VARS = {
     'admin.request_cleanup_detail': ['count'],
 };
 const CJK = /[\u4e00-\u9fff]/;
+// 只豁免已核对的格式串，译文变化后仍需重新检查。
+const NON_CJK_FORMATS = new Map([
+    ['(IDs: {{ids}}).', '（ID：{{ids}}）。'],
+    ['{{address}} → {{host}}:{{port}} ({{security}})', '{{address}} → {{host}}:{{port}}（{{security}}）'],
+    ['the {{type}} #{{id}}', '{{type}} #{{id}}'],
+]);
 /** 调用点：t('...') / i18n.t('...')；前面不能是标识符字符或点（排除 foo.t(...) 与 format(...)） */
 const T_CALL = /(?:(?<![\w.])i18n\.t|(?<![\w.])t)\(\s*(['"])((?:\\.|(?!\1)[^\\])*?)\1/g;
 /** <Trans i18nKey='...'> 也是 key 的来源，不采集会让这些 key 悄悄腐烂 */
@@ -282,7 +288,7 @@ for (const [key, meta] of usedKeys) {
     }
 }
 
-// untranslated：zh 的值不能是英文原文，且必须含中文
+// untranslated：检查英文原文和未经确认的无汉字译文
 for (const [key, value] of Object.entries(zh)) {
     if (typeof value !== 'string' || value.length === 0) {
         errors.push(`译文为空: "${key}"`);
@@ -290,7 +296,7 @@ for (const [key, value] of Object.entries(zh)) {
     }
     if (value === key) {
         errors.push(`未翻译（值等于 key）: "${key}"`);
-    } else if (!CJK.test(value)) {
+    } else if (!CJK.test(value) && NON_CJK_FORMATS.get(key) !== value) {
         // 允许本来就该是英文的值（品牌名、缩写），但要人工确认过
         warnings.push(`译文不含中文，请确认是否刻意: "${key}" → "${value}"`);
     }

@@ -18,6 +18,7 @@ import {
 } from 'cvat-core-wrapper';
 import { Workspace } from 'reducers';
 
+import MDEditor from '@uiw/react-md-editor';
 import rehypeSanitize from 'rehype-sanitize';
 import { useTranslation } from 'react-i18next';
 
@@ -47,9 +48,8 @@ function RightGroup(props: Props): JSX.Element {
 
     const openGuide = useCallback(() => {
         const PADDING = Math.min(window.screen.availHeight, window.screen.availWidth) * 0.4;
-        jobInstance.guide().then(async (guide) => {
+        jobInstance.guide().then((guide) => {
             if (guide) {
-                const { default: MDEditor } = await import('@uiw/react-md-editor');
                 Modal.info({
                     icon: null,
                     width: window.screen.availWidth - PADDING,

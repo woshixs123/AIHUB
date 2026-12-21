@@ -15,7 +15,8 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from app.api.deps import get_current_user
 from app.api.v1 import trainings
@@ -66,6 +67,12 @@ async def harness(tmp_path, monkeypatch, db_session: AsyncSession) -> AsyncItera
     training_root = tmp_path / "runs"
     training_root.mkdir()
     monkeypatch.setattr(settings, "training_root", str(training_root), raising=False)
+    lease_engine = create_async_engine(settings.database_url, poolclass=NullPool)
+    monkeypatch.setattr(
+        trainings,
+        "async_session_factory",
+        async_sessionmaker(lease_engine, expire_on_commit=False, class_=AsyncSession),
+    )
 
     user = User(username=f"trainer-{uuid.uuid4().hex[:8]}", password_hash="x", role="user")
     db_session.add(user)
@@ -98,6 +105,7 @@ async def harness(tmp_path, monkeypatch, db_session: AsyncSession) -> AsyncItera
         yield harness
     finally:
         await harness.client.aclose()
+        await lease_engine.dispose()
 
 
 # --------------------------------------------------------------------------- #
@@ -219,16 +227,45 @@ async def test_export_endpoint_only_allows_onnx(harness: Harness):
     assert response.json()["detail"] == "只支持导出 onnx 格式"
 
 
-async def test_download_onnx_returns_404_before_export(harness: Harness):
+async def test_download_onnx_exports_when_missing(harness: Harness, monkeypatch):
     run = TrainingRun(
         name="visible", project_id=harness.project.id, owner_id=harness.user.id, status="finished",
     )
     harness.session.add(run)
     await harness.session.commit()
 
+    def _fake_export(run_obj: TrainingRun) -> Path:
+        path = training.onnx_path(run_obj)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"created-on-demand")
+        return path
+
+    monkeypatch.setattr(trainings.training, "export_onnx", _fake_export)
     response = await harness.client.get(f"/trainings/{run.id}/onnx")
 
-    assert response.status_code == 404
+    assert response.status_code == 200
+    assert response.content == b"created-on-demand"
+    await harness.session.refresh(run)
+    assert run.onnx_status == "ready"
+
+
+async def test_download_onnx_failure_is_recorded_and_returned(harness: Harness, monkeypatch):
+    run = TrainingRun(
+        name="visible", project_id=harness.project.id, owner_id=harness.user.id, status="finished",
+    )
+    harness.session.add(run)
+    await harness.session.commit()
+
+    def _fail(_run: TrainingRun) -> Path:
+        raise training.TrainingError("training.onnx_failed", error="test export failure")
+
+    monkeypatch.setattr(trainings.training, "export_onnx", _fail)
+    response = await harness.client.get(f"/trainings/{run.id}/onnx")
+
+    assert response.status_code == 400
+    assert "test export failure" in response.json()["detail"]
+    await harness.session.refresh(run)
+    assert run.onnx_status == "failed"
 
 
 async def test_export_then_download(harness: Harness, monkeypatch):
@@ -254,3 +291,31 @@ async def test_export_then_download(harness: Harness, monkeypatch):
     downloaded = await harness.client.get(f"/trainings/{run.id}/onnx")
     assert downloaded.status_code == 200
     assert downloaded.content == b"fake-onnx"
+
+
+async def test_automatic_onnx_failure_is_not_retried_until_requested(harness: Harness, monkeypatch):
+    run = TrainingRun(
+        name="visible", project_id=harness.project.id, owner_id=harness.user.id,
+        status="finished", config={"imgsz": 640},
+    )
+    harness.session.add(run)
+    await harness.session.commit()
+    attempts = 0
+
+    def _fail(_run: TrainingRun) -> Path:
+        nonlocal attempts
+        attempts += 1
+        raise training.TrainingError("training.onnx_failed", error="test export failure")
+
+    monkeypatch.setattr(training, "export_onnx", _fail)
+
+    with pytest.raises(training.TrainingError):
+        await training.export_onnx_async(harness.session, run)
+    await harness.session.refresh(run)
+    assert run.onnx_status == "failed"
+    assert await training.export_onnx_async(harness.session, run) is None
+    assert attempts == 1
+
+    with pytest.raises(training.TrainingError):
+        await training.export_onnx_async(harness.session, run, allow_retry_failed=True)
+    assert attempts == 2

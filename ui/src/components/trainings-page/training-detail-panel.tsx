@@ -1,9 +1,7 @@
-// 训练详情弹窗：概览 / 曲线 / 日志 + 下载 pt / 导出 onnx / 取消 / 删除。
-// 结构照 models-page/deployed-model-item.tsx 里的 Modal（width 720 + footer null）。
+// 训练详情页内容：概览 / 曲线 / 日志 + 下载产物 / 取消 / 删除。
 
 import React, { useRef, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import Modal from 'antd/lib/modal';
 import Tabs from 'antd/lib/tabs';
 import Button from 'antd/lib/button';
 import Space from 'antd/lib/space';
@@ -11,6 +9,7 @@ import Progress from 'antd/lib/progress';
 import Tag from 'antd/lib/tag';
 import Text from 'antd/lib/typography/Text';
 import Descriptions from 'antd/lib/descriptions';
+import { Row, Col } from 'antd/lib/grid';
 import dayjs from 'dayjs';
 import { getCore } from 'cvat-core-wrapper';
 import i18n from 'i18n';
@@ -33,23 +32,18 @@ const STATUS_META: Record<TrainingStatus, { text: string; color: string }> = {
 
 interface Props {
     userId: number;
-    run: TrainingRun | null;
-    onClose: () => void;
+    run: TrainingRun;
     onCancel: (run: TrainingRun) => void;
     onDelete: (run: TrainingRun) => void;
-    onExportOnnx: (run: TrainingRun) => void;
     onDownloadWeights: (run: TrainingRun) => void;
-    exporting: boolean;
+    onDownloadOnnx: (run: TrainingRun) => void;
     // 只有发起人本人或管理员能停止 / 删除（与列表页同一个判定，见 trainings-page.tsx）
     canManage: boolean;
-    // 卡片上点「日志」直接落到日志页签，点卡片本体从概览看起
-    initialTab?: 'overview' | 'curves' | 'log';
 }
 
-export default function TrainingDetailModal(props: Readonly<Props>): JSX.Element {
+export default function TrainingDetailPanel(props: Readonly<Props>): JSX.Element {
     const {
-        run, onClose, onCancel, onDelete, onExportOnnx, onDownloadWeights, exporting, canManage,
-        initialTab,
+        run, onCancel, onDelete, onDownloadWeights, onDownloadOnnx, canManage,
     } = props;
     const { t } = useTranslation();
     const curvesLoading = <div className='cvat-training-curves-empty'><Text type='secondary'>{t('Loading…')}</Text></div>;
@@ -69,8 +63,8 @@ export default function TrainingDetailModal(props: Readonly<Props>): JSX.Element
         pending.current = '';
         setCurves(null);
         setLog('');
-        setActiveTab(initialTab ?? 'overview');
-    }, [run?.id, initialTab]);
+        setActiveTab('overview');
+    }, [run.id]);
 
     useEffect(() => {
         if (!run || activeTab !== 'curves') return undefined;
@@ -156,12 +150,12 @@ export default function TrainingDetailModal(props: Readonly<Props>): JSX.Element
                     const { data } = await core.server.request(base + '/log/tail' + query, {
                         signal: controller.signal,
                     }) as { data: Chunk };
-                    if (controller.signal.aborted) return;
+                    if (controller.signal.aborted || document.hidden) return;
                     accept(data);
                     again = again || data.has_more;
                 } while (again && !document.hidden);
             } catch (error) {
-                if (controller.signal.aborted) return;
+                if (controller.signal.aborted || document.hidden) return;
                 retryTimer = window.setTimeout(catchUp, 5000);
                 if (!cursor.current) {
                     setLog(i18n.t('Failed to read the log: {{error}}', { error: (error as Error).message }));
@@ -170,11 +164,7 @@ export default function TrainingDetailModal(props: Readonly<Props>): JSX.Element
                 loading = false;
             }
         };
-        const resume = (): void => {
-            if (!document.hidden && retryTimer !== undefined) catchUp();
-        };
-        document.addEventListener('visibilitychange', resume);
-        const unsubscribe = subscribe<Chunk>(base + '/logs/stream', props.userId, (chunk) => {
+        const onChunk = (chunk: Chunk): void => {
             if (chunk.kind === 'revoked' || chunk.kind === 'deleted') {
                 controller.abort();
                 pending.current = '';
@@ -182,6 +172,7 @@ export default function TrainingDetailModal(props: Readonly<Props>): JSX.Element
                 setLog('');
                 return;
             }
+            if (document.hidden && chunk.kind === 'log') return;
             if (chunk.kind === 'end') {
                 if (loading) again = true;
                 flush();
@@ -192,19 +183,29 @@ export default function TrainingDetailModal(props: Readonly<Props>): JSX.Element
                 (!chunk.reset && (chunk.start !== cursor.current.offset || chunk.generation !== cursor.current.generation)))) {
                 catchUp();
             } else accept(chunk);
-        }, catchUp);
+        };
+        let unsubscribe: (() => void) | undefined;
+        const connect = (): void => {
+            if (document.hidden || unsubscribe) return;
+            unsubscribe = subscribe<Chunk>(base + '/logs/stream', props.userId, onChunk, catchUp);
+            void catchUp();
+        };
+        const resume = (): void => {
+            if (document.hidden) {
+                unsubscribe?.();
+                unsubscribe = undefined;
+            } else connect();
+        };
+        document.addEventListener('visibilitychange', resume);
+        connect();
         return () => {
             document.removeEventListener('visibilitychange', resume);
             window.clearTimeout(retryTimer);
-            unsubscribe();
+            unsubscribe?.();
             controller.abort();
             flush();
         };
     }, [run?.id, activeTab, props.userId]);
-
-    if (!run) {
-        return <></>;
-    }
 
     const cancelled = run.status === 'failed' && run.cancelled;
     const meta = cancelled ? { text: markKey('Cancelled'), color: 'default' } : STATUS_META[run.status];
@@ -300,15 +301,10 @@ export default function TrainingDetailModal(props: Readonly<Props>): JSX.Element
     );
 
     return (
-        <Modal
-            className='cvat-training-info-modal'
-            title={run.name}
-            open
-            onCancel={onClose}
-            footer={null}
-            width={720}
-        >
-            <Space direction='vertical' size={12} style={{ width: '100%' }}>
+        <Row justify='center' align='top' className='cvat-training-detail-page'>
+            <Col span={22} xl={18} xxl={14}>
+                <Space direction='vertical' size={12} style={{ width: '100%' }}>
+                <Text className='cvat-title'>{run.name}</Text>
                 <Space size={12} wrap>
                     <Tag color={meta.color}>{phaseLabel(run) || t(meta.text)}</Tag>
                     <Text type='secondary'>
@@ -350,11 +346,10 @@ export default function TrainingDetailModal(props: Readonly<Props>): JSX.Element
                         {t('Download pt')}
                     </Button>
                     <Button
-                        onClick={() => onExportOnnx(run)}
-                        loading={exporting}
+                        onClick={() => onDownloadOnnx(run)}
                         disabled={run.status !== 'finished'}
                     >
-                        {t('Export onnx')}
+                        {t('Download onnx')}
                     </Button>
                     {active && (
                         <Button danger onClick={() => onCancel(run)} disabled={!canManage || ['stopping', 'finalizing'].includes(run.phase)}>
@@ -367,7 +362,8 @@ export default function TrainingDetailModal(props: Readonly<Props>): JSX.Element
                         </Button>
                     )}
                 </Space>
-            </Space>
-        </Modal>
+                </Space>
+            </Col>
+        </Row>
     );
 }

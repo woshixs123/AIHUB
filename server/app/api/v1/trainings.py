@@ -10,12 +10,14 @@ from fastapi import APIRouter, Header, Query, status
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import func, or_, select
+from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import CurrentUser, DbSession, SuperUser
 from app.api.list_query import ListQueryParam, paginate, training_spec
 from app.core.constants import TRAINING_LAST_PARAMS_KEY
 from app.core.i18n import api_error, api_error_from
+from app.db.base import async_session_factory
 from app.models import Project, TrainingRun, User
 from app.services import base_models, retention, system_settings, training
 from app.services.access import get_visible_project
@@ -207,6 +209,7 @@ def _run_json(
         "train_args": config.get("train_args") or {},
         "base_model": run.base_model,
         "has_weights": bool(run.weights_ref),
+        "onnx_status": run.onnx_status,
         "weights_ref": run.weights_ref,
         "dataset_id": run.dataset_id,
         "owner_id": run.owner_id,
@@ -546,32 +549,49 @@ async def export_training(
     if fmt != "onnx":
         raise api_error(status.HTTP_400_BAD_REQUEST, "training.export_format")
     run = await _get_visible_run(db, user, run_id)
-    if not await lock(db, f"run:{run_id}", shared=True):
-        raise api_error(409, "training.in_progress")
+    lease = async_session_factory()
     try:
-        path = await run_in_threadpool(training.export_onnx, run)
+        path = await training.export_onnx_async(
+            db, run, allow_retry_failed=True, run_lease=lease
+        )
+        assert path is not None
+        size_bytes = (await run_in_threadpool(path.stat)).st_size
     except training.TrainingError as exc:
         raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
+    finally:
+        await lease.close()
     return {
         "format": "onnx",
         "file": path.name,
-        "size_bytes": (await run_in_threadpool(path.stat)).st_size,
+        "size_bytes": size_bytes,
     }
 
 
 @router.get("/{run_id}/onnx")
 async def download_onnx(run_id: int, db: DbSession, user: CurrentUser) -> FileResponse:
     run = await _get_visible_run(db, user, run_id)
-    path = training.onnx_path(run)
-    if not await lock(db, f"run:{run_id}", shared=True) or not await run_in_threadpool(
-        path.is_file
-    ):
-        raise api_error(status.HTTP_404_NOT_FOUND, "training.no_onnx")
-    return FileResponse(
-        path,
-        filename=f"{run.name}_{run.id}.onnx",
-        media_type="application/octet-stream",
-    )
+    lease = async_session_factory()
+    try:
+        path = await training.export_onnx_async(
+            db, run, allow_retry_failed=True, run_lease=lease
+        )
+        assert path is not None
+    except training.TrainingError as exc:
+        await lease.close()
+        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
+    except BaseException:
+        await lease.close()
+        raise
+    try:
+        return FileResponse(
+            path,
+            filename=f"{run.name}_{run.id}.onnx",
+            media_type="application/octet-stream",
+            background=BackgroundTask(lease.close),
+        )
+    except BaseException:
+        await lease.close()
+        raise
 
 
 @router.delete("/{run_id}", status_code=status.HTTP_204_NO_CONTENT)

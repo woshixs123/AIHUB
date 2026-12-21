@@ -6,7 +6,7 @@
 //   时间格式与请求页**完全相同**（`MMM Do YY, H:mm`）
 // - 右栏 span=10：message、渐变进度条 + 百分比（18/2 栅格）、一行补充信息
 // - 最右 slot=3 只放「...」按钮，所有动作在菜单里
-// - 卡片本身不可点：详情只能从三点菜单的「查看详情」进（用户明确要求）
+// - 卡片本身打开训练详情，下载与取消/删除操作留在三点菜单里
 //
 // 与请求页唯一的结构差异：请求页第二行是 `Finished on {{date}}` / `Expires on`，
 // 训练没有过期时间，用「已完成于 / 创建于」占同一位置。
@@ -149,19 +149,17 @@ function constructTimestamps(run: TrainingRun): JSX.Element {
 interface Props {
     run: TrainingRun;
     onOpen: (run: TrainingRun) => void;
-    onLog: (run: TrainingRun) => void;
     onCancel: (run: TrainingRun) => void;
-    onExportOnnx: (run: TrainingRun) => void;
     onDownloadWeights: (run: TrainingRun) => void;
+    onDownloadOnnx: (run: TrainingRun) => void;
     onDelete: (run: TrainingRun) => void;
-    exporting: boolean;
     // 只有发起人本人或管理员能停止 / 删除（后端 _require_run_owner 同口径）
     canManage: boolean;
 }
 
 export default function TrainingItem(props: Readonly<Props>): JSX.Element {
     const {
-        run, onOpen, onLog, onCancel, onExportOnnx, onDownloadWeights, onDelete, exporting,
+        run, onOpen, onCancel, onDownloadWeights, onDownloadOnnx, onDelete,
         canManage,
     } = props;
     const { t } = useTranslation();
@@ -176,19 +174,7 @@ export default function TrainingItem(props: Readonly<Props>): JSX.Element {
     const percentProgress = (run.status === 'failed' || !percent) ? '' : `${percent.toFixed(2)}%`;
     const taskLabel = TASK_LABEL[run.config.task ?? 'detect'] ?? TASK_LABEL.detect;
 
-    // 菜单项按状态裁剪：能点的才出现，不能点的写成 disabled 并留在原位，
-    // 这样用户不会因为「按钮忽然消失」而以为卡了。
     const menuItems = [
-        {
-            key: 'view',
-            label: t('View details'),
-            onClick: () => onOpen(run),
-        },
-        {
-            key: 'log',
-            label: t('Log'),
-            onClick: () => onLog(run),
-        },
         {
             key: 'weights',
             label: t('Download pt'),
@@ -197,29 +183,21 @@ export default function TrainingItem(props: Readonly<Props>): JSX.Element {
         },
         {
             key: 'onnx',
-            label: t('Export onnx'),
-            disabled: run.status !== 'finished' || exporting,
-            onClick: () => onExportOnnx(run),
+            label: t('Download onnx'),
+            disabled: run.status !== 'finished',
+            onClick: () => onDownloadOnnx(run),
         },
         {
-            key: 'cancel',
-            label: t('Cancel'),
-            // 不是自己的训练就置灰（不是隐藏）：按钮忽隐忽现比置灰更让人以为卡了
-            disabled: !active || !canManage || ['stopping', 'finalizing'].includes(run.phase),
-            onClick: () => onCancel(run),
-        },
-        { type: 'divider' as const },
-        {
-            key: 'delete',
-            label: t('Delete'),
-            danger: true,
-            disabled: active || !canManage,
-            onClick: () => onDelete(run),
+            key: active ? 'cancel' : 'delete',
+            label: active ? t('Cancel') : t('Delete'),
+            danger: !active,
+            disabled: !canManage || (active && ['stopping', 'finalizing'].includes(run.phase)),
+            onClick: () => (active ? onCancel(run) : onDelete(run)),
         },
     ];
 
     return (
-        <Card className='cvat-training-row'>
+        <Card className='cvat-training-row' hoverable onClick={() => onOpen(run)}>
             <Row justify='space-between'>
                 <Col span={12}>
                     <Row gutter={8}>
@@ -230,7 +208,7 @@ export default function TrainingItem(props: Readonly<Props>): JSX.Element {
                         </Col>
                         {run.project_id && (
                             <Col className='cvat-trainings-project'>
-                                <Link to={`/projects/${run.project_id}`}>
+                                <Link to={`/projects/${run.project_id}`} onClick={(event) => event.stopPropagation()}>
                                     {i18n.t('Project #{{id}}', { id: run.project_id })}
                                 </Link>
                             </Col>
@@ -296,6 +274,7 @@ export default function TrainingItem(props: Readonly<Props>): JSX.Element {
                                     size='middle'
                                     className='cvat-trainings-page-actions-button cvat-actions-menu-button'
                                     icon={<MoreOutlined className='cvat-menu-icon' />}
+                                    onClick={(event) => event.stopPropagation()}
                                 />
                             </Dropdown>
                         </Col>

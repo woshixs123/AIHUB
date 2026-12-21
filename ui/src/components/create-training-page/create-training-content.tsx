@@ -182,13 +182,14 @@ export default function CreateTrainingContent(): JSX.Element {
                 const bytes = crypto.getRandomValues(new Uint8Array(16));
                 retry.current = { body, key: Array.from(bytes, (v) => v.toString(16).padStart(2, '0')).join('') };
             }
-            await core.server.request('/api/trainings', {
+            const response = await core.server.request('/api/trainings', {
                 method: 'POST', data: payload, headers: { 'Idempotency-Key': retry.current.key },
-            });
+            }) as { data?: { id?: number } };
             retry.current = null;
             message.success(t('The training has been submitted, the progress will be refreshed automatically'));
             if (andOpen) {
-                history.push('/trainings');
+                if (response.data?.id) history.push(`/trainings/${response.data.id}`);
+                else history.push('/trainings');
             } else {
                 form.resetFields(['name']);
                 form.setFieldValue('project_id', undefined);

@@ -12,6 +12,7 @@ import subprocess
 import sys
 import threading
 import time
+import weakref
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -28,7 +29,7 @@ from app.core.i18n import LocalizedError, get_locale, translate
 from app.models import Project, TrainingRun, User
 from app.services import base_models, model_paths, reclaim, system_settings, task_state, yolo
 from app.services.system_monitor import monitor
-from app.services.workers import lock
+from app.services.workers import exports, lock, offload
 
 logger = logging.getLogger(__name__)
 wakeup = asyncio.Event()
@@ -381,6 +382,147 @@ async def _locked(db, run):
     )
 
 
+_ONNX_TASKS: dict[int, asyncio.Task] = {}
+_ONNX_GATES: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+_ONNX_GATES_GUARD = threading.Lock()
+
+
+def _onnx_export_gate() -> asyncio.Lock:
+    """Bound exports per process without making waiting tasks hold DB connections."""
+    loop = asyncio.get_running_loop()
+    with _ONNX_GATES_GUARD:
+        gate = _ONNX_GATES.get(loop)
+        if gate is None:
+            gate = asyncio.Lock()
+            _ONNX_GATES[loop] = gate
+        return gate
+
+
+def _schedule_onnx_export(run_id: int) -> None:
+    existing = _ONNX_TASKS.get(run_id)
+    if existing and not existing.done():
+        return
+    task = asyncio.create_task(_auto_export_onnx(run_id))
+    _ONNX_TASKS[run_id] = task
+
+    def clear(completed: asyncio.Task, ident: int = run_id) -> None:
+        if _ONNX_TASKS.get(ident) is completed:
+            _ONNX_TASKS.pop(ident, None)
+
+    task.add_done_callback(clear)
+
+
+async def _auto_export_onnx(run_id: int) -> None:
+    from app.db.base import async_session_factory
+    from app.services.retention import schedule
+
+    project_id = None
+    settled = False
+    try:
+        async with async_session_factory() as db:
+            run = await db.get(TrainingRun, run_id)
+            if not run or run.status != "finished":
+                return
+            project_id = run.project_id
+            if run.onnx_status in ("ready", "failed", "not_applicable"):
+                settled = True
+                return
+            try:
+                await export_onnx_async(db, run, allow_retry_failed=False)
+                settled = True
+            except TrainingError as exc:
+                logger.warning("Automatic ONNX export failed for training %s: %s", run_id, exc)
+                await db.refresh(run)
+                settled = run.onnx_status in ("ready", "failed", "not_applicable")
+    except Exception:
+        logger.exception("Automatic ONNX export interrupted for training %s", run_id)
+    finally:
+        # Only settled attempts release the run to retention. An interrupted task
+        # leaves its durable pending marker for the next worker to resume.
+        if settled and project_id is not None:
+            schedule(project_id)
+
+
+async def resume_pending_onnx_exports() -> None:
+    """Resume queued automatic exports after a server restart, in small batches."""
+    from app.db.base import async_session_factory
+
+    async with async_session_factory() as db:
+        ids = list(await db.scalars(
+            select(TrainingRun.id)
+            .where(TrainingRun.status == "finished", TrainingRun.onnx_status == "pending")
+            .order_by(TrainingRun.id)
+            .limit(16)
+        ))
+    for run_id in ids:
+        _schedule_onnx_export(run_id)
+
+
+async def export_onnx_async(
+    db: AsyncSession,
+    run: TrainingRun,
+    *,
+    allow_retry_failed: bool = False,
+    run_lease: AsyncSession | None = None,
+) -> Path | None:
+    """Serialize ONNX exports across workers and protect files from retention.
+
+    Automatic completion uses the default one-attempt policy. Explicit downloads
+    pass ``allow_retry_failed=True`` so a user can retry a failed automatic export.
+    """
+    run_id = run.id
+    # Callers may have opened a read transaction to resolve visibility. Release it
+    # before waiting on the local export gate so concurrent requests do not pin
+    # the database pool while a CPU-bound export is running.
+    await db.commit()
+    async with _onnx_export_gate():
+        # A single cross-process lock bounds Ultralytics CPU/RAM demand. Waiting
+        # workers hold no DB connection because the process-local gate comes first.
+        await lock(db, "onnx-export:global", wait=True)
+        # A download keeps a separate shared lock through file streaming. Acquire
+        # it only after the global gate so concurrent browsers do not pin DB
+        # connections while waiting for an export slot.
+        if run_lease is not None:
+            await lock(run_lease, f"run:{run_id}", shared=True, wait=True)
+        if not await lock(db, f"run:{run_id}", shared=True, wait=True):
+            raise TrainingError("training.in_progress")
+        current = await db.scalar(
+            select(TrainingRun)
+            .where(TrainingRun.id == run_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if current is None:
+            raise TrainingError("training.not_found")
+        if current.status != "finished":
+            raise TrainingError("training.in_progress")
+        if current.onnx_status == "failed" and not allow_retry_failed:
+            await db.commit()
+            return None
+        path = onnx_path(current)
+        if path.is_file() and path.stat().st_size > 0:
+            current.onnx_status = "ready"
+            await db.commit()
+            return path
+        try:
+            path = await offload(exports, export_onnx, current)
+            if not path.is_file() or path.stat().st_size == 0:
+                raise TrainingError("training.onnx_failed", error="empty ONNX artifact")
+        except TrainingError:
+            await asyncio.to_thread(_discard_partial_onnx, path)
+            current.onnx_status = "failed"
+            await db.commit()
+            raise
+        except Exception as exc:
+            await asyncio.to_thread(_discard_partial_onnx, path)
+            current.onnx_status = "failed"
+            await db.commit()
+            raise TrainingError("training.onnx_failed", error=str(exc)) from exc
+        current.onnx_status = "ready"
+        await db.commit()
+        return path
+
+
 async def _finish(db, run, reason=None, *, reported_at=None):
     run.phase = "cancelled" if reason == "cancelled" else (
         "done" if run.status == "finished" else "error"
@@ -399,6 +541,8 @@ async def _finish(db, run, reason=None, *, reported_at=None):
             pass
     if run.started_at:
         run.resource_peaks = monitor.for_run(run, cutoff)
+    succeeded = run.status == "finished"
+    run.onnx_status = "pending" if succeeded else "not_applicable"
     await db.commit()
     wakeup.set()
     # A retained dataset_id is also a durable retry marker.
@@ -406,9 +550,12 @@ async def _finish(db, run, reason=None, *, reported_at=None):
         await reclaim.cleanup_run_export(db, run, wait_seconds=10 if reason == "cancelled" else 3)
     except Exception:
         logger.exception("Training export cleanup deferred for %s", run.id)
-    from app.services.retention import schedule
+    if succeeded:
+        _schedule_onnx_export(run.id)
+    else:
+        from app.services.retention import schedule
 
-    schedule(run.project_id)
+        schedule(run.project_id)
 
 
 async def sync_run(db: AsyncSession, run: TrainingRun) -> TrainingRun:
@@ -534,6 +681,13 @@ def _export_lock(run_id: int) -> threading.Lock:
 
 def onnx_path(run: TrainingRun) -> Path:
     return run_dir(run.id) / "train" / "weights" / "best.onnx"
+
+
+def _discard_partial_onnx(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        logger.warning("Could not remove partial ONNX artifact %s", path, exc_info=True)
 
 
 def best_weights(run: TrainingRun) -> Path | None:
@@ -691,6 +845,7 @@ async def watch_loop() -> None:
             from app.services.training_queue import tick
             async with async_session_factory() as session:
                 if await lock(session, "watch"):
+                    await resume_pending_onnx_exports()
                     delay = await tick()
                     task_state.mark(
                         "training_watch",
