@@ -6,6 +6,7 @@ import logging
 import os
 import shutil
 import threading
+import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -136,6 +137,26 @@ def write_inputs(run, result, weights):
     return path
 
 
+def release_idle_cuda():
+    """Best effort, once per launch in the dispatching API process."""
+    try:
+        import torch
+
+        cuda = torch.cuda
+        if not cuda.is_initialized():
+            return
+        started = time.monotonic()
+        allocated, reserved = cuda.memory_allocated(), cuda.memory_reserved()
+        cuda.empty_cache()
+        logger.info(
+            "Pre-training CUDA bytes allocated %d -> %d, reserved %d -> %d (%.1f ms)",
+            allocated, cuda.memory_allocated(), reserved, cuda.memory_reserved(),
+            (time.monotonic() - started) * 1000,
+        )
+    except Exception:
+        logger.warning("Could not release idle CUDA memory before training", exc_info=True)
+
+
 async def prepare(run):
     weights = await asyncio.to_thread(training._resolve_weights, run.base_model)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
@@ -190,6 +211,7 @@ async def prepare(run):
         await db.commit()
 
     # A new process must also lock the slot and validate the token against PostgreSQL.
+    await asyncio.to_thread(release_idle_cuda)
     pid = await training._spawn(path)
     born = await asyncio.to_thread(training._birth, pid)
     async with session() as db:

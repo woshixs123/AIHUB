@@ -18,7 +18,7 @@ from sqlalchemy import delete
 
 from app.core import request_ttl
 from app.models import Request
-from app.services import task_state
+from app.services import sam, task_state
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +63,13 @@ async def watch_loop() -> None:
     while True:
         try:
             await asyncio.sleep(CLEANUP_INTERVAL)
+            # 每个 API 进程都要释放本地特征，不能受数据库清理锁影响。
+            try:
+                expired = await asyncio.to_thread(sam.expire_frames)
+                if expired:
+                    logger.info("Expired %d SAM frames", expired)
+            except Exception:
+                logger.exception("SAM cache cleanup failed")
             started = time.monotonic()
             removed = await cleaner.cron_cleanup()
             if removed:

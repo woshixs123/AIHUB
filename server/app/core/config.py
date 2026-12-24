@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     aihub_host: str = "0.0.0.0"
     aihub_port: int = Field(8091, ge=1, le=65535)
     aihub_workers: int = 1
+    sam_max_cached_frames: int = Field(30, ge=0)
+    sam_cache_max_mib: int = Field(500, ge=0)
+    sam_cache_ttl_seconds: int = Field(1200, ge=1)
     training_retention_enabled: bool = True
     training_retention_count: int = Field(5, ge=1)
     storage_cleanup_apply: bool = False

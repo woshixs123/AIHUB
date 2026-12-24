@@ -18,6 +18,8 @@ from app.services import (
     base_models,
     builtin_models,
     cache_cleanup,
+    inference,
+    model_paths,
     request_cleanup,
     streams,
     system_monitor,
@@ -51,6 +53,7 @@ async def lifespan(_: FastAPI):
     # 不 import torch，因此不必再延迟 15 秒或丢线程池）。缺失时告警提示
     # `aihub fetch-builtin`，不影响启动。见 services/base_models.py::check_builtin。
     await asyncio.to_thread(base_models.check_builtin)
+    inference.schedule_sam_warmup(str(model_paths.builtin_weights(builtin_models.BUILTIN_SAM_WEIGHTS)))
     stream_task = asyncio.create_task(streams.hub.listen())
     metrics_task = asyncio.create_task(system_monitor.monitor.run())
     try:
@@ -62,6 +65,7 @@ async def lifespan(_: FastAPI):
                 await task
             except asyncio.CancelledError:
                 pass
+        await inference.shutdown_sam()
 
 
 app = FastAPI(

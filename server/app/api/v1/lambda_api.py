@@ -25,7 +25,7 @@ from app.core.i18n import api_error, api_error_from, translate
 from app.models import Request as RequestRow
 from app.models import Task, User
 from app.models.asset import Asset
-from app.services import inference, sam, storage
+from app.services import inference, sam, storage, workers
 from app.services.access import get_visible_task
 
 router = APIRouter(prefix="/lambda", tags=["lambda"])
@@ -214,16 +214,25 @@ async def call_function(fun_id: str, payload: dict, db: DbSession, user: Current
     if not image_path.is_file():
         raise api_error(status.HTTP_404_NOT_FOUND, "lambda.image_missing")
 
+    weights = model.weights_ref
+    key = (model.id, task_id, frame, asset.sha256)
+    # No more ORM reads. Return the connection before waiting for the GPU.
+    await db.close()
     try:
-        result = await asyncio.to_thread(
+        result = await workers.sam_workers.run(
+            sam.weights_key(weights),
             sam.segment,
-            model.weights_ref,
+            weights,
             str(image_path),
-            (model.id, task_id, frame),
+            key,
             obj_bbox=payload.get("obj_bbox"),
             pos_points=payload.get("pos_points"),
             neg_points=payload.get("neg_points"),
         )
+    except workers.SamQueueFull as exc:
+        raise api_error(status.HTTP_429_TOO_MANY_REQUESTS, "sam.queue_full") from exc
+    except workers.SamQueueTimeout as exc:
+        raise api_error(status.HTTP_503_SERVICE_UNAVAILABLE, "sam.queue_timeout") from exc
     except sam.SamError as exc:
         raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
     except Exception as exc:  # noqa: BLE001 权重/显存问题要给出可读的原因

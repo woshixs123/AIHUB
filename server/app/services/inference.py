@@ -11,7 +11,9 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.i18n import LocalizedError, translate
 from app.models import Job, Label, LabeledShape, Model, Request, Task, User
 from app.models.asset import Asset
-from app.services import storage
+from app.services import sam, storage, workers
 from app.services.yolo import _frame_rows, _resolve_scope
 
 # 同一时刻只让一个自动标注跑（GPU 只有一块，并发只会互相拖慢）
@@ -143,14 +145,7 @@ async def list_functions(db: AsyncSession, user: User) -> list[dict]:
     for model in ready:
         if (getattr(model, "kind", None) or "detector") != "interactor":
             continue
-        if model.weights_ref in _SAM_WARMED:
-            continue
-        _SAM_WARMED.add(model.weights_ref)
-        # SAM 首次加载（含 CUDA 初始化）要三四秒，提前在后台跑一遍，
-        # 免得用户在标注页点第一下时以为卡死
-        asyncio.create_task(  # noqa: RUF006 预热失败无所谓，真正点击时还会报错
-            asyncio.to_thread(_warm_sam, model.weights_ref)
-        )
+        schedule_sam_warmup(model.weights_ref)
 
     owner_ids = {m.owner_id for m in ready if m.owner_id}
     owners: dict[int, str] = {}
@@ -162,15 +157,43 @@ async def list_functions(db: AsyncSession, user: User) -> list[dict]:
 
 
 _SAM_WARMED: set[str] = set()
+_SAM_WARMING: dict[str, asyncio.Task] = {}
+logger = logging.getLogger(__name__)
 
 
-def _warm_sam(weights: str) -> None:
-    from app.services import sam
+def schedule_sam_warmup(weights: str) -> None:
+    key = sam.weights_key(weights)
+    if key not in _SAM_WARMED and key not in _SAM_WARMING:
+        _SAM_WARMING[key] = asyncio.create_task(_warm_sam(key))
 
+
+async def _warm_sam(weights: str) -> None:
+    started = time.monotonic()
     try:
-        sam.engine_for(weights)
-    except Exception:  # noqa: BLE001 预热是尽力而为
-        pass
+        if not Path(weights).is_file():
+            raise FileNotFoundError(weights)
+        engine = await workers.sam_workers.run(weights, sam.engine_for, weights)
+        _SAM_WARMED.add(weights)
+        logger.info(
+            "SAM ready: %s on %s in %.2fs",
+            Path(weights).name, engine.device, time.monotonic() - started,
+        )
+    except Exception:
+        _SAM_WARMED.discard(weights)
+        logger.exception("SAM warmup failed for %s, will retry on demand", weights)
+    finally:
+        _SAM_WARMING.pop(weights, None)
+
+
+async def shutdown_sam() -> None:
+    tasks = list(_SAM_WARMING.values())
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+    _SAM_WARMING.clear()
+    _SAM_WARMED.clear()
+    await workers.sam_workers.shutdown()
+    workers.sam_workers = workers.SamWorkers()
 
 
 async def resolve_function(db: AsyncSession, fun_id: str) -> Model:

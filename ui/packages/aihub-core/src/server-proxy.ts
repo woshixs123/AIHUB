@@ -1885,7 +1885,7 @@ async function getLambdaFunctions(): Promise<SerializedModel[]> {
         const response = await Axios.get(url);
         return response.data;
     } catch (errorData) {
-        if (errorData.response.status === 503) {
+        if (errorData.response?.status === 503) {
             return [];
         }
         throw generateError(errorData);
@@ -1906,13 +1906,22 @@ async function runLambdaRequest(body): Promise<SerializedFunctionRequest> {
 
 async function callLambdaFunction(funId, body) {
     const { backendAPI } = config;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
 
     try {
-        const response = await Axios.post(`${backendAPI}/lambda/functions/${funId}`, body);
-
+        const response = await Axios.post(`${backendAPI}/lambda/functions/${funId}`, body, {
+            signal: controller.signal,
+        });
         return response.data;
     } catch (errorData) {
+        if (controller.signal.aborted) {
+            // i18n: 上游无对应（本项目新增）
+            throw new ServerError(t('Model response timed out. Please try again shortly.'), 408);
+        }
         throw generateError(errorData);
+    } finally {
+        clearTimeout(timer);
     }
 }
 

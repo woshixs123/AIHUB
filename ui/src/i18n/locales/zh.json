@@ -834,6 +834,7 @@
   "Upload a skeleton from SVG": "从SVG上传骨架",
   "Change hidden state for objects in the side bar": "更改侧栏中对象的隐藏状态",
   "Brush tool": "画笔工具",
+  "Model response timed out. Please try again shortly.": "模型响应超时，请稍后重试。",
   "Interaction error occurred": "交互错误",
   "Add a new tag, corresponding to the selected label.": "添加与所选标签对应的新标签。",
   "Hide currently edited mask": "隐藏当前编辑的掩码",

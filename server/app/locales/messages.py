@@ -998,6 +998,14 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "没有提示：至少提供一个框或一个点",
         "en": "No prompt: provide at least one box or one point",
     },
+    "sam.queue_full": {
+        "zh": "当前分割请求较多，请稍后重试。",
+        "en": "Too many segmentation requests. Please try again shortly.",
+    },
+    "sam.queue_timeout": {
+        "zh": "分割服务繁忙，等待超时，请稍后重试。",
+        "en": "Timed out waiting for segmentation. Please try again shortly.",
+    },
     "sam.no_predictor": {
         "zh": "SAM 权重加载后拿不到 predictor，请确认 ultralytics 版本",
         "en": "Cannot get a predictor after loading the SAM weights, check the ultralytics version",

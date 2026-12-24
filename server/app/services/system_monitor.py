@@ -290,6 +290,9 @@ class Monitor:
                 try:
                     await self.coordinate()
                 except Exception:
+                    # Connection cleanup can replace CancelledError with TimeoutError.
+                    if asyncio.current_task().cancelling():
+                        raise asyncio.CancelledError from None
                     logger.exception("Monitor coordination interrupted")
                 await asyncio.sleep(5)
         finally:

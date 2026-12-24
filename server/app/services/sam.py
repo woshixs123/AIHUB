@@ -18,18 +18,130 @@ counts 是裁剪到包围盒之后、行优先的游程长度，前端的
 
 from __future__ import annotations
 
+import mmap
+import os
 import threading
+import time
 from collections import OrderedDict
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from app.core.config import settings
 from app.core.i18n import LocalizedError
 
-# 同时缓存多少帧的图像特征：sam2.1_t 约 16MB/帧，SAM1 约 4MB/帧
-MAX_CACHED_FRAMES = 6
+
+def weights_key(weights: str) -> str:
+    return os.path.normcase(os.path.abspath(weights))
+
+
+def _map_features(value, transform):
+    if isinstance(value, dict):
+        return {k: _map_features(v, transform) for k, v in value.items()}
+    if isinstance(value, (tuple, list)):
+        return type(value)(_map_features(v, transform) for v in value)
+    return transform(value)
+
+
+def _cpu_feature(tensor):
+    # Windows 的普通堆可能长时间保留已释放的 4–8 MiB 分配。
+    # 匿名映射没有磁盘文件，最后一个 Tensor 释放后由系统直接回收。
+    source = tensor.detach()
+    if os.name != "nt" or not source.numel():
+        return source.cpu()
+    import torch
+
+    if not (source.is_contiguous() or (
+        source.ndim == 4 and source.is_contiguous(memory_format=torch.channels_last)
+    )):
+        return source.cpu()
+    buffer = mmap.mmap(-1, source.numel() * source.element_size())
+    flat = torch.frombuffer(buffer, dtype=source.dtype)
+    # 保留通道布局，避免回传后解码器切换计算路径。
+    return flat.as_strided(source.shape, source.stride()).copy_(source)
+
+
+@dataclass
+class _Frame:
+    features: Any
+    shape: tuple[int, int]
+    size: int
+    last_used_at: float
+
+
+class _FrameCache:
+    """所有引擎共享一个进程预算。锁只保护 CPU 条目及计数。"""
+
+    def __init__(self):
+        self.frames: OrderedDict[tuple, _Frame] = OrderedDict()
+        self.size = 0
+        self.lock = threading.Lock()
+
+    def _remove(self, key):
+        self.size -= self.frames.pop(key).size
+
+    def get(self, key):
+        with self.lock:
+            entry = self.frames.get(key)
+            if entry is None:
+                return None
+            now = time.monotonic()
+            if now - entry.last_used_at >= settings.sam_cache_ttl_seconds:
+                self._remove(key)
+                return None
+            entry.last_used_at = now
+            self.frames.move_to_end(key)
+            return entry
+
+    def put(self, key, features, shape):
+        limit = settings.sam_cache_max_mib * 1024**2
+        count = settings.sam_max_cached_frames
+        if not limit or not count:
+            return
+        size = 0
+
+        def measure(tensor):
+            nonlocal size
+            size += tensor.numel() * tensor.element_size()
+
+        _map_features(features, measure)
+        if size > limit:
+            return
+        # 复制期间不占缓存锁，避免其他引擎及后台清理等待 CUDA。
+        cpu = _map_features(features, _cpu_feature)
+        with self.lock:
+            if key in self.frames:
+                self._remove(key)
+            while len(self.frames) >= count or self.size + size > limit:
+                self._remove(next(iter(self.frames)))
+            self.frames[key] = _Frame(cpu, shape, size, time.monotonic())
+            self.size += size
+
+    def expire(self):
+        with self.lock:
+            cutoff = time.monotonic() - settings.sam_cache_ttl_seconds
+            removed = 0
+            while self.frames:
+                key = next(iter(self.frames))
+                if self.frames[key].last_used_at > cutoff:
+                    break
+                self._remove(key)
+                removed += 1
+            return removed
+
+    def forget(self, weights):
+        with self.lock:
+            for key in list(self.frames):
+                if key[0] == weights:
+                    self._remove(key)
+
+
+_CACHE = _FrameCache()
+
+
+def expire_frames() -> int:
+    return _CACHE.expire()
 
 
 class SamError(LocalizedError):
@@ -97,12 +209,11 @@ class _Engine:
         except GpuUnavailable as exc:
             raise SamError(exc.key, **exc.params) from exc
         self.model.to(self.device)
-        self.frames: OrderedDict[Any, tuple[dict, tuple[int, int]]] = OrderedDict()
         self.lock = threading.Lock()
         self.predictor = self._build_predictor()
 
     def _build_predictor(self):
-        """用一张 8x8 的空图走一次 predict，把 predictor 建起来（约 0.2s）。"""
+        """用一张 64x64 的空图走一次 predict，把 predictor 建起来（约 0.2s）。"""
         dummy = np.zeros((64, 64, 3), dtype=np.uint8)
         with self.torch.inference_mode():
             self.model.predict(dummy, points=[[8, 8]], labels=[1], verbose=False)
@@ -113,27 +224,6 @@ class _Engine:
     def _threshold(self) -> float:
         return float(getattr(self.model.model, "mask_threshold", 0.0))
 
-    def features_for(self, image_path: str, key: Any) -> tuple[dict, tuple[int, int]]:
-        """取某帧的特征，缓存未命中就先编码一次。"""
-        cached = self.frames.get(key)
-        if cached is not None:
-            self.frames.move_to_end(key)
-            return cached
-
-        image = _imread(image_path)
-        if image is None:
-            raise SamError("sam.frame_unreadable")
-        with self.torch.inference_mode():
-            self.predictor.set_image(image)
-        features = self.predictor.features
-        if features is None:
-            raise SamError("sam.encode_failed")
-        entry = (features, (int(image.shape[0]), int(image.shape[1])))
-        self.frames[key] = entry
-        while len(self.frames) > MAX_CACHED_FRAMES:
-            self.frames.popitem(last=False)
-        return entry
-
     def segment(
         self,
         image_path: str,
@@ -142,56 +232,93 @@ class _Engine:
         points: np.ndarray | None,
         labels: np.ndarray | None,
     ) -> SegmentResult:
-        with self.lock:
-            features, (height, width) = self.features_for(image_path, key)
-            dst = tuple(int(v) for v in self.predictor.imgsz)  # (1024, 1024)
+        cache_key = (self.weights, key)
+        entry = _CACHE.get(cache_key)
+        if entry is None:
+            image = _imread(image_path)
+            if image is None:
+                raise SamError("sam.frame_unreadable")
 
-            if points is not None:
-                # 框和点一律走点提示（框的两个角点是 label 2/3，和 SAM 约定一致），
-                # 这样框 + 点可以共存；ultralytics 的 bboxes + points 组合会按维
-                # 拼接失败，所以这里不让它去拼。
-                points = points.copy()
-                points[..., 0] = np.clip(points[..., 0], 0, width - 1)
-                points[..., 1] = np.clip(points[..., 1], 0, height - 1)
+        with self.lock, self.torch.inference_mode():
+            try:
+                if entry is None:
+                    entry = _CACHE.get(cache_key)
+                if entry is None:
+                    self.predictor.set_image(image)
+                    features = self.predictor.features
+                    if features is None:
+                        raise SamError("sam.encode_failed")
+                    shape = tuple(map(int, image.shape[:2]))
+                else:
+                    features = _map_features(entry.features, lambda t: t.to(self.device))
+                    shape = entry.shape
+                binary, score = self._decode(features, shape, points, labels)
+                if entry is None:
+                    _CACHE.put(cache_key, features, shape)
+                del features
+            finally:
+                self.predictor.reset_image()
+                # setup_source 持有原始 ndarray，reset_image 只释放 im 和 features。
+                self.predictor.dataset = None
 
-            prompts = self.predictor._prepare_prompts(
-                dst, (height, width), None, points, labels, None
-            )
-            with self.torch.inference_mode():
-                masks, scores = self.predictor._inference_features(
-                    features, *prompts, multimask_output=False
-                )
+        rle = mask_to_cvat_rle(binary) if binary is not None else [0, 0, 0, 0, 0]
+        return SegmentResult(rle, score, shape[1], shape[0])
 
-            if masks is None or len(masks) == 0:
-                return SegmentResult([0, 0, 0, 0, 0], 0.0, width, height)
+    def _decode(self, features, shape, points, labels):
+        height, width = shape
+        dst = tuple(int(v) for v in self.predictor.imgsz)  # (1024, 1024)
 
-            # 低分辨率 logits（256x256）按 letterbox 比例还原到原图
-            from ultralytics.utils import ops
+        if points is not None:
+            # 框和点一律走点提示（框的两个角点是 label 2/3，和 SAM 约定一致），
+            # 这样框 + 点可以共存；ultralytics 的 bboxes + points 组合会按维
+            # 拼接失败，所以这里不让它去拼。
+            points = points.copy()
+            points[..., 0] = np.clip(points[..., 0], 0, width - 1)
+            points[..., 1] = np.clip(points[..., 1], 0, height - 1)
 
-            gain = min(dst[0] / height, dst[1] / width)
-            ratio = (
-                round(height * gain) * masks.shape[-2] / dst[0] / height,
-                round(width * gain) * masks.shape[-1] / dst[1] / width,
-            )
-            scaled = ops.scale_masks(
-                masks[None].float(), (height, width), (ratio, (0, 0)), padding=False
-            )
-            binary = (scaled[0, 0] > self._threshold()).cpu().numpy()
-            score = float(scores[0]) if len(scores) else 0.0
-            return SegmentResult(mask_to_cvat_rle(binary), score, width, height)
+        prompts = self.predictor._prepare_prompts(
+            dst, (height, width), None, points, labels, None
+        )
+        masks, scores = self.predictor._inference_features(
+            features, *prompts, multimask_output=False
+        )
+
+        if masks is None or len(masks) == 0:
+            return None, 0.0
+
+        # 低分辨率 logits（256x256）按 letterbox 比例还原到原图
+        from ultralytics.utils import ops
+
+        gain = min(dst[0] / height, dst[1] / width)
+        ratio = (
+            round(height * gain) * masks.shape[-2] / dst[0] / height,
+            round(width * gain) * masks.shape[-1] / dst[1] / width,
+        )
+        scaled = ops.scale_masks(
+            masks[None].float(), (height, width), (ratio, (0, 0)), padding=False
+        )
+        binary = (scaled[0, 0] > self._threshold()).cpu().numpy()
+        score = float(scores[0]) if len(scores) else 0.0
+        return binary, score
 
 
 _ENGINES: dict[str, _Engine] = {}
 _ENGINES_LOCK = threading.Lock()
+_LOAD_LOCKS: dict[str, threading.Lock] = {}
 
 
 def engine_for(weights: str) -> _Engine:
-    path = str(Path(weights))
+    path = weights_key(weights)
     with _ENGINES_LOCK:
-        engine = _ENGINES.get(path)
+        load_lock = _LOAD_LOCKS.setdefault(path, threading.Lock())
+    with load_lock:
+        with _ENGINES_LOCK:
+            engine = _ENGINES.get(path)
         if engine is None:
             engine = _Engine(path)
-            _ENGINES[path] = engine
+            with _ENGINES_LOCK:
+                if _LOAD_LOCKS.get(path) is load_lock:
+                    _ENGINES[path] = engine
         return engine
 
 
@@ -252,6 +379,8 @@ def segment(
 
 def forget(weights: str) -> None:
     """模型被删掉时把常驻引擎和缓存一起扔掉。"""
-    path = str(Path(weights))
+    path = weights_key(weights)
     with _ENGINES_LOCK:
+        _LOAD_LOCKS.pop(path, None)
         _ENGINES.pop(path, None)
+    _CACHE.forget(path)

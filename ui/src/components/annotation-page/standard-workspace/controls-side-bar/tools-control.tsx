@@ -491,6 +491,14 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
             this.drawIntermediateShapesOnCanvas();
             setTimeout(() => this.runInteractionRequest(interactionId));
         } catch (error: any) {
+            if (this.interaction.id !== interactionId || this.interaction.isAborted) {
+                return;
+            }
+            this.interaction.latestRequest = null;
+            this.interaction.latestResponse = [];
+            this.interaction.latestPostponedEvent = null;
+            this.setState({ interactorResponseReceived: false, showConfidenceControl: false });
+            this.drawIntermediateShapesOnCanvas(false);
             notification.error({
                 description: <CVATMarkdown>{error.message}</CVATMarkdown>,
                 message: i18n.t('Interaction error occurred'),
@@ -678,7 +686,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
         });
     };
 
-    private drawIntermediateShapesOnCanvas(): void {
+    private drawIntermediateShapesOnCanvas(showEmptyMessage = true): void {
         const { canvasInstance } = this.props;
         const { convertMasksToPolygons, thresholdValue } = this.state;
         const shapesToBeDrawn = this.interaction.latestResponse
@@ -698,7 +706,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
             },
         });
 
-        if (!shapesToBeDrawn.length) {
+        if (!shapesToBeDrawn.length && showEmptyMessage) {
             if (!this.interaction.noShapesMessage) {
                 this.interaction.noShapesMessage = message.info({
                     content: i18n.t('No shapes to display'),
