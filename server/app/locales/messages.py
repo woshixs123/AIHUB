@@ -970,6 +970,7 @@ MESSAGES: dict[str, dict[str, str]] = {
             "auto-labeling capabilities."
         ),
     },
+    "changelog.missing": {"zh": "未找到更新日志", "en": "Changelog not found"},
     "license.missing": {
         "zh": "未找到许可证文件（license/LICENSE.md）",
         "en": "License file not found (license/LICENSE.md)",

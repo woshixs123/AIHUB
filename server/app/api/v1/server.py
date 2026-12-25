@@ -20,8 +20,8 @@ from hashlib import sha1
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, File, Request, Response, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, File, Query, Request, Response, UploadFile, status
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import func, select
 from starlette.concurrency import run_in_threadpool
 
@@ -32,7 +32,7 @@ from app.core.i18n import api_error, translate
 from app.models import Request as LongTask
 from app.models import User
 from app.schemas.server import AboutOut, PluginsOut
-from app.services import audit, system_settings, yolo
+from app.services import audit, changelog, system_settings, yolo
 from app.services import share as share_service
 from app.services.workers import lock
 from app.services.yolo import FORMAT_EXT
@@ -112,7 +112,46 @@ async def license_text() -> Response:
     path = _license_file()
     if path is None:
         raise api_error(status.HTTP_404_NOT_FOUND, "license.missing")
-    return Response(path.read_text(encoding="utf-8"), media_type="text/plain")
+
+    def documents():
+        files = [path, path.parent / "ACKNOWLEDGEMENTS.md", path.parent / "THIRD_PARTY_NOTICES.md"]
+        files.extend(sorted((path.parent / "licenses").glob("*.txt")))
+        for document in files:
+            if document.is_file():
+                if document != path:
+                    yield f"\n\n{'=' * 72}\n{document.name}\n\n".encode()
+                with document.open("rb") as stream:
+                    while chunk := stream.read(65536):
+                        yield chunk
+
+    return StreamingResponse(documents(), media_type="text/plain")
+
+
+@router.get("/server/changelog", include_in_schema=False)
+def changelog_page(
+    request: Request, page: int = Query(1, ge=1), page_size: int = Query(10, ge=1, le=10)
+) -> Response:
+    path = next(
+        (
+            parent / "changelog" / "CHANGELOG.md"
+            for parent in Path(__file__).resolve().parents
+            if (parent / "changelog" / "CHANGELOG.md").is_file()
+        ),
+        None,
+    )
+    if path is None:
+        raise api_error(404, "changelog.missing")
+    return changelog.read_page(path, request, page, page_size)
+
+
+@router.get("/server/changelog/reports/{name}", include_in_schema=False)
+def changelog_report(name: str) -> Response:
+    if name in {"0.0.10beta-validation.md", "0.0.11beta-validation.md"}:
+        for parent in Path(__file__).resolve().parents:
+            report = parent / "changelog" / name
+            if report.is_file():
+                return FileResponse(report, media_type="text/plain")
+    raise api_error(404, "changelog.missing")
 
 
 # ---------------------------------------------------------------------------

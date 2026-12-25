@@ -157,10 +157,6 @@ function HeaderComponent(props: Props): JSX.Element {
         },
     };
 
-    // 关于弹窗的蓝色链接行（严格对齐上游的位置）：上游放的是 What's new / MIT License /
-    // Discord 三个外链，本项目换成「CVAT 仓库地址」和「MIT 许可证」两个。
-    // 许可证指向后端 /api/server/license，直接读仓库里的 license/LICENSE.md
-    // （容器内由 Dockerfile.server 拷到 /app/license），不额外维护前端副本。
     const aboutPlugins = usePlugins((state: CombinedState) => state.plugins.components.about.links.items, props);
     const aboutLinks: [JSX.Element, number][] = [
         [(
@@ -177,6 +173,13 @@ function HeaderComponent(props: Props): JSX.Element {
                 </a>
             </Col>
         ), 10],
+        [(
+            <Col key='changelog'>
+                <a href='/changelog.html' target='_blank' rel='noopener noreferrer'>
+                    {t('Changelog')}
+                </a>
+            </Col>
+        ), 20],
     ];
 
     aboutLinks.push(...aboutPlugins
@@ -193,7 +196,7 @@ function HeaderComponent(props: Props): JSX.Element {
                     {/* 介绍文案走 i18n（后台不再提供可编辑入口）：单值的 site_description
                         在英文界面下会显示中文。外链统一放在下面的蓝色链接行。 */}
                     <p>
-                        {t('AIHUB is an integrated intelligent annotation and training platform built through deep secondary development on top of CVAT. It is dedicated to unifying data annotation, model training and auto-labeling into a single workflow. The system ships with a built-in SAM 2 interactive semi-automatic annotation tool, supports rectangles, polygons, polylines, points, ellipses, rotated boxes and masks, and provides dataset export, model training and batch auto-labeling capabilities.')}
+                        {t('AIHUB builds on CVAT to bring dataset management, image annotation, model training and automatic annotation into one workflow. It supports interactive SAM 2 segmentation, rectangles, polygons, polylines, points, ellipses, rotated boxes and masks. Teams can split multi-label datasets, export data, train and manage YOLO models, and automatically annotate a single image or an entire task.')}
                     </p>
                     <p>
                         <Text strong>{t('Server version:')}</Text>
@@ -216,7 +219,7 @@ function HeaderComponent(props: Props): JSX.Element {
                 },
             },
         });
-    }, [about]);
+    }, [about, t, aboutLinks]);
 
     const closeSettings = useCallback(() => {
         switchSettingsModalVisible(false);
