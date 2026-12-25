@@ -34,12 +34,49 @@ async def test_pages_and_notices(client):
     assert (await client.get(f"changelog?page={body['pages'] + 1}")).status_code == 404
     assert (await client.get("changelog/reports/0.0.11beta-validation.md")).status_code == 200
     assert (await client.get("changelog/reports/README.md")).status_code == 404
-    text = (await client.get("license")).text
+
+
+async def test_changelog_languages_match_across_pages(client):
+    first = await client.get("changelog", headers={"X-Locale": "en-US"})
+    assert first.json()["markdown"].startswith("# Changelog")
+    pattern = r"^## \[([^\]]+)\] - (\d{4}-\d{2}-\d{2})"
+    for page in range(1, first.json()["pages"] + 1):
+        en = await client.get(f"changelog?lang=en&page={page}")
+        zh = await client.get(
+            f"changelog?lang=zh&page={page}",
+            headers={"If-None-Match": en.headers["etag"], "X-Locale": "en"},
+        )
+        assert zh.status_code == 200
+        assert zh.json()["pages"] == en.json()["pages"]
+        assert zh.headers["content-language"] == "zh"
+        assert en.headers["content-language"] == "en"
+        assert re.findall(pattern, en.json()["markdown"], re.M) == re.findall(
+            pattern, zh.json()["markdown"], re.M
+        )
+        assert not re.search(r"[\u4e00-\u9fff]", en.json()["markdown"])
+
+
+@pytest.mark.parametrize(
+    ("lang", "title"), [("zh", "许可与开源致谢"), ("en", "License and Acknowledgements")]
+)
+async def test_license_is_compact_and_readable(client, lang, title):
+    response = await client.get("license", params={"lang": lang})
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "text/plain; charset=utf-8"
+    assert "attachment" not in response.headers.get("content-disposition", "")
+    text = response.text
+    assert text.startswith("# AIHUB " + title)
+    assert response.headers["content-language"] == lang
+    assert len(text.splitlines()) <= 160 and len(response.content) <= 16 * 1024
+    assert (await client.get("license/", headers={"X-Locale": lang})).content == response.content
     for term in (
         "woshixs",
         "Intel Corporation",
         "Trent J. Bradberry",
         "Sebastián Ramírez",
+        "MIT License",
+        "iterative-stratification",
+        "Ultralytics",
         "GNU AFFERO",
         "SAM 2",
         "Apache License",

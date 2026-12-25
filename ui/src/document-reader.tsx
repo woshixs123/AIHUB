@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import ReactMarkdown from 'react-markdown';
 import zh from './i18n/locales/zh.json';
-import './changelog.scss';
+import { getLanguage } from './i18n/language';
+import './document-reader.scss';
 
 interface Page {
     markdown: string;
@@ -10,32 +11,36 @@ interface Page {
     page: number;
 }
 
-function inEnglish(): boolean {
-    try {
-        return localStorage.getItem('aihub-language')?.startsWith('en') ?? false;
-    } catch {
-        return false;
-    }
-}
-
-const english = inEnglish();
+const license = document.documentElement.dataset.document === 'license';
+const query = new URLSearchParams(location.search);
+const override = query.get('lang');
+const language = override === 'zh' || override === 'en' ? override : getLanguage();
+const english = language === 'en';
 const t = (key: keyof typeof zh): string => english ? key : zh[key];
-const title = t('Changelog');
+const title = license ? t('License and Acknowledgements') : t('Changelog');
 document.documentElement.lang = english ? 'en' : 'zh-CN';
 document.title = 'AIHUB · ' + title;
-const current = Number(new URLSearchParams(location.search).get('page'));
-const page = Number.isSafeInteger(current) && current > 0 ? current : 1;
+const current = Number(query.get('page'));
+const page = !license && Number.isSafeInteger(current) && current > 0 ? current : 1;
+function readerLink(lang: string, number: number): string {
+    return '?lang=' + lang + (number > 1 ? '&page=' + number : '');
+}
 
-function Changelog(): JSX.Element {
+const url = license ? '/api/server/license?lang=' + language :
+    '/api/server/changelog' + readerLink(language, page) + '&page_size=10';
+
+function DocumentReader(): JSX.Element {
     const [result, setResult] = useState<Page | null>(null);
     const [failed, setFailed] = useState(false);
 
     useEffect(() => {
         const controller = new AbortController();
-        fetch('/api/server/changelog?page=' + page + '&page_size=10', { signal: controller.signal })
+        fetch(url, { signal: controller.signal })
             .then(async (response) => {
                 if (!response.ok) throw Error(response.statusText);
-                const data: Page = await response.json();
+                const data: Page = license ?
+                    { markdown: await response.text(), pages: 1, page: 1 } :
+                    await response.json();
                 if (!controller.signal.aborted) setResult(data);
             }).catch(() => {
                 if (!controller.signal.aborted) setFailed(true);
@@ -45,18 +50,26 @@ function Changelog(): JSX.Element {
 
     return (
         <main>
-            <header><strong>AIHUB</strong><h1>{title}</h1></header>
+            <header>
+                <strong>AIHUB</strong>
+                <h1>{title}</h1>
+                <nav className='languages' aria-label={t('Language')}>
+                    {/* i18n-ignore 语言名称始终使用各自的母语 */}
+                    <a lang='zh-CN' href={readerLink('zh', page)} aria-current={!english ? 'page' : undefined}>中文</a>
+                    <a lang='en' href={readerLink('en', page)} aria-current={english ? 'page' : undefined}>English</a>
+                </nav>
+            </header>
             {failed && (
                 <section role='alert'>
                     <p>{t('Could not load this page.')}</p>
                     <a href={location.href}>{t('Retry')}</a>
-                    {page > 1 && <a href='?page=1'>{t('First page')}</a>}
+                    {page > 1 && <a href={readerLink(language, 1)}>{t('First page')}</a>}
                 </section>
             )}
             {!failed && !result && <p role='status'>{t('Loading…')}</p>}
             {result && (
                 <>
-                    <article lang='zh-CN'>
+                    <article>
                         <ReactMarkdown
                             skipHtml
                             components={{
@@ -73,19 +86,19 @@ function Changelog(): JSX.Element {
                             {result.markdown.replace(/^# [^\n]*\n/, '')}
                         </ReactMarkdown>
                     </article>
-                    <nav aria-label={title}>
-                        <a href={page > 1 ? '?page=' + (page - 1) : undefined} aria-disabled={page === 1}>
+                    {!license && <nav aria-label={title}>
+                        <a href={page > 1 ? readerLink(language, page - 1) : undefined} aria-disabled={page === 1}>
                             {t('Previous')}
                         </a>
                         <span>{page} / {result.pages}</span>
-                        <a href={page < result.pages ? '?page=' + (page + 1) : undefined} aria-disabled={page === result.pages}>
+                        <a href={page < result.pages ? readerLink(language, page + 1) : undefined} aria-disabled={page === result.pages}>
                             {t('Next page')}
                         </a>
-                    </nav>
+                    </nav>}
                 </>
             )}
         </main>
     );
 }
 
-createRoot(document.getElementById('root')!).render(<Changelog />);
+createRoot(document.getElementById('root')!).render(<DocumentReader />);

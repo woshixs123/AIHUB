@@ -135,9 +135,6 @@ function HeaderComponent(props: Props): JSX.Element {
     const {
         GITHUB_URL,
     } = config;
-    // 许可证全文由后端读取仓库里的 license/LICENSE.md（见 server.py::license_text），
-    // 走相对路径以复用 nginx 的 /api 反代，开发态也由 vite proxy 覆盖。
-    const LICENSE_URL = '/api/server/license';
 
     const history = useHistory();
     const location = useLocation();
@@ -168,7 +165,7 @@ function HeaderComponent(props: Props): JSX.Element {
         ), 0],
         [(
             <Col key='license'>
-                <a href={LICENSE_URL} target='_blank' rel='noopener noreferrer'>
+                <a href='/license.html' target='_blank' rel='noopener noreferrer'>
                     {t('MIT License')}
                 </a>
             </Col>

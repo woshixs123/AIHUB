@@ -16,33 +16,14 @@ import { setTranslator as setCoreTranslator } from 'aihub-core/src/i18n';
 import { applyDayjsLocale } from 'utils/dayjs-wrapper';
 import en from './locales/en.json';
 import zh from './locales/zh.json';
+import { getLanguage, Language, LANGUAGE_STORAGE_KEY, normalizeLanguage, SUPPORTED_LANGUAGES } from './language';
 
 export { dayjsLocaleOf } from 'utils/dayjs-wrapper';
 // 门禁锚点（见 mark-key.ts）。reducers / enums 请直接从 'i18n/mark-key' 引入，
 // 避免把 i18n 运行时初始化拖进纯逻辑模块。
 export { markKey } from './mark-key';
 
-export const SUPPORTED_LANGUAGES = ['zh', 'en'] as const;
-export type Language = (typeof SUPPORTED_LANGUAGES)[number];
-
-/** localStorage 键：主站与 /admin 共用，切换后互相生效。 */
-export const LANGUAGE_STORAGE_KEY = 'aihub-language';
-export const DEFAULT_LANGUAGE: Language = 'zh';
-
-/** 把任意来源的语言值收敛到受支持的两个之一（'zh-CN' / 'en-US' 都认）。 */
-export function normalizeLanguage(raw: string | null | undefined): Language {
-    return (raw || '').toLowerCase().startsWith('en') ? 'en' : DEFAULT_LANGUAGE;
-}
-
-/** 当前语言。读 localStorage 而不是 i18n.language，避免初始化前的时序问题。 */
-export function getLanguage(): Language {
-    try {
-        return normalizeLanguage(window.localStorage.getItem(LANGUAGE_STORAGE_KEY));
-    } catch {
-        // 隐私模式下 localStorage 可能抛异常
-        return DEFAULT_LANGUAGE;
-    }
-}
+export * from './language';
 
 function syncDocumentLanguage(language: string): void {
     const lang = normalizeLanguage(language);

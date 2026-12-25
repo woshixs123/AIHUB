@@ -40,3 +40,42 @@ nav a {
     &[aria-disabled='true'] { color: #737e8c; }
 }
 section a { margin-right: 16px; }
+blockquote {
+    margin-inline: 0;
+    padding: 0 16px;
+    color: #425773;
+    border-left: 3px solid #86addb;
+}
+
+.languages {
+    flex: none;
+    margin: 0 0 0 auto;
+    gap: 4px;
+    font-size: 14px;
+
+    a {
+        padding: 4px 14px;
+        &[aria-current='page'] {
+            background: #095ab8;
+            border-color: #095ab8;
+            color: white;
+            font-weight: 600;
+        }
+    }
+}
+
+@media (max-width: 680px) {
+    header strong { display: none; }
+    header { gap: 10px; }
+    .languages a { padding-inline: 8px; }
+    h1 { font-size: 20px; line-height: 1.35; overflow-wrap: normal; }
+}
+
+@media (max-width: 480px) {
+    main { margin: 0; border-radius: 0; }
+    h1 { font-size: clamp(15px, 4.6vw, 20px); }
+    .languages { font-size: 13px; }
+    .languages a { padding-inline: 6px; }
+    main > nav { gap: 8px; font-size: 14px; }
+    main > nav a { padding-inline: 8px; }
+}

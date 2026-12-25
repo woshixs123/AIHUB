@@ -85,7 +85,8 @@ def read_page(path: Path, request: Request, page: int, page_size: int) -> Respon
     try:
         with path.open("rb") as file:
             signature = _signature(file)
-            etag = 'W/"log-{}-{}-{}"'.format("-".join(map(str, signature)), page_size, page)
+            key = "-".join(map(str, signature))
+            etag = f'W/"log-{path.stem}-{key}-{page_size}-{page}"'
             headers = {"ETag": etag, "Cache-Control": "no-cache"}
             if etag in request.headers.get("if-none-match", "").split(", "):
                 return Response(status_code=304, headers=headers)

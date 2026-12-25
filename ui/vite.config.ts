@@ -79,6 +79,7 @@ export default defineConfig({
         main: path.resolve(__dirname, 'index.html'),
         admin: path.resolve(__dirname, 'admin.html'),
         changelog: path.resolve(__dirname, 'changelog.html'),
+        license: path.resolve(__dirname, 'license.html'),
       },
     },
   },

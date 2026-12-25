@@ -18,17 +18,17 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from hashlib import sha1
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, File, Query, Request, Response, UploadFile, status
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse
 from sqlalchemy import func, select
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import CurrentUser, DbSession, SuperUser
 from app.core import request_ttl
 from app.core.config import settings
-from app.core.i18n import api_error, translate
+from app.core.i18n import api_error, resolve_locale, translate
 from app.models import Request as LongTask
 from app.models import User
 from app.schemas.server import AboutOut, PluginsOut
@@ -87,61 +87,40 @@ async def about(request: Request, db: DbSession) -> AboutOut:
     )
 
 
-def _license_file() -> Path | None:
-    """在仓库根（开发态）或镜像内 /app/license（生产）找到许可证原文。
-
-    从本文件逐级向上找 `license/LICENSE.md`：开发态命中仓库根，
-    容器里 `COPY license/ /app/license/` 命中 `/app`，两边同一份文件，
-    避免把许可全文再抄一遍到前端常量里。
-    """
-    for base in Path(__file__).resolve().parents:
-        candidate = base / "license" / "LICENSE.md"
-        if candidate.is_file():
-            return candidate
-    return None
-
-
 @router.get("/server/license/", include_in_schema=False)
 @router.get("/server/license", include_in_schema=False)
-async def license_text() -> Response:
-    """许可证全文（关于弹窗「MIT 许可证」链接的落点）。
-
-    用 text/plain 而不是 FileResponse：md 的 media type 会让浏览器直接下载，
-    这里希望新标签页里能读，所以按纯文本返回原文。
-    """
-    path = _license_file()
-    if path is None:
-        raise api_error(status.HTTP_404_NOT_FOUND, "license.missing")
-
-    def documents():
-        files = [path, path.parent / "ACKNOWLEDGEMENTS.md", path.parent / "THIRD_PARTY_NOTICES.md"]
-        files.extend(sorted((path.parent / "licenses").glob("*.txt")))
-        for document in files:
-            if document.is_file():
-                if document != path:
-                    yield f"\n\n{'=' * 72}\n{document.name}\n\n".encode()
-                with document.open("rb") as stream:
-                    while chunk := stream.read(65536):
-                        yield chunk
-
-    return StreamingResponse(documents(), media_type="text/plain")
+def license_text(request: Request, lang: Literal["zh", "cn", "en"] | None = None) -> FileResponse:
+    """文档页显式选择语言，直接访问时沿用站点的请求头语言规则。"""
+    english = (lang or resolve_locale(request.headers)) == "en"
+    filename = "LICENSE.en.md" if english else "LICENSE.cn.md"
+    headers = {
+        "Content-Language": "en" if english else "zh",
+        "Vary": "X-Locale, Accept-Language",
+    }
+    for base in Path(__file__).resolve().parents:
+        path = base / "license" / filename
+        if path.is_file():
+            return FileResponse(path, media_type="text/plain", headers=headers)
+    raise api_error(status.HTTP_404_NOT_FOUND, "license.missing")
 
 
 @router.get("/server/changelog", include_in_schema=False)
 def changelog_page(
-    request: Request, page: int = Query(1, ge=1), page_size: int = Query(10, ge=1, le=10)
+    request: Request,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(10, ge=1, le=10),
+    lang: Literal["zh", "cn", "en"] | None = None,
 ) -> Response:
-    path = next(
-        (
-            parent / "changelog" / "CHANGELOG.md"
-            for parent in Path(__file__).resolve().parents
-            if (parent / "changelog" / "CHANGELOG.md").is_file()
-        ),
-        None,
-    )
-    if path is None:
-        raise api_error(404, "changelog.missing")
-    return changelog.read_page(path, request, page, page_size)
+    english = (lang or resolve_locale(request.headers)) == "en"
+    filename = "CHANGELOG.en.md" if english else "CHANGELOG.cn.md"
+    for base in Path(__file__).resolve().parents:
+        path = base / "changelog" / filename
+        if path.is_file():
+            response = changelog.read_page(path, request, page, page_size)
+            response.headers["Content-Language"] = "en" if english else "zh"
+            response.headers["Vary"] = "X-Locale, Accept-Language"
+            return response
+    raise api_error(404, "changelog.missing")
 
 
 @router.get("/server/changelog/reports/{name}", include_in_schema=False)

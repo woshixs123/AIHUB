@@ -13,7 +13,7 @@ const core = getCore();
 
 interface Props {
     open: boolean;
-    onClose: () => void;
+    onClose: (result: 'canceled' | 'imported') => void;
 }
 
 export default function ImportModelModal({ open, onClose }: Readonly<Props>): JSX.Element | null {
@@ -52,7 +52,7 @@ function ImportModelForm({ onClose }: Pick<Props, 'onClose'>): JSX.Element {
                     count: labels.length,
                 }) + t('You can use it in Actions → Automatic annotation on the tasks page'),
             );
-            onClose();
+            onClose('imported');
         } catch (error) {
             message.error(t('Failed to import: {{error}}', { error: (error as Error).message }));
         } finally {
@@ -68,7 +68,7 @@ function ImportModelForm({ onClose }: Pick<Props, 'onClose'>): JSX.Element {
             cancelText={t('Cancel')}
             confirmLoading={importing}
             onOk={submit}
-            onCancel={() => { if (!importing) onClose(); }}
+            onCancel={() => { if (!importing) onClose('canceled'); }}
             cancelButtonProps={{ disabled: importing }}
             closable={!importing}
             maskClosable={!importing}

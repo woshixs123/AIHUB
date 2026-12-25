@@ -1852,6 +1852,7 @@
   "First page": "返回首页",
   "Next page": "下一页",
   "Changelog": "更新日志",
+  "License and Acknowledgements": "许可与开源致谢",
   "MIT License": "MIT 许可证",
   "Enter a name of 1 to 64 characters": "名称去除首尾空格后应为 1 至 64 个字符",
   "Check the JSON syntax": "请检查 JSON 格式，确认引号、逗号和括号正确",

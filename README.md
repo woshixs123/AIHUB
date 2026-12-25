@@ -176,4 +176,4 @@ npm run dev:ui                     # 前端 5173，代理 /api 与 /static 到 8
 
 集成 Ultralytics 的 AIHUB 整体发行版本按 AGPL-3.0 授权。AIHUB 作者独立拥有版权的原创代码同时按 MIT 授权。第三方代码、模型及其他资源保留各自的许可条件。
 
-详见 [许可范围与 MIT 原文](./license/LICENSE.md)、[第三方声明](./license/THIRD_PARTY_NOTICES.md) 和 [开源致谢](./license/ACKNOWLEDGEMENTS.md)。在「关于」中点击「MIT 许可证」可查看合并文本，点击「更新日志」可分页阅读历史版本。
+在「关于」中点击「MIT 许可证」可查看项目许可与开源致谢（[中文](./license/LICENSE.cn.md) / [English](./license/LICENSE.en.md)），点击「更新日志」可分页阅读历史版本（[中文](./changelog/CHANGELOG.cn.md) / [English](./changelog/CHANGELOG.en.md)）。两个页面默认跟随站点语言，可在标题右侧单独切换中英文。[完整许可条款与依赖声明](./deploy/third-party-notices.zip)随部署包提供，可离线解压查阅。

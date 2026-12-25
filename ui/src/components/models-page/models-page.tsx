@@ -137,10 +137,11 @@ function ModelsPageComponent(): JSX.Element {
                 state 变了但页面上什么都没有，看起来就是「点了没反应」。 */}
             <ImportModelModal
                 open={importOpen}
-                onClose={() => {
+                onClose={(result) => {
                     setImportOpen(false);
-                    // 导入成功后刷新列表，新模型立刻出现在卡片里
-                    dispatch(getModelsAsync());
+                    if (result === 'imported') {
+                        dispatch(getModelsAsync());
+                    }
                 }}
             />
         </div>

@@ -122,9 +122,9 @@ COPY server/builtin_models/covers/ /app/builtin_models/covers/
 # ---- 业务代码层 ----
 # 只拷后端目录（server/），镜像里不要前端、node_modules、docs。
 COPY server/ ./
-# 许可证原文：关于弹窗的「MIT 许可证」链接由后端 /api/server/license 直接读该文件，
-# 与仓库里的 license/LICENSE.md 是同一份，不在前端另存副本。
-COPY license/ /app/license/
+# 关于页面按语言读取许可证，完整的第三方条款随镜像提供。
+COPY license/LICENSE.cn.md license/LICENSE.en.md /app/license/
+COPY deploy/third-party-notices.zip /app/deploy/third-party-notices.zip
 COPY changelog/ /app/changelog/
 # COPY server/ 恢复真实版本。第三方依赖已就绪，只安装项目和 CLI。
 RUN --mount=type=cache,id=aihub-server-uv,target=/root/.cache/uv,sharing=locked \
