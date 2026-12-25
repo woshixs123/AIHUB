@@ -1,6 +1,6 @@
 [project]
 name = "aihub-backend"
-version = "0.0.22beta"
+version = "0.1.0beta"
 description = "AIHUB 图片标注 + YOLO 训练一体化平台后端（FastAPI，仿 CVAT）"
 requires-python = ">=3.11,<3.13"
 dependencies = [
@@ -41,7 +41,7 @@ train = [
     # models_api.py 的 ALLOWED_SUFFIXES 允许上传 .onnx，而 ultralytics 加载 .onnx 走
     # nn/backends/onnx.py（onnxruntime.InferenceSession）。缺它会「上传成功、推理报
     # ModuleNotFoundError」，所以必须跟训练这组一起装。
-    "onnxruntime>=1.20",
+    "onnxruntime-gpu>=1.27",
     # 训练产物导出 ONNX（训练页的「导出 onnx」按钮）：ultralytics 导出时会 import onnx
     # 校验计算图，只装 onnxruntime 不够。体积几十 MB，归到训练这组。
     "onnx>=1.17",

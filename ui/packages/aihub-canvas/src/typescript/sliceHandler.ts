@@ -139,18 +139,14 @@ export class SliceHandlerImpl implements SliceHandler {
 
     private showInitialMessage(): void {
         this.onMessage([{
-            type: 'text',
-            icon: 'info',
-            content: t('Click the shape outline to start cutting.'),
-        }, {
-            type: 'list',
+            type: 'markdown',
             content: [
-                // i18n: 上游为整句（'Keep the cutting line from crossing itself or crossing the outline more than twice.'），此处拆成两条
-                t('Keep the cutting line from crossing itself'),
-                t('Keep the cutting line from crossing the outline more than twice'),
-            ],
-            className: 'cvat-canvas-notification-list-warning',
-        }], 'slice');
+                '### ' + t('Slice a shape'),
+                t('Keep the cutting line from crossing itself or crossing the outline more than twice.'),
+                '**' + t('Actions') + '**',
+                '- ' + t('Click the shape outline to start cutting.'),
+            ].join('\n\n'),
+        }], 'slice-start-cut-v1');
     }
 
     private initialize(sliceData: EnhancedSliceData): void {
@@ -222,18 +218,17 @@ export class SliceHandlerImpl implements SliceHandler {
                 this.slicingPoints.push(circle);
 
                 this.onMessage([{
-                    type: 'text',
-                    icon: 'info',
-                    content: t('Click inside the shape to add a cutting point.'),
-                }, {
-                    type: 'list',
+                    type: 'markdown',
                     content: [
-                        // i18n: 上游写的是 markdown 反引号，本项目提示用 <键> 形式
-                        t('Hold <Shift> to enable slip mode.'),
-                        t('<Right click> to remove the last point.'),
-                    ],
-                    className: 'cvat-canvas-notification-list-shortcuts',
-                }], 'slice');
+                        '### ' + t('Slice a shape'),
+                        '**' + t('Actions') + '**',
+                        [
+                            '- ' + t('Click inside the shape to add a cutting point.'),
+                            '- ' + t('Hold `Shift` to enable slip mode.'),
+                            '- ' + t('`Right click` to remove the last point.'),
+                        ].join('\n'),
+                    ].join('\n\n'),
+                }], 'slice-draw-cut-v1');
             }
         };
 
@@ -562,10 +557,13 @@ export class SliceHandlerImpl implements SliceHandler {
             }
 
             this.onMessage([{
-                type: 'text',
-                content: t('Click the shape you want to slice.'),
-                icon: 'info',
-            }], 'slice');
+                type: 'markdown',
+                content: [
+                    '### ' + t('Slice a shape'),
+                    '**' + t('Actions') + '**',
+                    '- ' + t('Click the shape you want to slice.'),
+                ].join('\n\n'),
+            }], 'slice-select-shape-v1');
 
             this.objectSelector.enable(([state]) => {
                 if (state) {

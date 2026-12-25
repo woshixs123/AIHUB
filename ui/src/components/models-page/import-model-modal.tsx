@@ -16,8 +16,12 @@ interface Props {
     onClose: () => void;
 }
 
-export default function ImportModelModal(props: Readonly<Props>): JSX.Element {
-    const { open, onClose } = props;
+export default function ImportModelModal({ open, onClose }: Readonly<Props>): JSX.Element | null {
+    // Each opening owns its files and name. Closing must discard the entire selection.
+    return open ? <ImportModelForm onClose={onClose} /> : null;
+}
+
+function ImportModelForm({ onClose }: Pick<Props, 'onClose'>): JSX.Element {
     const { t } = useTranslation();
     const [name, setName] = useState('');
     const [file, setFile] = useState<File | null>(null);
@@ -48,9 +52,6 @@ export default function ImportModelModal(props: Readonly<Props>): JSX.Element {
                     count: labels.length,
                 }) + t('You can use it in Actions → Automatic annotation on the tasks page'),
             );
-            setName('');
-            setFile(null);
-            setCover(null);
             onClose();
         } catch (error) {
             message.error(t('Failed to import: {{error}}', { error: (error as Error).message }));
@@ -62,13 +63,16 @@ export default function ImportModelModal(props: Readonly<Props>): JSX.Element {
     return (
         <Modal
             title={t('Import model')}
-            open={open}
+            open
             okText={importing ? t('Importing…') : t('Import')}
             cancelText={t('Cancel')}
             confirmLoading={importing}
             onOk={submit}
-            onCancel={onClose}
-            destroyOnClose
+            onCancel={() => { if (!importing) onClose(); }}
+            cancelButtonProps={{ disabled: importing }}
+            closable={!importing}
+            maskClosable={!importing}
+            keyboard={!importing}
         >
             <Space direction='vertical' size={12} style={{ width: '100%' }}>
                 <div>
@@ -77,6 +81,7 @@ export default function ImportModelModal(props: Readonly<Props>): JSX.Element {
                         <input
                             type='file'
                             accept='.onnx,.pt'
+                            disabled={importing}
                             onChange={(event) => {
                                 const picked = event.target.files?.[0] ?? null;
                                 setFile(picked);
@@ -97,6 +102,7 @@ export default function ImportModelModal(props: Readonly<Props>): JSX.Element {
                         style={{ marginTop: 4 }}
                         placeholder={t('Leave empty to use the file name')}
                         value={name}
+                        disabled={importing}
                         onChange={(event) => setName(event.target.value)}
                     />
                 </div>
@@ -106,6 +112,7 @@ export default function ImportModelModal(props: Readonly<Props>): JSX.Element {
                         <input
                             type='file'
                             accept='.png,.jpg,.jpeg,.webp'
+                            disabled={importing}
                             onChange={(event) => setCover(event.target.files?.[0] ?? null)}
                         />
                     </div>

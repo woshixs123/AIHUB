@@ -120,17 +120,22 @@ export default function (
         case ModelsActionTypes.GET_INFERENCE_STATUS_SUCCESS: {
             const { inferences, requestedInferenceIDs } = state;
 
-            if (action.payload.activeInference.status === 'finished') {
-                const { taskID, activeInference } = action.payload;
-                const { id: inferenceID } = activeInference;
+            const { taskID, activeInference } = action.payload;
+            const { id: inferenceID } = activeInference;
+            const current = inferences[taskID];
+            if (['finished', 'canceled', 'unavailable'].includes(activeInference.status)) {
 
                 return {
                     ...state,
-                    inferences: omit(inferences, taskID),
+                    inferences: current?.id === inferenceID ? omit(inferences, taskID) : inferences,
                     requestedInferenceIDs: omit(requestedInferenceIDs, inferenceID),
                 };
             }
 
+            // Only registration may switch requests. Poll callbacks belong to
+            // the exact request, even after its listener has been removed.
+            if (!action.payload.initial && current?.id !== inferenceID) return state;
+            if (current && action.payload.initial && BigInt(current.id) > BigInt(inferenceID)) return state;
             const update: any = {};
             update[action.payload.taskID] = action.payload.activeInference;
 
@@ -144,6 +149,8 @@ export default function (
         }
         case ModelsActionTypes.GET_INFERENCE_STATUS_FAILED: {
             const { inferences } = state;
+            const { taskID, activeInference } = action.payload;
+            if (inferences[taskID]?.id !== activeInference.id) return state;
 
             return {
                 ...state,
@@ -160,7 +167,7 @@ export default function (
 
             return {
                 ...state,
-                inferences: omit(inferences, taskID),
+                inferences: inferences[taskID]?.id === inferenceID ? omit(inferences, taskID) : inferences,
                 requestedInferenceIDs: omit(requestedInferenceIDs, inferenceID),
             };
         }

@@ -8,6 +8,7 @@ import React, { useEffect } from 'react';
 import { CombinedState, RequestsQuery } from 'reducers';
 import { useHistory } from 'react-router';
 
+import { RQStatus } from 'cvat-core-wrapper';
 import { getRequestsAsync } from 'actions/requests-async-actions';
 import Spin from 'antd/lib/spin';
 
@@ -21,6 +22,14 @@ export default function RequestsPageComponent(): JSX.Element {
     const { fetching, query, total: count } = useSelector((state: CombinedState) => state.requests);
 
     const dispatch = useDispatch();
+    const running = useSelector((state: CombinedState) => Object.values(state.requests.requests)
+        .some((item) => item.operation.type === 'autoannotate' &&
+            [RQStatus.QUEUED, RQStatus.STARTED].includes(item.status)));
+    useEffect(() => {
+        if (!running) return undefined;
+        const timer = window.setInterval(() => dispatch(getRequestsAsync({}, true)), 1500);
+        return () => window.clearInterval(timer);
+    }, [running]);
     const updatedQuery = useResourceQuery<RequestsQuery>(query);
 
     useEffect(() => {

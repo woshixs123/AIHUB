@@ -23,7 +23,7 @@ export interface Position {
 }
 
 export interface CanvasHint {
-    type: 'text' | 'list';
+    type: 'text' | 'list' | 'markdown';
     content: string | string[];
     className?: string;
     icon?: 'info' | 'loading';

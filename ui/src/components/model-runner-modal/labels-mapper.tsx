@@ -37,11 +37,9 @@ interface Props {
 function labelsCompatible(modelLabel: LabelInterface, jobLabel: LabelInterface): boolean {
     const { type: modelLabelType } = modelLabel;
     const { type: jobLabelType } = jobLabel;
-    const compatibleTypes = [[LabelType.MASK, LabelType.POLYGON]];
     return modelLabelType === jobLabelType ||
         (jobLabelType === LabelType.ANY && modelLabelType !== LabelType.SKELETON) ||
-        (modelLabelType === LabelType.ANY && jobLabelType !== LabelType.SKELETON) ||
-        compatibleTypes.some((compatible) => compatible.includes(jobLabelType) && compatible.includes(modelLabelType));
+        (modelLabelType === LabelType.ANY && jobLabelType !== LabelType.SKELETON);
 }
 
 function computeLabelsAutoMapping(
@@ -82,7 +80,23 @@ function LabelsMapperComponent(props: Props): JSX.Element {
     const { modelLabels, taskLabels, onUpdateMapping } = props;
     const { t } = useTranslation();
     const mappingRef = useRef<FullMapping>([]);
+    const initialized = useRef(false);
+    const defaultMapping = (): Md2JobLabelsMapping => {
+        if (!initialized.current) return computeLabelsAutoMapping(modelLabels, taskLabels);
+
+        // Rebind the user's choices to the current output types, including an intentionally empty mapping.
+        const sources = new Map(modelLabels.map((label) => [label.name, label]));
+        const targets = new Map(taskLabels.map((label) => [label.name, label]));
+        const pairs: Md2JobLabelsMapping = [];
+        for (const [previousSource, previousTarget] of mappingRef.current) {
+            const source = sources.get(previousSource.name);
+            const target = targets.get(previousTarget.name);
+            if (source && target && labelsCompatible(source, target)) pairs.push([source, target]);
+        }
+        return pairs;
+    };
     const setMapping = useCallback((_mapping: FullMapping) => {
+        initialized.current = true;
         mappingRef.current = _mapping;
         onUpdateMapping(_mapping);
     }, [onUpdateMapping]);
@@ -90,7 +104,7 @@ function LabelsMapperComponent(props: Props): JSX.Element {
     function getMappingItem(
         modelLabel: LabelInterface, taskLabel: LabelInterface, source: FullMapping,
     ): [number, FullMapping[0] | undefined] {
-        const index = source.findIndex((el) => el[0] === modelLabel && el[1] === taskLabel);
+        const index = source.findIndex((el) => el[0].name === modelLabel.name && el[1].name === taskLabel.name);
         if (index !== -1) {
             return [index, source[index]];
         }
@@ -151,7 +165,7 @@ function LabelsMapperComponent(props: Props): JSX.Element {
             leftData={modelLabels}
             rightData={taskLabels}
             allowManyToOne
-            defaultMapping={computeLabelsAutoMapping(modelLabels, taskLabels)}
+            defaultMapping={defaultMapping()}
             deleteMappingLabel={t('Remove mapped label')}
             infoMappingLabel={t('Specify mapping between labels')}
             containerClassName='cvat-runner-label-mapper'
@@ -301,7 +315,7 @@ function LabelsMapperComponent(props: Props): JSX.Element {
                     // the code to avoid reset mapping for sublabels/attributes
                     // when one of top level mappings was updated
                     if (index !== -1 && item) {
-                        return [...acc, item];
+                        return [...acc, [modelLabel, taskLabel, item[2], item[3]]];
                     }
 
                     return [...acc, [modelLabel, taskLabel, [], []]];

@@ -56,6 +56,8 @@ function ObjectMapperComponent(props: Props): JSX.Element {
     };
 
     useEffect(() => {
+        setLeftValue(null);
+        setRightValue(null);
         setMappingWrapper(defaultMapping);
     }, [leftData, rightData]);
 

@@ -85,7 +85,7 @@ image.cvat_canvas_shape_selection {
 .cvat_canvas_selection_box {
     fill: white;
     fill-opacity: 0.1;
-    stroke: white;
+    stroke: #1f1f1f;
 }
 
 .cvat_canvas_shape_region_selection {
@@ -469,12 +469,4 @@ g.cvat_canvas_shape_occluded {
 .cvat_canvas_slicing_line {
     pointer-events: none;
     fill-opacity: 0;
-}
-
-.cvat-canvas-notification-list-warning {
-    color: orange;
-}
-
-.cvat-canvas-notification-list-shortcuts {
-    color: yellow;
 }

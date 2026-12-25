@@ -219,44 +219,43 @@ export class InteractionHandlerImpl implements InteractionHandler {
         };
 
         this.onMessage([{
-            type: 'text',
-            icon: 'info',
-            content: t('Draw a rectangle'),
-        }, {
-            type: 'list',
+            type: 'markdown',
             content: [
-                t('Hold <mouse wheel> to drag the image'),
-            ],
-            className: 'cvat-canvas-notification-list-shortcuts',
-        }], 'interaction');
+                '### ' + t('Rectangle prompts'),
+                t('Draw a box around the area you want to select.'),
+                '**' + t('Actions') + '**',
+                [
+                    '- ' + t('Click opposite corners to draw a box.'),
+                    '- ' + t('Hold the `Mouse wheel` and drag to pan.'),
+                ].join('\n'),
+            ].join('\n\n'),
+        }], 'rectangle-prompts-v1');
 
         initNewDrawingBox();
     }
 
     private drawPoints(): void {
-        const { points_type: pointsType } = this.settings;
+        const { points_type: pointsType, appendCursorPositionAsPoint } = this.settings;
 
         this.command = 'draw_points';
-        const textPrompts = [];
-        if (pointsType === 'any') {
-            textPrompts.push(
-                t('Click <left button> to add a positive point'),
-                t('Click <right button> to add a negative point'),
-            );
-        }
-
+        const scissors = pointsType === 'positive' && appendCursorPositionAsPoint;
+        const actions = scissors ? [
+            t('Click to add a point.'),
+            t('Hold `Ctrl` to draw straight segments.'),
+        ] : [
+            ...(pointsType !== 'negative' ? [t('`Left click` to add a positive point.')] : []),
+            ...(pointsType !== 'positive' ? [t('`Right click` to add a negative point.')] : []),
+        ];
+        actions.push(t('Hold the `Mouse wheel` and drag to pan.'));
         this.onMessage([{
-            type: 'text',
-            icon: 'info',
-            content: t('Draw points'),
-        }, {
-            type: 'list',
+            type: 'markdown',
             content: [
-                ...textPrompts,
-                t('Hold <mouse wheel> to drag the image'),
-            ],
-            className: 'cvat-canvas-notification-list-shortcuts',
-        }], 'interaction');
+                '### ' + (scissors ? t('Intelligent scissors') : t('Point prompts')),
+                scissors ? t('Follow object edges to outline the object.') : t('Use points to guide the selection.'),
+                '**' + t('Actions') + '**',
+                actions.map((action) => '- ' + action).join('\n'),
+            ].join('\n\n'),
+        }], scissors ? 'intelligent-scissors-v1' : 'point-prompts-v1');
     }
 
     private putShapes(shapes: InteractionData['payload']['shapes']): void {

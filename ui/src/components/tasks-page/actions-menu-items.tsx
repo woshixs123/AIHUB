@@ -8,10 +8,12 @@ import { usePlugins } from 'utils/hooks';
 import { LabelWithCountHOF } from 'components/common/label-with-count';
 import { CVATMenuEditLabel } from '../common/cvat-menu-edit-label';
 import i18n from 'i18n';
+import type { YoloAvailability } from 'use-yolo-availability';
 
 interface MenuItemsData {
     taskId: number;
     projectId: number | null;
+    yoloAvailable: YoloAvailability;
     isAutomaticAnnotationEnabled: boolean;
     pluginActions: ReturnType<typeof usePlugins>;
     onOpenBugTracker: (() => void) | null;
@@ -73,10 +75,13 @@ export default function TaskActionsItems(menuItemsData: MenuItemsData, taskMenuP
     }
 
     menuItems.push([{
-        disabled: isAutomaticAnnotationEnabled || isDisabled('run_auto_annotation'),
+        disabled: menuItemsData.yoloAvailable !== true || isAutomaticAnnotationEnabled || isDisabled('run_auto_annotation'),
         key: 'run_auto_annotation',
         onClick: onRunAutoAnnotation ?? undefined,
-        label: withCount(i18n.t('Automatic annotation'), 'run_auto_annotation'),
+        label: menuItemsData.yoloAvailable === true ? withCount(i18n.t('Automatic annotation'), 'run_auto_annotation') :
+            menuItemsData.yoloAvailable === 'loading' ? i18n.t('Checking automatic annotation availability…') :
+                menuItemsData.yoloAvailable === 'error' ? i18n.t('Could not check automatic annotation availability. Retrying…') :
+                    i18n.t('Automatic annotation is unavailable during training'),
     }, 30]);
 
     menuItems.push([{

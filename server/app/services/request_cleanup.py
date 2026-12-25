@@ -70,6 +70,11 @@ async def watch_loop() -> None:
                     logger.info("Expired %d SAM frames", expired)
             except Exception:
                 logger.exception("SAM cache cleanup failed")
+            try:
+                from app.services.yolo_runtime import runtime
+                await runtime.clear("idle")
+            except Exception:
+                logger.exception("YOLO cache cleanup failed")
             started = time.monotonic()
             removed = await cleaner.cron_cleanup()
             if removed:

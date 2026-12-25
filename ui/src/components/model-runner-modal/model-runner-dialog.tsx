@@ -64,17 +64,18 @@ function ModelRunnerDialog(props: StateToProps & DispatchToProps): JSX.Element {
     const models = [...reid, ...detectors];
     const [taskInstance, setTaskInstance] = useState<Task | null>(null);
 
+    const taskID = visible ? task?.id : undefined;
     useEffect(() => {
-        if (task) {
-            core.tasks.get({ id: task.id }).then(([_task]: Task[]) => {
-                if (_task) {
-                    setTaskInstance(_task);
-                }
-            }).catch((error: any) => {
-                notification.error({ message: t('Could not get task details'), description: error.toString() });
-            });
-        }
-    }, [visible, task]);
+        setTaskInstance(null);
+        if (taskID == null) return undefined;
+        let current = true;
+        core.tasks.get({ id: taskID }).then(([loaded]: Task[]) => {
+            if (current && loaded?.id === taskID) setTaskInstance(loaded);
+        }).catch((error: any) => {
+            if (current) notification.error({ message: t('Could not get task details'), description: error.toString() });
+        });
+        return () => { current = false; };
+    }, [taskID, t]);
 
     return (
         <Modal
@@ -85,15 +86,16 @@ function ModelRunnerDialog(props: StateToProps & DispatchToProps): JSX.Element {
             maskClosable
             title={t('Automatic annotation')}
         >
-            { taskInstance ? (
+            { taskInstance && taskInstance.id === taskID ? (
                 <DetectorRunner
+                    key={taskID}
                     withCleanup
                     models={models}
                     labels={taskInstance.labels}
                     dimension={taskInstance.dimension}
                     runInference={(...args) => {
                         closeDialog();
-                        runInference(taskInstance.id, ...args);
+                        runInference(taskID, ...args);
                     }}
                 />
             ) : <CVATLoadingSpinner /> }

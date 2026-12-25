@@ -25,6 +25,7 @@ import {
 import UserSelector from 'components/task-page/user-selector';
 
 import { makeBulkOperationAsync } from 'actions/bulk-actions';
+import useYoloAvailability from 'use-yolo-availability';
 import TaskActionsItems from './actions-menu-items';
 
 interface Props {
@@ -39,6 +40,7 @@ function TaskActionsComponent(props: Readonly<Props>): JSX.Element {
         taskInstance, triggerElement, dropdownTrigger, onUpdateTask,
     } = props;
     const { t } = useTranslation();
+    const yoloAvailable = useYoloAvailability();
     const dispatch = useDispatch();
     const pluginActions = usePlugins((state: CombinedState) => state.plugins.components.taskActions.items, props);
     const {
@@ -169,6 +171,7 @@ function TaskActionsComponent(props: Readonly<Props>): JSX.Element {
             startEditField,
             taskId: taskInstance.id,
             projectId: taskInstance.projectId,
+            yoloAvailable,
             isAutomaticAnnotationEnabled: (
                 activeInference &&
                 ![RQStatus.FAILED, RQStatus.FINISHED].includes(activeInference.status)

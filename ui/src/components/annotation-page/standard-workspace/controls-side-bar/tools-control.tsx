@@ -283,6 +283,16 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
         };
     }
 
+    private detection?: AbortController;
+
+    private cancelDetection = (): void => {
+        if (this.detection) {
+            this.detection.abort();
+            this.detection = undefined;
+            this.setState({ fetching: false });
+        }
+    };
+
     public componentDidMount(): void {
         const { canvasInstance } = this.props;
         onRemoveAnnotations(() => {
@@ -298,6 +308,9 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
     }
 
     public componentDidUpdate(prevProps: Props, prevState: State): void {
+        if (this.props.frame !== prevProps.frame || this.props.jobInstance !== prevProps.jobInstance) {
+            this.cancelDetection();
+        }
         const {
             isActivated, defaultApproxPolyAccuracy, states, toolsBlockerState,
         } = this.props;
@@ -384,6 +397,8 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
     }
 
     public componentWillUnmount(): void {
+        this.detection?.abort();
+        this.detection = undefined;
         const { canvasInstance } = this.props;
         onRemoveAnnotations(null);
         canvasInstance.html().removeEventListener('canvas.interacted', this.interactionListener);
@@ -406,6 +421,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
     };
 
     private cancelListener = async (): Promise<void> => {
+        if (this.detection) return this.cancelDetection();
         const { fetching } = this.state;
         if (fetching) {
             // user pressed ESC
@@ -1335,6 +1351,8 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
 
         return (
             <DetectorRunner
+                busy={this.state.fetching}
+                onModelChange={this.cancelDetection}
                 withCleanup={false}
                 models={detectors}
                 labels={labels}
@@ -1346,6 +1364,11 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                         return Object.fromEntries(attributes.map((a) => [a.spec_id, a.value]));
                     }
 
+                    if (this.detection || this.state.fetching) return;
+                    const controller = new AbortController();
+                    this.detection = controller;
+                    const current = (): boolean => this.detection === controller &&
+                        jobInstance === this.props.jobInstance && this.props.frame === frame;
                     try {
                         this.setState({ mode: 'detection', fetching: true });
 
@@ -1353,10 +1376,13 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                         const { cleanup, ...restOfBody } = body;
 
                         const result = await core.lambda.call(jobInstance.taskId, model, {
-                            ...restOfBody, type: 'annotate_frame', frame, job: jobInstance.id,
+                            ...restOfBody, signal: controller.signal, type: 'annotate_frame', frame, job: jobInstance.id,
                         }) as DetectorResults;
 
-                        const tagStates = result.tags.map((tag) => {
+                        if (!current()) return;
+                        const present = new Set(this.props.states.filter((state) => state.objectType === ObjectType.TAG)
+                            .map((state) => state.label.id));
+                        const tagStates = result.tags.filter((tag) => !present.has(tag.label_id)).map((tag) => {
                             const jobLabel = jobInstance.labels
                                 .find((jLabel) => jLabel.id === tag.label_id)!;
 
@@ -1403,15 +1429,19 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                             });
                         });
 
-                        createAnnotations([...tagStates, ...shapeStates]);
+                        if (tagStates.length || shapeStates.length) createAnnotations([...tagStates, ...shapeStates]);
                     } catch (error: any) {
+                        if (!current()) return;
                         notification.error({
                             description: <CVATMarkdown>{error.message}</CVATMarkdown>,
                             message: i18n.t('Detection error occurred'),
                             duration: null,
                         });
                     } finally {
-                        this.setState({ fetching: false });
+                        if (this.detection === controller) {
+                            this.detection = undefined;
+                            this.setState({ fetching: false });
+                        }
                     }
                 }}
             />
@@ -1522,8 +1552,9 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                 zIndex={Number.MAX_SAFE_INTEGER}
                 open
                 destroyOnClose
-                closable={false}
-                footer={[]}
+                onCancel={this.cancelDetection}
+                keyboard
+                footer={<Button onClick={this.cancelDetection}>{i18n.t('Cancel')}</Button>}
             >
                 <Text>{i18n.t('Waiting for a server response..')}</Text>
                 <LoadingOutlined style={{ marginLeft: '10px' }} />

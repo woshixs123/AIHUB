@@ -30,6 +30,9 @@ from app.services import (
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    if settings.aihub_workers != 1:
+        raise RuntimeError("YOLO requires AIHUB_WORKERS=1")
+    await inference.recover()
     # 内置模型补种：库重建后 SAM2 卡片会消失（models.source='builtin' 一直没人写），
     # 这里每次启动幂等补齐，见 services/builtin_models.py。
     try:
@@ -65,6 +68,7 @@ async def lifespan(_: FastAPI):
                 await task
             except asyncio.CancelledError:
                 pass
+        await inference.runtime.shutdown()
         await inference.shutdown_sam()
 
 

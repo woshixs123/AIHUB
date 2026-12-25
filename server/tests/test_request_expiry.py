@@ -75,5 +75,6 @@ async def test_cancel(db_session, api):
     await db_session.flush()
     for row in (queued, running):
         await api.cancel_request(row.id, db_session, SimpleNamespace(role="superuser", id=1))
-    assert await db_session.get(Request, queued.id) is None
-    assert running.status == "failed" and running.ended_at is not None
+    assert queued.status == "canceled" and queued.ended_at is not None
+    await api.cancel_request(queued.id, db_session, SimpleNamespace(role="superuser", id=1))
+    assert running.status == "started" and running.cancel_requested_at is not None

@@ -56,7 +56,7 @@ class Request(Base, TimestampMixin):
             name="ck_requests_subresource",
         ),
         CheckConstraint(
-            "status IN ('queued', 'started', 'finished', 'failed')", name="ck_requests_status"
+            "status IN ('queued', 'started', 'finished', 'failed', 'canceled')", name="ck_requests_status"
         ),
         Index("idx_requests_owner", "owner_id"),
     )
@@ -79,5 +79,6 @@ class Request(Base, TimestampMixin):
     output_path: Mapped[str] = mapped_column(
         String(1024), nullable=False, default="", server_default=""
     )
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

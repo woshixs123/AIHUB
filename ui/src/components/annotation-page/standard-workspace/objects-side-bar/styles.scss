@@ -42,9 +42,25 @@
     fill: $objects-bar-icons-color;
     color: $objects-bar-icons-color;
     font-size: 15px;
+    transition: background-color $box-shadow-transition, color $box-shadow-transition, opacity $box-shadow-transition;
 
     &:hover {
-        transform: scale(1.1);
+        opacity: 0.82;
+    }
+}
+
+.cvat-object-sidebar-icon[class*='cvat-object-item-button-'] {
+    color: rgba(0, 0, 0, 62%);
+
+    &:is(
+        .cvat-object-item-button-outside-enabled,
+        .cvat-object-item-button-lock-enabled,
+        .cvat-object-item-button-occluded-enabled,
+        .cvat-object-item-button-pinned-enabled,
+        .cvat-object-item-button-hidden-enabled,
+        .cvat-object-item-button-keyframe-enabled
+    ) {
+        color: #1890ff;
     }
 }
 
@@ -78,8 +94,13 @@
 
 .cvat-objects-sidebar-labels-list-header {
     background: $objects-bar-tabs-color;
-    padding: $grid-unit-size;
-    border-bottom: 1px solid $border-color-1;
+    padding: $grid-unit-size * 0.75 $grid-unit-size;
+    border-bottom: 1px solid rgba(0, 0, 0, 8%);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 6%);
+
+    .ant-typography {
+        font-weight: 600;
+    }
 }
 
 .cvat-objects-sidebar-issues-list-header {
@@ -246,30 +267,55 @@
 }
 
 .cvat-objects-sidebar-state-item.cvat-objects-sidebar-state-active-item {
-    box-shadow: $box-shadow-base;
-    border: 1px solid $object-item-border-color;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 14%);
+    border: 2px solid rgba(0, 0, 0, 66%);
 }
 
 .cvat-objects-sidebar-state-item {
     width: 100%;
     background-color: rgba(var(--state-item-background), 1);
-    transition: box-shadow $box-shadow-transition;
-    border: 1px solid rgba($color: white, $alpha: 0%);
-    padding: $grid-unit-size * 0.5;
-    margin-left: $grid-unit-size * 0.25;
-    margin-right: $grid-unit-size * 0.25;
+    transition: border-color $box-shadow-transition, box-shadow $box-shadow-transition;
+    border: 2px solid rgba(0, 0, 0, 8%);
+    border-radius: $border-radius-base;
+    padding: $grid-unit-size * 0.75;
+    margin-left: 0;
+    margin-right: 0;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 8%);
+    min-width: 0;
+    flex-shrink: 0;
 
     &:not(:first-child) {
-        margin-top: $grid-unit-size * 0.25;
+        margin-top: $grid-unit-size * 0.5;
     }
 
     &:not(:last-child) {
-        margin-bottom: $grid-unit-size * 0.25;
+        margin-bottom: $grid-unit-size * 0.5;
+    }
+
+    &:hover,
+    .cvat-canvas-context-menu &:has(.ant-select-open) {
+        border-color: rgba(0, 0, 0, 42%);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 12%);
     }
 
     > div:nth-child(1) {
         > div:nth-child(1) {
-            line-height: 12px;
+            line-height: 14px;
+
+            > span:first-child {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                min-width: $grid-unit-size * 3;
+                height: $grid-unit-size * 2.5;
+                margin-right: $grid-unit-size * 0.5;
+                padding: 0 $grid-unit-size * 0.5;
+                border-radius: $border-radius-base;
+                background: rgba(255, 255, 255, 72%);
+                color: $text-color;
+                font-weight: 600;
+                line-height: $grid-unit-size * 2.5;
+            }
         }
 
         > div:nth-child(3) > span {
@@ -278,16 +324,42 @@
 
         > div:nth-child(2) > .ant-select {
             width: 100%;
+
+            .ant-select-selector {
+                border-color: rgba(0, 0, 0, 12%);
+                border-radius: $border-radius-base;
+                background: rgba(255, 255, 255, 82%);
+            }
         }
     }
 
     > div:nth-child(2) {
+        margin-top: $grid-unit-size * 0.5;
+        padding-top: $grid-unit-size * 0.5;
+        border-top: 1px solid rgba(0, 0, 0, 7%);
+
+        > div {
+            row-gap: $grid-unit-size * 0.5;
+        }
+
         > div > div {
-            margin-top: 5px;
+            margin-top: 0;
         }
 
         span[role='img'] {
             @extend .cvat-object-sidebar-icon;
+
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: $grid-unit-size * 2.75;
+            height: $grid-unit-size * 2.75;
+            border: 1px solid transparent;
+            border-radius: $border-radius-base;
+
+            &:hover {
+                opacity: 0.82;
+            }
         }
     }
 }
@@ -371,28 +443,52 @@
 }
 
 .cvat-objects-sidebar-label-active-item {
-    background: $active-label-background-color;
-    box-shadow: $box-shadow-base;
-    border: 1px solid $object-item-border-color;
+    background: rgba(255, 255, 255, 92%);
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 14%);
+    border: 2px solid rgba(0, 0, 0, 66%);
 }
 
 .cvat-objects-sidebar-label-item {
-    height: 2.5em;
-    transition: box-shadow $box-shadow-transition;
-    border: 1px solid $border-color-1;
-    padding: $grid-unit-size * 0.5;
-    margin-left: $grid-unit-size * 0.25;
-    margin-right: $grid-unit-size * 0.25;
+    min-height: $grid-unit-size * 5;
+    transition: border-color $box-shadow-transition, box-shadow $box-shadow-transition, background-color $box-shadow-transition;
+    border: 2px solid rgba(0, 0, 0, 8%);
+    border-radius: $border-radius-base;
+    padding: $grid-unit-size * 0.5 $grid-unit-size * 0.75;
+    margin-left: $grid-unit-size * 0.5;
+    margin-right: $grid-unit-size * 0.5;
+    background: rgba(255, 255, 255, 82%);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 8%);
 
-    span {
+    &:first-of-type {
+        margin-top: $grid-unit-size * 0.5;
+    }
+
+    &:not(:first-child) {
+        margin-top: $grid-unit-size * 0.5;
+    }
+
+    span[role='img'] {
         @extend .cvat-object-sidebar-icon;
+
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: $grid-unit-size * 2.75;
+        height: $grid-unit-size * 2.75;
+        border-radius: $border-radius-base;
+
+        &:hover {
+            opacity: 0.82;
+        }
     }
 
     > div:nth-child(2) {
+        white-space: nowrap;
         text-overflow: ellipsis;
         overflow: hidden;
         max-height: 1.5em;
         font-size: 1em;
+        align-self: center;
     }
 
     &:hover {
@@ -402,9 +498,10 @@
 
 .cvat-label-item-color {
     background: rgb(25, 184, 14);
-    height: 80%;
-    width: 90%;
+    height: $grid-unit-size * 3;
+    width: $grid-unit-size * 1.25;
     border-radius: $border-radius-base;
+    margin-top: $grid-unit-size * 0.5;
 }
 
 .cvat-objects-appearance-content {

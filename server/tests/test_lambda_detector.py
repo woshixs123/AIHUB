@@ -37,15 +37,8 @@ def _model(*, metrics: dict | None = None, family: str = "", labels: list[str] |
         # 导入时存下的 task 最准（onnx 导出件没有 train_args，family 会退化成空）
         ({"task": "segment"}, "", "mask"),
         ({"task": "detect"}, "", "rectangle"),
-        ({"task": "obb"}, "", "rectangle"),
-        # 老记录没有 metrics，靠 family 后缀
-        ({}, "yolo11n-seg", "mask"),
-        ({}, "yolo11n", "rectangle"),
-        # 猜不出来一律 rectangle：宁可只出框，也不要误声明成 mask
-        ({}, "", "rectangle"),
-        (None, "", "rectangle"),
-        # 未知 task 也不该当成分割
-        ({"task": "classify"}, "yolo11n-cls", "rectangle"),
+        ({"task": "obb"}, "", "polygon"),
+        ({"task": "classify"}, "yolo11n-cls", "tag"),
     ],
 )
 def test_labels_v2_type_follows_task(metrics, family, expected):
@@ -74,14 +67,26 @@ def test_call_detector_requires_task_and_frame(payload):
 async def test_detector_preserves_occlusion(monkeypatch, tmp_path):
     image = tmp_path / "frame.jpg"
     image.touch()
-    db = SimpleNamespace(scalar=AsyncMock(return_value=SimpleNamespace(rel_path=image)))
-    monkeypatch.setattr(lambda_api, "get_visible_task", AsyncMock())
+    db = SimpleNamespace(
+        scalar=AsyncMock(return_value=SimpleNamespace(rel_path=image)), close=AsyncMock()
+    )
+    model = SimpleNamespace(id=1, weights_ref=str(image))
+    monkeypatch.setattr(lambda_api.inference, "resolve_function", AsyncMock(return_value=model))
+    monkeypatch.setattr(lambda_api.runtime, "refresh", AsyncMock())
+    monkeypatch.setattr(lambda_api.runtime.models, "run", lambda key, fn, *args: fn(*args))
+    monkeypatch.setattr(
+        lambda_api, "get_visible_task", AsyncMock(return_value=SimpleNamespace(deleted_frames=[]))
+    )
     monkeypatch.setattr(lambda_api.inference, "_label_map", AsyncMock(return_value={"A": 9}))
-    shape = {"label_name": "A", "type": "rectangle", "points": [1, 2, 3, 4], "rotation": 0}
+    shape = {
+        "label_name": "A",
+        "confidence": 0.6,
+        "type": "rectangle",
+        "points": [1, 2, 3, 4],
+        "rotation": 0,
+    }
     monkeypatch.setattr(
         lambda_api.inference, "predict_frame", lambda *_: [dict(shape, occluded=True), shape]
     )
-    result = await lambda_api._call_detector(
-        db, None, SimpleNamespace(weights_ref="test"), {"task": 10, "frame": 0}
-    )
+    result = await lambda_api._call_detector(db, None, model, {"task": 10, "frame": 0})
     assert [item["occluded"] for item in result["shapes"]] == [True, False]

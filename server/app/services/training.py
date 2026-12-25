@@ -315,7 +315,11 @@ async def create_run(
             raise TrainingError("training.project_gone") from exc
         raise
 
-    await db.commit()
+    from app.services.yolo_runtime import runtime
+
+    async with runtime.admission:
+        await db.commit()
+        runtime.block(True)
     wakeup.set()
     return run
 
@@ -579,6 +583,12 @@ async def _finish(db, run, reason=None, *, reported_at=None):
     run.onnx_status = "pending" if succeeded else "not_applicable"
     await db.commit()
     wakeup.set()
+    from app.services.yolo_runtime import runtime
+
+    await db.connection()
+    async with runtime.admission:
+        await runtime.refresh(db)
+    await db.commit()
     if succeeded:
         _notify_assignee(run)
     # A retained dataset_id is also a durable retry marker.

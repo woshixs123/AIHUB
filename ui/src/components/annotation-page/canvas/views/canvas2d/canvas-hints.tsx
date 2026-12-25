@@ -8,6 +8,7 @@ import Button from 'antd/lib/button';
 import Text from 'antd/lib/typography/Text';
 import { CanvasHint } from 'cvat-canvas-wrapper';
 import i18n from 'i18n';
+import CVATMarkdown from 'components/common/cvat-markdown';
 
 const FORCE_MESSAGE_FLAG = 'force';
 
@@ -41,10 +42,18 @@ export default class CanvasTipsComponent extends React.PureComponent<{}, State> 
     public render(): JSX.Element | null {
         const { hints, hiddenHints, topic } = this.state;
 
-        if (hints && !hiddenHints[topic]) {
+        if (hints && (topic === FORCE_MESSAGE_FLAG || !hiddenHints[topic])) {
             const blocks = hints.map(({
                 type, content, className, icon,
             }, idx) => {
+                if (type === 'markdown' && typeof content === 'string') {
+                    return (
+                        <div className='cvat-canvas-hints-markdown' key={idx}>
+                            <CVATMarkdown>{content}</CVATMarkdown>
+                        </div>
+                    );
+                }
+
                 let Icon = null;
                 if (icon === 'info') {
                     Icon = <InfoCircleTwoTone />;

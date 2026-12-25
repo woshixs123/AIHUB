@@ -13,22 +13,36 @@
 
 from __future__ import annotations
 
-import asyncio
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Request, status
 from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DbSession
 from app.core import request_ttl
-from app.core.i18n import api_error, api_error_from, translate
+from app.core.i18n import LocalizedError, api_error, api_error_from
+from app.models import Job, Task, User
 from app.models import Request as RequestRow
-from app.models import Task, User
 from app.models.asset import Asset
 from app.services import inference, sam, storage, workers
-from app.services.access import get_visible_task
+from app.services.access import get_visible_task, require_job
+from app.services.yolo_runtime import Weights, runtime
 
 router = APIRouter(prefix="/lambda", tags=["lambda"])
+
+
+def _flag(payload: dict, name: str, default: bool) -> bool:
+    value = payload.get(name, default)
+    if type(value) is not bool:
+        raise api_error(400, "inference.invalid_flag", field=name)
+    return value
+
+
+@router.get("/availability")
+async def availability(db: DbSession, user: CurrentUser) -> dict:
+    async with runtime.admission:
+        await runtime.refresh(db)
+        return runtime.state()
 
 
 @router.get("/functions")
@@ -42,10 +56,8 @@ async def create_request(payload: dict, db: DbSession, user: CurrentUser) -> dic
     fun_id = payload.get("function")
     body_type = payload.get("type") or "annotate_task"
     if body_type != "annotate_task":
-        raise api_error(
-            status.HTTP_400_BAD_REQUEST, "lambda.unsupported_type", type=body_type
-        )
-    if not isinstance(task_id, int) or not fun_id:
+        raise api_error(status.HTTP_400_BAD_REQUEST, "lambda.unsupported_type", type=body_type)
+    if type(task_id) is not int or not fun_id:
         raise api_error(status.HTTP_400_BAD_REQUEST, "lambda.task_function_required")
 
     await get_visible_task(task_id, db, user)
@@ -55,12 +67,13 @@ async def create_request(payload: dict, db: DbSession, user: CurrentUser) -> dic
             user,
             task_id=task_id,
             fun_id=str(fun_id),
-            mapping=payload.get("mapping") or {},
-            threshold=float(payload.get("threshold") or 0.5),
-            cleanup=bool(payload.get("cleanup")),
+            mapping=payload.get("mapping"),
+            polygons=_flag(payload, "conv_mask_to_poly", True),
+            threshold=inference.threshold(payload.get("threshold")),
+            cleanup=_flag(payload, "cleanup", False),
         )
     except inference.InferenceError as exc:
-        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
+        raise api_error_from(exc.status, exc) from exc
     return inference.request_to_json(item, task_id)
 
 
@@ -79,7 +92,8 @@ async def list_requests(db: DbSession, user: CurrentUser) -> list[dict]:
 async def get_request(request_id: int, db: DbSession, user: CurrentUser) -> dict:
     item = await db.get(RequestRow, request_id)
     if (
-        item is None or item.action != "autoannotate"
+        item is None
+        or item.action != "autoannotate"
         or request_ttl.is_expired(item.action, item.status, item.ended_at)
     ):
         raise api_error(status.HTTP_404_NOT_FOUND, "request.not_found")
@@ -90,94 +104,55 @@ async def get_request(request_id: int, db: DbSession, user: CurrentUser) -> dict
 
 @router.delete("/requests/{request_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def cancel_request(request_id: int, db: DbSession, user: CurrentUser) -> None:
-    item = await db.get(RequestRow, request_id)
-    if (
-        item is None or item.action != "autoannotate"
-        or request_ttl.is_expired(item.action, item.status, item.ended_at)
-    ):
-        raise api_error(status.HTTP_404_NOT_FOUND, "request.not_found")
-    if user.role != "superuser" and item.owner_id != user.id:
-        raise api_error(status.HTTP_404_NOT_FOUND, "request.not_found")
-    if item.status == "queued":
-        await db.delete(item)
-        await db.commit()
-    elif item.status == "started":
-        # 后台循环会在下一次 commit 时看到 failed 状态并提前退出
-        item.status = "failed"
-        item.ended_at = datetime.now(UTC)
-        item.message = translate("request.cancelled")
-        await db.commit()
+    await inference.cancel(db, user, request_id)
 
 
-async def _call_detector(db: DbSession, user: CurrentUser, model, payload: dict) -> dict:
-    """单帧检测 / 分割：对齐上游 detector 分支的返回结构。
-
-    上游 `FunctionViewSet.call`（cvat/apps/lambda_manager/views.py:1383）按
-    `kind` 分派：detector 用 `DetectionResultConverter` 把 serverless 返回的
-    annotations 转成 `{tags, shapes}`（views.py:635-668）；interactor 走 SAM。
-    本项目把这段收敛到 `predict_frame` + 下面这层映射，前端 DetectorRunner
-    不用改。
-    """
-    task_id = payload.get("task")
-    frame = payload.get("frame")
-    if not isinstance(task_id, int) or not isinstance(frame, int):
-        raise api_error(status.HTTP_400_BAD_REQUEST, "lambda.task_frame_required")
-
-    task = await get_visible_task(task_id, db, user)
-
-    asset = await db.scalar(
-        select(Asset).where(Asset.task_id == task_id, Asset.frame == frame)
-    )
-    if asset is None:
-        raise api_error(status.HTTP_404_NOT_FOUND, "lambda.frame_not_found", frame=frame)
-    image_path = storage.resolve_path(asset.rel_path)
-    if not image_path.is_file():
-        raise api_error(status.HTTP_404_NOT_FOUND, "lambda.image_missing")
-
-    label_ids = await inference._label_map(db, task, payload.get("mapping") or {}, model)
-    if not label_ids:
-        raise api_error(status.HTTP_400_BAD_REQUEST, "inference.no_label_match")
-
-    try:
-        detections = await asyncio.to_thread(
+async def _call_detector(db, user, model, payload, disconnected=None):
+    polygons = _flag(payload, "conv_mask_to_poly", True)
+    task_id, frame, job_id = payload.get("task"), payload.get("frame"), payload.get("job")
+    if type(task_id) is not int or type(frame) is not int:
+        raise api_error(400, "lambda.task_frame_required")
+    async with runtime.admission:
+        await runtime.refresh(db)
+        runtime.check()
+        model = await inference.resolve_function(db, str(model.id), user)
+        task = await get_visible_task(task_id, db, user)
+        if job_id is not None:
+            if type(job_id) is not int:
+                raise api_error(400, "lambda.task_frame_required")
+            job = await require_job(await db.get(Job, job_id), user, db)
+            if job.task_id != task_id or not job.start_frame <= frame <= job.stop_frame:
+                raise api_error(404, "lambda.frame_not_found", frame=frame)
+        asset = await db.scalar(select(Asset).where(Asset.task_id == task_id, Asset.frame == frame))
+        if not asset or frame in (task.deleted_frames or []):
+            raise api_error(404, "lambda.frame_not_found", frame=frame)
+        path = storage.resolve_path(asset.rel_path)
+        if not path.is_file():
+            raise api_error(404, "lambda.image_missing")
+        labels = await inference._label_map(db, task, payload.get("mapping"), model, polygons)
+        if not labels:
+            raise api_error(400, "inference.no_label_match")
+        key = Weights.of(model)
+        await db.close()
+        work = runtime.submit(
+            key,
             inference.predict_frame,
-            model.weights_ref,
-            str(image_path),
-            float(payload.get("threshold") or 0.5),
-            bool(payload.get("conv_mask_to_poly", True)),
+            str(path),
+            inference.threshold(payload.get("threshold")),
+            polygons,
         )
-    except inference.InferenceError as exc:
-        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
-    except Exception as exc:  # noqa: BLE001 权重/显存问题要给出可读的原因
-        raise api_error(
-            status.HTTP_500_INTERNAL_SERVER_ERROR, "lambda.segment_failed", error=exc
-        ) from exc
-
-    shapes = []
-    for det in detections:
-        label_id = label_ids.get(det["label_name"])
-        if label_id is None:
-            continue
-        shapes.append(
-            {
-                "frame": frame,
-                "label_id": label_id,
-                "source": "auto",
-                "attributes": [],
-                "group": None,
-                "type": det["type"],
-                "occluded": det.get("occluded", False),
-                "outside": False,
-                "points": det["points"],
-                "z_order": 0,
-                "rotation": det["rotation"],
-            }
-        )
-    return {"tags": [], "shapes": shapes, "tracks": [], "version": 0}
+    detections = await runtime.wait(work, disconnected)
+    result = {"shapes": [], "tags": [], "tracks": [], "version": 0}
+    for record in inference.mapped(detections, labels, frame):
+        record["group"] = None
+        result["shapes" if "type" in record else "tags"].append(record)
+    return result
 
 
 @router.post("/functions/{fun_id}")
-async def call_function(fun_id: str, payload: dict, db: DbSession, user: CurrentUser) -> dict:
+async def call_function(
+    fun_id: str, payload: dict, db: DbSession, user: CurrentUser, request: Request = None
+) -> dict:
     """函数调用入口：按模型 `kind` 分派 detector / interactor。
 
     前端魔法棒的 Auto-labeling（detector）与 Prompting（interactor）两个页签
@@ -190,13 +165,20 @@ async def call_function(fun_id: str, payload: dict, db: DbSession, user: Current
     图像编码按 (模型, 任务, 帧) 缓存，所以从第二次点击起只跑解码器（约 10ms）。
     """
     try:
-        model = await inference.resolve_function(db, fun_id)
+        model = await inference.resolve_function(db, fun_id, user, persist_metadata=True)
     except inference.InferenceError as exc:
-        raise api_error_from(status.HTTP_400_BAD_REQUEST, exc) from exc
+        raise api_error_from(exc.status, exc) from exc
 
     kind = getattr(model, "kind", None) or "detector"
     if kind != "interactor":
-        return await _call_detector(db, user, model, payload)
+        try:
+            return await _call_detector(
+                db, user, model, payload, request.is_disconnected if request else None
+            )
+        except LocalizedError as exc:
+            raise api_error_from(getattr(exc, "status", 503), exc) from exc
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise api_error(503, "inference.failed", error=type(exc).__name__) from exc
 
     task_id = payload.get("task")
     frame = payload.get("frame")
@@ -205,9 +187,7 @@ async def call_function(fun_id: str, payload: dict, db: DbSession, user: Current
 
     await get_visible_task(task_id, db, user)
 
-    asset = await db.scalar(
-        select(Asset).where(Asset.task_id == task_id, Asset.frame == frame)
-    )
+    asset = await db.scalar(select(Asset).where(Asset.task_id == task_id, Asset.frame == frame))
     if asset is None:
         raise api_error(status.HTTP_404_NOT_FOUND, "lambda.frame_not_found", frame=frame)
     image_path = storage.resolve_path(asset.rel_path)
@@ -261,7 +241,10 @@ async def call_function(fun_id: str, payload: dict, db: DbSession, user: Current
 
 @router.get("/functions/{fun_id}")
 async def describe_function(fun_id: str, db: DbSession, user: CurrentUser) -> dict:
-    model = await inference.resolve_function(db, fun_id)
+    try:
+        model = await inference.resolve_function(db, fun_id, user, persist_metadata=True)
+    except inference.InferenceError as exc:
+        raise api_error_from(exc.status, exc) from exc
     owner = await db.get(User, model.owner_id) if model.owner_id else None
     return inference.model_to_function(model, owner.username if owner else "")
 

@@ -50,6 +50,11 @@ class Settings(BaseSettings):
     aihub_host: str = "0.0.0.0"
     aihub_port: int = Field(8091, ge=1, le=65535)
     aihub_workers: int = 1
+    yolo_max_models: int = Field(2, ge=1, le=2)
+    yolo_idle_seconds: int = Field(1200, ge=1)
+    yolo_queue_size: int = Field(8, ge=1)
+    yolo_queue_timeout: float = Field(5, gt=0)
+    yolo_results_mib: int = Field(512, ge=1)
     sam_max_cached_frames: int = Field(30, ge=0)
     sam_cache_max_mib: int = Field(500, ge=0)
     sam_cache_ttl_seconds: int = Field(1200, ge=1)

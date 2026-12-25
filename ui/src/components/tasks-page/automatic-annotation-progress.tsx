@@ -53,7 +53,7 @@ function AutomaticAnnotationProgress(props: Props): JSX.Element | null {
                             if (activeInference.status === RQStatus.STARTED) {
                                 return (
                                     <>
-                                        {t('Automatic annotation is in progress')}
+                                        {activeInference.error || t('Automatic annotation is in progress')}
                                         <LoadingOutlined />
                                     </>
                                 );
@@ -82,7 +82,7 @@ function AutomaticAnnotationProgress(props: Props): JSX.Element | null {
                 />
             </Col>
             <Col span={1} className='close-auto-annotation-icon'>
-                { activeInference.status !== RQStatus.FAILED && (
+                { !activeInference.error && activeInference.status !== RQStatus.FAILED && (
                     <CVATTooltip title={t('Cancel automatic annotation')}>
                         <CloseOutlined
                             onClick={() => {

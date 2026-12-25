@@ -50,6 +50,7 @@ export enum RQStatus {
     STARTED = 'started',
     FINISHED = 'finished',
     CANCELED = 'canceled',
+    UNAVAILABLE = 'unavailable',
     FAILED = 'failed',
     UNKNOWN = 'unknown',
 }

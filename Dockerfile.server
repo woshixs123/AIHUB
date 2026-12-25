@@ -66,7 +66,7 @@ ENV UV_DEFAULT_INDEX=${UV_INDEX} \
 # 钉到与开发机相同的 0.11.21：uv 自身升级会改变 lock 的写法与解析结果。
 COPY --from=ghcr.io/astral-sh/uv:0.11.21 /uv /usr/local/bin/uv
 
-# ---- AI 依赖（torch / ultralytics / opencv / onnxruntime / psutil）恒装 ----
+# ---- AI 依赖（torch / ultralytics / opencv / onnxruntime-gpu / psutil）恒装 ----
 #
 # 为什么不设开关（原来有个 ARG INSTALL_TRAIN）：
 #   本系统的立场是「只部署在有 NVIDIA GPU 的服务器上」（训练、自动标注、SAM 交互分割
@@ -76,7 +76,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.11.21 /uv /usr/local/bin/uv
 #
 # 为什么叫「AI 依赖」而不是「训练依赖」：
 #   ultralytics 同一个包里既有 predict 也有 train；opencv 是 sam.py 解图用的；
-#   onnxruntime 是加载用户上传的 .onnx 做自动标注用的；torch 是三者共同的底座。
+#   onnxruntime-gpu 是加载用户上传的 .onnx 做自动标注用的；torch 是三者共同的底座。
 #   拆成独立镜像省不下体积，只会让同一套约 5 GB 的依赖存两份。
 #
 # 代价（写在这里，免得后来的人以为是配错了）：

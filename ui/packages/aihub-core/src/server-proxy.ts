@@ -1904,10 +1904,13 @@ async function runLambdaRequest(body): Promise<SerializedFunctionRequest> {
     }
 }
 
-async function callLambdaFunction(funId, body) {
+async function callLambdaFunction(funId, body, signal?: AbortSignal) {
     const { backendAPI } = config;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 30000);
+    const abort = (): void => controller.abort();
+    if (signal?.aborted) abort();
+    signal?.addEventListener('abort', abort);
+    const timer = setTimeout(abort, 30000);
 
     try {
         const response = await Axios.post(`${backendAPI}/lambda/functions/${funId}`, body, {
@@ -1921,6 +1924,7 @@ async function callLambdaFunction(funId, body) {
         }
         throw generateError(errorData);
     } finally {
+        signal?.removeEventListener('abort', abort);
         clearTimeout(timer);
     }
 }

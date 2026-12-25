@@ -559,6 +559,7 @@ export interface SerializedAPISchema {
 }
 
 export interface SerializedRequest {
+    cancel_requested?: boolean;
     id: string;
     message: string;
     status: string;
@@ -583,6 +584,8 @@ export interface SerializedRequest {
 }
 
 export interface SerializedFunctionRequest {
+    cancel_requested?: boolean;
+    message?: string;
     id: string;
     status: RQStatus;
     enqueued: string;

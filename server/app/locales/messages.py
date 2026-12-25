@@ -320,6 +320,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "属于项目的任务不能在创建时携带自己的标签",
         "en": "Task must have only one of labels or project_id",
     },
+    "annotation.version_conflict": {
+        "zh": "服务器上的标注已更新，本次保存已停止。请先保留本地修改，再刷新页面核对最新标注。",
+        "en": "Annotations changed on the server. Save stopped. Keep a copy of your edits before refreshing.",
+    },
     "annotation.shape_not_found": {
         "zh": "要更新的形状不存在",
         "en": "The shape to update does not exist",
@@ -464,7 +468,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     },
     "dataset.exported": {
         "zh": "已导出 {frames} 帧、{shapes} 个框",
-        "en": "Exported {frames} frames, {shapes} boxes",
+        "en": "Exported {frames} frames, {shapes} annotations",
     },
     "dataset.exported_skipped": {
         "zh": "，跳过 {count} 个不支持的对象",
@@ -816,6 +820,20 @@ MESSAGES: dict[str, dict[str, str]] = {
             "green points are positive samples, red ones are negative"
         ),
     },
+    "inference.training": {"zh": "当前存在训练任务，自动标注暂不可用", "en": "Automatic annotation is unavailable during training"},
+    "inference.handoff": {"zh": "自动标注显存释放失败，等待重试", "en": "Unable to release GPU memory. Retrying shortly"},
+    "inference.waiting": {"zh": "等待当前自动标注任务完成", "en": "Waiting for automatic annotation to finish"},
+    "inference.full": {"zh": "自动标注队列已满，请稍后重试", "en": "Automatic annotation queue is full"},
+    "inference.timeout": {"zh": "自动标注排队超时，请重试", "en": "Timed out waiting for automatic annotation"},
+    "inference.conflict": {"zh": "标注、模型或任务已发生变化，请刷新后重新运行", "en": "Annotations, model or task changed. Refresh and retry"},
+    "inference.limit": {"zh": "自动标注结果超过内存上限，请缩小任务规模", "en": "Annotation results exceed the memory limit. Use a smaller task"},
+    "inference.canceling": {"zh": "正在取消自动标注", "en": "Canceling automatic annotation"},
+    "inference.ended": {"zh": "自动标注已结束，无法取消", "en": "Automatic annotation has already ended"},
+    "inference.interrupted": {"zh": "服务重启，自动标注中断", "en": "Automatic annotation interrupted by restart"},
+    "inference.threshold": {"zh": "置信度必须在 0 到 1 之间", "en": "Confidence must be between 0 and 1"},
+    "inference.unsupported": {"zh": "模型类型或输出格式不支持自动标注", "en": "Unsupported model task or output format"},
+    "inference.provider": {"zh": "ONNX CUDA 执行环境不可用，请检查 GPU 依赖", "en": "ONNX CUDA provider unavailable. Check GPU dependencies"},
+    "inference.oom": {"zh": "显存不足，请换用较小的模型", "en": "GPU out of memory. Try a smaller model"},
     "inference.queued": {
         "zh": "{name} 排队中",
         "en": "{name} queued",
@@ -829,12 +847,12 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "Inference failed on frame {frame}: {error}",
     },
     "inference.progress_message": {
-        "zh": "已处理 {done}/{total} 帧，产生 {made} 个框",
-        "en": "Processed {done}/{total} frames, {made} boxes",
+        "zh": "已处理 {done}/{total} 帧，产生 {made} 个标注",
+        "en": "Processed {done}/{total} frames, {made} annotations",
     },
     "inference.finished": {
-        "zh": "完成：{frames} 帧，{shapes} 个框",
-        "en": "Done: {frames} frames, {shapes} boxes",
+        "zh": "完成：{frames} 帧，{shapes} 个标注",
+        "en": "Done: {frames} frames, {shapes} annotations",
     },
     "inference.failed": {
         "zh": "自动标注失败：{error}",
@@ -851,6 +869,14 @@ MESSAGES: dict[str, dict[str, str]] = {
     "inference.busy": {
         "zh": "这个任务已有自动标注在跑，请等它结束",
         "en": "An automatic annotation is already running for this task, wait for it to finish",
+    },
+    "inference.invalid_flag": {
+        "zh": "{field} 只能是布尔值 true 或 false",
+        "en": "{field} must be a boolean (true or false)",
+    },
+    "inference.invalid_mapping": {
+        "zh": "请检查模型类别「{label}」的映射，目标标签必须存在且与输出类型兼容",
+        "en": "Check the mapping for {label}. The target label must exist and match the output type.",
     },
     "inference.no_label_match": {
         "zh": "模型标签和任务标签一个都对不上，请在映射表里指定",

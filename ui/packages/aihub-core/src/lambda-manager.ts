@@ -103,8 +103,8 @@ class LambdaManager {
             throw new ArgumentError(`Argument taskID must be a positive integer. Got "${taskID}"`);
         }
 
-        const body = { ...args, task: taskID };
-        const result = await serverProxy.lambda.call(model.id, body);
+        const { signal, ...params } = args;
+        const result = await serverProxy.lambda.call(model.id, { ...params, task: taskID }, signal);
 
         if (model.kind === ModelKind.INTERACTOR && typeof result === 'object') {
             if ('mask' in result) {
@@ -168,10 +168,10 @@ class LambdaManager {
             throw new ArgumentError(`Request id argument is required to be a string. But got ${requestID}`);
         }
 
-        await serverProxy.lambda.cancel(requestID);
-        if (this.listening[requestID]) {
-            clearTimeout(this.listening[requestID].timeout);
-            delete this.listening[requestID];
+        try {
+            await serverProxy.lambda.cancel(requestID);
+        } catch (error) {
+            if (error.code !== 409) throw error;
         }
     }
 
@@ -192,9 +192,9 @@ class LambdaManager {
                     // check it was not cancelled
                     const { onUpdate } = this.listening[requestID];
                     if ([RQStatus.QUEUED, RQStatus.STARTED].includes(status)) {
-                        onUpdate.forEach((update) => update(status, response.progress || 0));
+                        onUpdate.forEach((update) => update(status, response.progress || 0, response.cancel_requested ? response.message : undefined));
                         this.listening[requestID].timeout = window
-                            .setTimeout(timeoutCallback, status === RQStatus.QUEUED ? 30000 : 10000);
+                            .setTimeout(timeoutCallback, response.cancel_requested ? 500 : 2000);
                     } else {
                         delete this.listening[requestID];
                         if (status === RQStatus.FINISHED) {
@@ -208,8 +208,12 @@ class LambdaManager {
                 }
             }).catch((error) => {
                 if (requestID in this.listening) {
-                    // check it was not cancelled
                     const { onUpdate } = this.listening[requestID];
+                    if ([403, 404, 410].includes(error?.code)) {
+                        delete this.listening[requestID];
+                        onUpdate.forEach((update) => update(RQStatus.UNAVAILABLE, 0));
+                        return;
+                    }
                     onUpdate
                         .forEach((update) => update(
                             RQStatus.UNKNOWN,
@@ -217,9 +221,8 @@ class LambdaManager {
                             t('Could not get a status of the request {{id}}. {{error}}', { id: requestID, error: error.toString() }),
                         ));
                 }
-            }).finally(() => {
                 if (requestID in this.listening) {
-                    this.listening[requestID].timeout = null;
+                    this.listening[requestID].timeout = window.setTimeout(timeoutCallback, 5000);
                 }
             });
         };

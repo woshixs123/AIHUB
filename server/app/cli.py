@@ -539,10 +539,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     port = args.port or settings.aihub_port
     reload = args.reload
     workers = args.workers or settings.aihub_workers
+    if workers != 1:
+        raise SystemExit("YOLO 自动标注要求 AIHUB_WORKERS=1")
 
-    if reload and workers > 1:
-        info("[注意] --reload 只支持单进程，已把 workers 降为 1")
-        workers = 1
     if port_in_use(host, port):
         fail(f"{host}:{port} 已被占用。换 --port，或先停掉占用进程（`aihub doctor` 可查）")
 

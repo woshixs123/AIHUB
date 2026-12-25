@@ -22,7 +22,7 @@ import {
     localStorageRecentKeyword, localStorageRecentCapacity, getConfig,
 } from './models-filter-configuration';
 
-const SHOW_MODEL_IMPORT = false;
+const SHOW_MODEL_IMPORT = true;
 
 const FilteringComponent = ResourceFilterHOC(
     getConfig, localStorageRecentKeyword, localStorageRecentCapacity,

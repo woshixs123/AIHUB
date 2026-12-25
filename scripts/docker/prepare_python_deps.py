@@ -17,15 +17,19 @@ def prepare(src: Path, out: Path) -> None:
         raise ValueError("Expected exactly one aihub-backend project")
     package = packages[0]
     version = local["version"]
-    if package["source"] != {"editable": "."} or package["version"] != version:
+    # uv canonicalizes a bare beta suffix to b0 (PEP 440).
+    locked_version = package["version"]
+    if package["source"] != {"editable": "."} or locked_version not in (
+        version, re.sub(r"beta$", "b0", version)
+    ):
         raise ValueError("Local project and uv.lock disagree; run uv lock")
 
     # 限定到目标表，再重新解析整个文件，防止相同版本的第三方包被替换。
     local["version"] = package["version"] = "0.0.0"
     out.mkdir(parents=True, exist_ok=True)
-    for name, source, table, expected in (
-        ("pyproject.toml", project, "[project]", config),
-        ("uv.lock", lock, "[[package]]", locked),
+    for name, source, table, expected, version in (
+        ("pyproject.toml", project, "[project]", config, version),
+        ("uv.lock", lock, "[[package]]", locked, locked_version),
     ):
         sections = re.split(r"(?m)(?=^\[)", source)
         for i, section in enumerate(sections):

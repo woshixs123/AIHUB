@@ -24,9 +24,9 @@ export interface RequestParams {
 
 let requestVersion = 0;
 
-export function getRequestsAsync(query: Partial<RequestsQuery> = {}): ThunkAction {
+export function getRequestsAsync(query: Partial<RequestsQuery> = {}, background = false): ThunkAction {
     return async (dispatch, getState): Promise<void> => {
-        dispatch(requestsActions.getRequests(query));
+        if (!background) dispatch(requestsActions.getRequests(query));
 
         const state: CombinedState = getState();
 
@@ -105,6 +105,15 @@ export function cancelRequestAsync(request: Request): ThunkAction {
         dispatch(requestsActions.cancelRequest());
 
         try {
+            if (request.operation.type === 'autoannotate') {
+                try {
+                    await core.requests.cancel(request.id);
+                } catch (error) {
+                    if (error.code !== 409) throw error;
+                }
+                await dispatch(getRequestsAsync());
+                return;
+            }
             await core.requests.cancel(request.id);
             dispatch(requestsActions.cancelRequestSuccess(request));
         } catch (error) {

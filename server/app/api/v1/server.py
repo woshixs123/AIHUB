@@ -42,7 +42,7 @@ router = APIRouter(tags=["cvat-compat"])
 # 对外暴露的是 AIHUB 自己的版本号（关于弹窗「服务器版本」、后台概览都读它）。
 # 上游 CVAT 的版本只在注释里标注对照基线（2.84.1-alpha @ e13066f），不对外显示 ——
 # 之前这里写 2.64.0 是为了对齐移植基线，但界面上会误导成「这是 CVAT 2.64.0」。
-VERSION = "0.0.22beta"
+VERSION = "0.1.0beta"
 
 
 def _page(results: list[Any], total: int | None = None) -> dict[str, Any]:
@@ -412,6 +412,7 @@ def _request_to_json(item: LongTask, owner: User | None) -> dict[str, Any]:
         "id": str(item.id),
         "message": item.message or "",
         "status": item.status,
+        "cancel_requested": bool(item.cancel_requested_at),
         "operation": {
             "target": item.target_type,
             "type": item.action,
@@ -514,6 +515,10 @@ async def cancel_request(request_id: int, db: DbSession, user: CurrentUser) -> N
     item = await db.get(LongTask, request_id)
     if item is None or (user.role != "superuser" and item.owner_id != user.id):
         raise api_error(status.HTTP_404_NOT_FOUND, "request.not_found")
+    if item.action == "autoannotate":
+        from app.services import inference
+
+        return await inference.cancel(db, user, request_id)
     if request_ttl.is_expired(item.action, item.status, item.ended_at):
         raise api_error(status.HTTP_404_NOT_FOUND, "request.expired")
     if item.status == "queued":

@@ -39,6 +39,17 @@ async def _lock_job(db: DbSession, job_id: int) -> None:
     await db.execute(select(Job.id).where(Job.id == job_id).with_for_update())
 
 
+async def _check_version(db: DbSession, job_id: int, payload: dict) -> int:
+    # An unversioned initial import is valid only before the very first save.
+    expected = payload.get("version", 0)
+    current = await db.scalar(
+        select(AnnotationSnapshot.version).where(AnnotationSnapshot.job_id == job_id)
+    )
+    if type(expected) is not int or expected != (current or 0):
+        raise api_error(409, "annotation.version_conflict")
+    return expected
+
+
 def _shape_to_json(shape: LabeledShape) -> dict[str, Any]:
     return {
         "id": shape.id,
@@ -127,7 +138,11 @@ async def _apply_shape_update(shape: LabeledShape, data: dict[str, Any]) -> None
 
 
 async def _bump_version(db: DbSession, job_id: int) -> int:
-    snapshot = await db.scalar(select(AnnotationSnapshot).where(AnnotationSnapshot.job_id == job_id))
+    snapshot = await db.scalar(
+        select(AnnotationSnapshot)
+        .where(AnnotationSnapshot.job_id == job_id)
+        .execution_options(populate_existing=True)
+    )
     if snapshot is None:
         snapshot = AnnotationSnapshot(job_id=job_id, version=1, payload={})
         db.add(snapshot)
@@ -139,10 +154,14 @@ async def _bump_version(db: DbSession, job_id: int) -> int:
 @router.get("/jobs/{job_id}/annotations")
 async def get_annotations(job_id: int, db: DbSession, user: CurrentUser) -> dict[str, Any]:
     await _get_visible_job(job_id, db, user)
+    # Keep the three reads on one revision even at READ COMMITTED.
+    await db.execute(select(Job.id).where(Job.id == job_id).with_for_update(read=True))
 
     shapes = list(await db.scalars(select(LabeledShape).where(LabeledShape.job_id == job_id)))
     tags = list(await db.scalars(select(LabeledTag).where(LabeledTag.job_id == job_id)))
-    snapshot = await db.scalar(select(AnnotationSnapshot).where(AnnotationSnapshot.job_id == job_id))
+    snapshot = await db.scalar(
+        select(AnnotationSnapshot).where(AnnotationSnapshot.job_id == job_id)
+    )
 
     return {
         "tags": [_tag_to_json(t) for t in tags],
@@ -158,6 +177,7 @@ async def save_annotations(
 ) -> dict[str, Any]:
     await _get_visible_job(job_id, db, user)
     await _lock_job(db, job_id)
+    await _check_version(db, job_id, payload)
 
     shapes = payload.get("shapes") or []
     tags = payload.get("tags") or []
@@ -173,8 +193,10 @@ async def save_annotations(
         db.add(_new_tag(job_id, t))
 
     await _bump_version(db, job_id)
+    await db.flush()
+    result = await get_annotations(job_id, db, user)
     await db.commit()
-    return await get_annotations(job_id, db, user)
+    return result
 
 
 @router.patch("/jobs/{job_id}/annotations")
@@ -190,10 +212,12 @@ async def patch_annotations(
     返回体只包含本次受影响的对象，顺序与请求一致 —— 前端靠这个顺序把服务端 id
     回填到本地对象上（数量对不上会直接抛 DataError）。
     """
+    action = (action or "create").lower()
+    if action == "put":
+        return await save_annotations(job_id, payload, db, user)
     await _get_visible_job(job_id, db, user)
     await _lock_job(db, job_id)
-
-    action = (action or "create").lower()
+    version = await _check_version(db, job_id, payload)
     shapes = payload.get("shapes") or []
     tags = payload.get("tags") or []
     affected_shapes: list[dict[str, Any]] = []
@@ -237,19 +261,12 @@ async def patch_annotations(
                 continue
             affected_tags.append(_tag_to_json(row))
             await db.delete(row)
-    elif action == "put":
-        return await save_annotations(job_id, payload, db, user)
     else:
         raise api_error(status.HTTP_400_BAD_REQUEST, "annotation.unsupported_action", action=action)
 
-    version = await _bump_version(db, job_id) if (affected_shapes or affected_tags) else None
+    if affected_shapes or affected_tags:
+        version = await _bump_version(db, job_id)
     await db.commit()
-
-    if version is None:
-        current = await db.scalar(
-            select(AnnotationSnapshot).where(AnnotationSnapshot.job_id == job_id)
-        )
-        version = current.version if current else 0
 
     return {
         "tags": affected_tags,

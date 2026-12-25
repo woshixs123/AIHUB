@@ -48,10 +48,11 @@ export const modelsActions = {
     getInferencesSuccess: (requestedInferenceIDs: Record<string, boolean>) => (
         createAction(ModelsActionTypes.GET_INFERENCES_SUCCESS, { requestedInferenceIDs })
     ),
-    getInferenceStatusSuccess: (taskID: number, activeInference: ActiveInference) => (
+    getInferenceStatusSuccess: (taskID: number, activeInference: ActiveInference, initial = false) => (
         createAction(ModelsActionTypes.GET_INFERENCE_STATUS_SUCCESS, {
             taskID,
             activeInference,
+            initial,
         })
     ),
     getInferenceStatusFailed: (taskID: number, activeInference: ActiveInference, error: any) => (
@@ -138,12 +139,12 @@ function listen(
             functionID,
             error,
             id,
-        }),
+        }, true),
     );
 
     core.lambda
         .listen(id, (_status: RQStatus, _progress: number, message?: string) => {
-            if (_status === RQStatus.FAILED || _status === RQStatus.UNKNOWN) {
+            if (_status === RQStatus.FAILED) {
                 dispatch(
                     modelsActions.getInferenceStatusFailed(
                         taskID,
@@ -231,7 +232,6 @@ export function cancelInferenceAsync(taskID: number): ThunkAction {
         try {
             const inference = getState().models.inferences[taskID];
             await core.lambda.cancel(inference.id);
-            dispatch(modelsActions.cancelInferenceSuccess(taskID, inference));
         } catch (error) {
             dispatch(modelsActions.cancelInferenceFailed(taskID, error));
         }

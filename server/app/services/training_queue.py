@@ -43,6 +43,7 @@ async def claim(db):
         return None
     run.status = "running"
     run.phase = "preparing"
+    run.message = ""
     run.started_at = datetime.now(UTC)
     run.config = {**run.config, "token": uuid.uuid4().hex, "queue_version": 1}
     await db.commit()
@@ -150,7 +151,10 @@ def release_idle_cuda():
         cuda.empty_cache()
         logger.info(
             "Pre-training CUDA bytes allocated %d -> %d, reserved %d -> %d (%.1f ms)",
-            allocated, cuda.memory_allocated(), reserved, cuda.memory_reserved(),
+            allocated,
+            cuda.memory_allocated(),
+            reserved,
+            cuda.memory_reserved(),
             (time.monotonic() - started) * 1000,
         )
     except Exception:
@@ -324,9 +328,12 @@ async def reconcile(db, run, state):
 
 
 async def tick():
+    from app.services.yolo_runtime import runtime
+
     async with session() as db:
         active = await db.scalar(select(Run).where(Run.status == "running"))
         if active:
+            runtime.block(True)
             if active.phase == "preparing":
                 # No other preparer can hold the watchdog lock. Fail the interrupted
                 # attempt and keep the rest of the queue, without launching twice.
@@ -336,13 +343,43 @@ async def tick():
             else:
                 await training.sync_run(db, active)
             return 5
-        if not await db.scalar(select(Run.id).where(Run.status == "queued").limit(1)):
-            return 60
+        async with runtime.admission:
+            await runtime.refresh(db)
+            if not runtime.blocked:
+                return 60
+            queued = await db.scalar(
+                select(Run).where(Run.status == "queued").order_by(Run.created_at, Run.id).limit(1)
+            )
+            if not queued:
+                return 5
+            if runtime.current or runtime.active:
+                queued.message = translate("inference.waiting")
+                await db.commit()
+                return 5
+            generation = runtime.generation
+    queued_id = queued.id
+    try:
+        await runtime.clear("training")
+    except Exception:
+        async with session.begin() as db:
+            row = await db.get(Run, queued_id, with_for_update=True)
+            if row and row.status == "queued":
+                row.message = translate("inference.handoff")
+        raise
     await asyncio.to_thread(gpu.require_cuda)
     if not await asyncio.to_thread(training_slot.available, Path(settings.training_root)):
         raise RuntimeError("Waiting for previous training process to release the slot")
     async with session() as db:
-        run = await claim(db)
+        await db.connection()
+        async with runtime.admission:
+            if (
+                generation != runtime.generation
+                or not runtime.blocked
+                or runtime.active
+                or runtime.current
+            ):
+                return 5
+            run = await claim(db)
     if run:
         try:
             await prepare(run)

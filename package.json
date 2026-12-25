@@ -1,6 +1,6 @@
 {
   "name": "aihub",
-  "version": "0.0.22beta",
+  "version": "0.1.0beta",
   "private": true,
   "packageManager": "npm@11.20.0",
   "description": "AIHUB - 图片标注 + YOLO 训练一体化平台（仿 CVAT，server + ui）",

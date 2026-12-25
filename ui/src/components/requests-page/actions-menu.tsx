@@ -50,8 +50,8 @@ function RequestActionsComponent(props: Readonly<Props>): JSX.Element | null {
         // CVAT 原文为 type.startsWith('export:')（其 type 形如 export:annotations）；
         // 本项目 operation.type 就是 requests.action，故按 'export' 前缀判断，语义一致。
         return (
-            !cancelled[_request.id] &&
-            (status === RQStatus.QUEUED || (status === RQStatus.STARTED && type.startsWith('export')))
+            !cancelled[_request.id] && !_request.cancelRequested &&
+            (status === RQStatus.QUEUED || (status === RQStatus.STARTED && (type === 'autoannotate' || type.startsWith('export'))))
         );
     };
 

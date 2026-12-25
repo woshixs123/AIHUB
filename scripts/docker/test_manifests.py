@@ -44,6 +44,7 @@ class ManifestTests(unittest.TestCase):
     def test_only_backend_release_is_ignored(self):
         base = self.backend()
         self.assertEqual(base, self.backend("2.0beta"))
+        self.assertEqual(base, self.backend("2.0beta", change=("uv.lock", "2.0beta", "2.0b0")))
         for change in [
             ("uv.lock", 'version = "1.0"\nsource = { registry', 'version = "1.1"\nsource = { registry'),
             ("uv.lock", "cu130", "cu131"),

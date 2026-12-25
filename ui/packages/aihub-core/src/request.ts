@@ -19,6 +19,7 @@ export type RequestOperation = {
 
 export class Request {
     #id: string;
+    readonly cancelRequested: boolean;
     #status: RQStatus;
     #operation: Partial<SerializedRequest['operation']>;
     #message: string;
@@ -32,6 +33,7 @@ export class Request {
     #owner: User;
 
     constructor(initialData: SerializedRequest) {
+        this.cancelRequested = !!initialData.cancel_requested;
         this.#id = initialData.id;
         this.#status = initialData.status as RQStatus;
         this.#operation = initialData.operation;
@@ -110,6 +112,7 @@ export class Request {
         const result: SerializedRequest = {
             id: this.#id,
             status: this.#status,
+            cancel_requested: this.cancelRequested,
             operation: {
                 target: this.#operation.target,
                 type: this.#operation.type,

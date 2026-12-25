@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import './styles.scss';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Row, Col } from 'antd/lib/grid';
 import Select from 'antd/lib/select';
@@ -16,6 +16,7 @@ import Tag from 'antd/lib/tag';
 import notification from 'antd/lib/notification';
 import { ArrowRightOutlined, QuestionCircleOutlined } from '@ant-design/icons';
 
+import useYoloAvailability from 'use-yolo-availability';
 import CVATTooltip from 'components/common/cvat-tooltip';
 import { clamp } from 'utils/math';
 import {
@@ -25,6 +26,8 @@ import {
 import LabelsMapperComponent, { LabelInterface, FullMapping } from './labels-mapper';
 
 interface Props {
+    busy?: boolean;
+    onModelChange?: () => void;
     withCleanup: boolean;
     models: MLModel[];
     labels: Label[];
@@ -69,6 +72,7 @@ function DetectorRunner(props: Props): JSX.Element {
         models, withCleanup, labels, dimension, runInference,
     } = props;
     const { t } = useTranslation();
+    const available = useYoloAvailability();
 
     const [modelID, setModelID] = useState<string | null>(null);
     const [threshold, setThreshold] = useState<number>(0.5);
@@ -77,8 +81,6 @@ function DetectorRunner(props: Props): JSX.Element {
     const [mapping, setMapping] = useState<FullMapping>([]);
     const [convertMasksToPolygons, setConvertMasksToPolygons] = useState<boolean>(false);
     const [detectorThreshold, setDetectorThreshold] = useState<number | null>(null);
-    const [modelLabels, setModelLabels] = useState<LabelInterface[]>([]);
-    const [taskLabels, setTaskLabels] = useState<LabelInterface[]>([]);
 
     const model = models.find((_model): boolean => _model.id === modelID);
     const isDetector = model?.kind === ModelKind.DETECTOR;
@@ -88,50 +90,43 @@ function DetectorRunner(props: Props): JSX.Element {
 
     const buttonEnabled = model && (isReId || (isDetector && mapping.length));
 
-    useEffect(() => {
-        const converted = labels.map((label) => ({
-            name: label.name,
-            type: label.type,
-            color: label.color,
-            attributes: label.attributes.map((attr) => ({
+    const taskLabels = useMemo<LabelInterface[]>(() => labels.map((label) => ({
+        name: label.name,
+        type: label.type,
+        color: label.color,
+        attributes: label.attributes.map((attr) => ({
+            name: attr.name,
+            input_type: attr.inputType,
+            values: [...attr.values],
+        })),
+        sublabels: (label.structure?.sublabels || []).map((sublabel) => ({
+            name: sublabel.name,
+            type: sublabel.type,
+            color: sublabel.color,
+            attributes: sublabel.attributes.map((attr) => ({
                 name: attr.name,
                 input_type: attr.inputType,
                 values: [...attr.values],
             })),
-            sublabels: (label.structure?.sublabels || []).map((sublabel) => ({
-                name: sublabel.name,
-                type: sublabel.type,
-                color: sublabel.color,
-                attributes: sublabel.attributes.map((attr) => ({
-                    name: attr.name,
-                    input_type: attr.inputType,
-                    values: [...attr.values],
-                })),
-            })),
-        }));
+        })),
+    })), [labels]);
+    const modelLabels = useMemo<LabelInterface[]>(() => (model?.labels || []).map((label) => (
+        convertMasksToPolygons && label.type === LabelType.MASK ?
+            { ...label, type: LabelType.POLYGON } : label
+    )), [model, convertMasksToPolygons]);
 
-        setTaskLabels(converted);
-        if (model) {
-            setModelLabels(model.labels);
-            if (!model.labels.length && model.kind !== ModelKind.REID) {
-                notification.warning({ message: t('This model does not have specified labels') });
-            }
-        } else {
-            setModelLabels([]);
-        }
-    }, [labels, model]);
-
-    // 分割模型默认把 mask 转成多边形：本项目标注以多边形为主，与后端
-    // predict_frame 的 conv_mask_to_poly 默认值保持一致。只在切换模型时重置，
-    // 不跟 labels 变化重跑，否则用户手动关掉开关会被打回去。
     useEffect(() => {
-        const selected = models.find((_model): boolean => _model.id === modelID);
-        setConvertMasksToPolygons(Boolean(selected && [LabelType.ANY, LabelType.MASK].includes(selected.returnType)));
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [modelID]);
+        if (model && !model.labels.length && model.kind !== ModelKind.REID) {
+            notification.warning({ message: t('This model does not have specified labels') });
+        }
+    }, [model, t]);
 
     return (
         <div className='cvat-run-model-content'>
+            {available === false && <Text type='warning'>{t('Automatic annotation is unavailable during training')}</Text>}
+            {available === 'error' && <Text type='warning'>{t('Could not check automatic annotation availability. Retrying…')}</Text>}
+            {available === 'loading' && <Text>{t('Checking automatic annotation availability…')}</Text>}
+            {cleanup && <Text type='warning'>{t('If the model finds nothing, existing annotations on all processed frames will still be cleared.')}</Text>}
             <Row align='middle'>
                 <Col span={4}>{t('Model')}</Col>
                 <Col span={20}>
@@ -143,7 +138,11 @@ function DetectorRunner(props: Props): JSX.Element {
                         disabled={dimension !== DimensionType.DIMENSION_2D}
                         style={{ width: '100%' }}
                         onChange={(_modelID: string): void => {
+                            props.onModelChange?.();
                             setMapping([]);
+                            const selected = models.find((item) => item.id === _modelID);
+                            setConvertMasksToPolygons(Boolean(selected &&
+                                [LabelType.ANY, LabelType.MASK].includes(selected.returnType)));
                             setModelID(_modelID);
                         }}
                     >
@@ -182,6 +181,12 @@ function DetectorRunner(props: Props): JSX.Element {
                     <Switch
                         checked={convertMasksToPolygons}
                         onChange={(checked: boolean) => {
+                            const output = checked ? LabelType.POLYGON : LabelType.MASK;
+                            if (mapping.some(([source, target]) => model?.labels.some((label) =>
+                                label.name === source.name && label.type === LabelType.MASK) &&
+                                ![LabelType.ANY, output].includes(target.type))) {
+                                notification.warning({ message: t('Incompatible label mappings were removed. Review the mapping before running.') });
+                            }
                             setConvertMasksToPolygons(checked);
                         }}
                     />
@@ -202,7 +207,7 @@ function DetectorRunner(props: Props): JSX.Element {
                     <Row align='middle' justify='start'>
                         <Col>
                             <InputNumber
-                                min={0.01}
+                                min={0}
                                 step={0.01}
                                 max={1}
                                 value={detectorThreshold}
@@ -270,7 +275,7 @@ function DetectorRunner(props: Props): JSX.Element {
                 <Col>
                     <Button
                         className='cvat-inference-run-button'
-                        disabled={!buttonEnabled}
+                        disabled={!buttonEnabled || props.busy || available !== true}
                         type='primary'
                         onClick={() => {
                             if (!model) return;
@@ -290,7 +295,7 @@ function DetectorRunner(props: Props): JSX.Element {
                             }
                         }}
                     >
-                        Annotate
+                        {t('Annotate')}
                     </Button>
                 </Col>
             </Row>

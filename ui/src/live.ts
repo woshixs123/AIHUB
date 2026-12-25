@@ -3,7 +3,7 @@ interface EventData { kind: string; user_id?: number }
 interface Packet<T> { value: T; id: string; joined?: boolean; error?: boolean }
 
 export function subscribe<T extends EventData>(
-    url: string, uid: number, handle: (event: T) => void, reconcile: () => void,
+    url: string, uid: number, handle: (event: T) => void, reconcile: () => void, fallbackMs = 30000,
 ): () => void {
     let failures = 0;
     let retry: number;
@@ -33,9 +33,9 @@ export function subscribe<T extends EventData>(
             generation += 1;
             close();
             failures += 1;
-            if (failures >= 3 && fallback === undefined) {
+            if (failures >= (fallbackMs === 30000 ? 3 : 1) && fallback === undefined) {
                 reconcile();
-                fallback = window.setInterval(reconcile, 30000);
+                fallback = window.setInterval(reconcile, fallbackMs);
             }
             retry = window.setTimeout(connect, Math.min(30000, 1000 * 2 ** Math.min(5, failures - 1)) + Math.random() * 500);
         }

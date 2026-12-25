@@ -243,12 +243,21 @@ def start(args: argparse.Namespace) -> None:
     if not shutil.which("uv"):
         raise RuntimeError("请先安装 uv，并确认终端可以运行 uv。")
     if not args.skip_sync:
-        run_step(
-            "检查后端依赖",
-            ["uv", "sync", "--frozen", "--extra", "train", "--inexact"],
-            SERVER,
-            args.verbose,
-        )
+        # The two ORT wheels own the same files. An inexact sync otherwise keeps both.
+        site = SERVER / ".venv" / "Lib" / "site-packages"
+        if any(site.glob("onnxruntime-*.dist-info")) or any(
+            (SERVER / ".venv").glob("lib/python*/site-packages/onnxruntime-*.dist-info")
+        ):
+            run_step("移除旧版 ONNX CPU 依赖", ["uv", "pip", "uninstall", "onnxruntime"], SERVER, args.verbose)
+            run_step("安装 ONNX GPU 依赖", ["uv", "sync", "--frozen", "--extra", "train",
+                     "--inexact", "--reinstall-package", "onnxruntime-gpu"], SERVER, args.verbose)
+        else:
+            run_step(
+                "检查后端依赖",
+                ["uv", "sync", "--frozen", "--extra", "train", "--inexact"],
+                SERVER,
+                args.verbose,
+            )
     config = sp.check_output(
         [
             "uv",

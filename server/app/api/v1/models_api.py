@@ -19,6 +19,7 @@ import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
+from uuid import uuid4
 
 from fastapi import APIRouter, File, Form, Response, UploadFile, status
 from fastapi.responses import FileResponse
@@ -30,6 +31,7 @@ from app.core.config import settings
 from app.core.i18n import api_error, translate
 from app.models import Model, Request, TrainingRun, User
 from app.services import model_paths
+from app.services.yolo_runtime import runtime
 
 logger = logging.getLogger(__name__)
 
@@ -174,14 +176,19 @@ def _inspect_weights(path: str) -> tuple[str, str, list[str], str, str]:
     训练用的 yaml 名，比如 `yolo11n-seg.yaml`，去掉扩展名正好是用户认得的
     `yolo11n-seg`。ONNX 没有这个字段，退回文件名 stem（`best` 之类就只好留空）。
 
-    第五项是 ultralytics 的 `task`（detect / segment / obb）：`labels_v2` 靠它
-    决定标签声明成 rectangle 还是 mask。必须显式存下来——onnx 导出件既没有
+    第五项是 ultralytics 的 `task`（detect / segment / obb / classify）：`labels_v2` 靠它
+    决定输出形状或图像标签。必须显式存下来——onnx 导出件既没有
     `train_args`、stem 又常常叫 `best`，只靠 family 猜不出是不是分割模型。
 
     SAM 权重没有类别概念，labels 留空；它走的是标注页「交互器」页签，
     不参与自动标注的标签映射。
     """
     stem = Path(path).stem
+    from app.services.yolo_outputs import onnx_metadata, output_type
+
+    if Path(path).suffix.lower() == ".onnx":
+        task, labels, _ = onnx_metadata(path)
+        return "yolo", "detector", labels, stem, task
     if _SAM_STEM.match(stem.lower()):
         from ultralytics import SAM
 
@@ -191,13 +198,7 @@ def _inspect_weights(path: str) -> tuple[str, str, list[str], str, str]:
     from ultralytics import YOLO
 
     try:
-        # 不传 task：ultralytics 从 ckpt 的 task 字段推断 detect/segment/obb。
-        # 传死 task="detect" 会把分割权重当成检测器，family 虽能读出来，
-        # 后续推理却永远拿不到 masks（见 inference.predict_frame 的说明）。
-        try:
-            model = YOLO(path)
-        except Exception:  # noqa: BLE001 onnx / 老 ckpt 缺 task 元数据时退回 detect
-            model = YOLO(path, task="detect")
+        model = YOLO(path)
     except Exception as yolo_error:
         # 不是 YOLO 就再给 SAM 一次机会（文件名不规范时的兜底）
         from ultralytics import SAM
@@ -209,7 +210,8 @@ def _inspect_weights(path: str) -> tuple[str, str, list[str], str, str]:
         return "sam", "interactor", [], stem, ""
 
     family = _family_of(model, stem)
-    task = str(getattr(model, "task", "") or "detect")
+    task = str(getattr(model, "task", ""))
+    output_type(task)
     names = model.names or {}
     if isinstance(names, dict):
         return "yolo", "detector", [str(names[key]) for key in sorted(names)], family, task
@@ -283,7 +285,7 @@ async def import_model(
     root = Path(settings.models_root)
     root.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
-    target = root / f"{stamp}_{_safe_stem(filename)}{suffix}"
+    target = root / f"{stamp}_{uuid4().hex}_{_safe_stem(filename)}{suffix}"
     target.write_bytes(data)
 
     try:
@@ -294,6 +296,9 @@ async def import_model(
             status.HTTP_400_BAD_REQUEST, "model.weight_unreadable", error=exc
         ) from exc
 
+    metrics = {"task": task} if task else {}
+    if suffix == ".onnx":
+        metrics["onnx_metadata_version"] = 1
     model = Model(
         name=(name.strip() or Path(filename).stem)[:128],
         model_type=model_type,
@@ -303,10 +308,7 @@ async def import_model(
         source="import",
         status="ready",
         labels=labels,
-        # task 留着给 inference._labels_v2 用（分割权重要声明 mask，
-        # 前端才显示「Convert masks to polygons」开关）。onnx 没有 train_args，
-        # family 猜不出来，只有这里记着才准。
-        metrics={"task": task} if task else {},
+        metrics=metrics,
         weights_ref=str(target),
         owner_id=user.id,
     )
@@ -352,12 +354,24 @@ async def delete_model(model_id: str, db: DbSession, user: CurrentUser) -> None:
     磁盘清理在数据库提交**之后**做，失败只记日志：宁可留下一个孤儿文件，
     也不能因为 unlink 报错把已删的行回滚成「删了一半」。
     """
-    model = await _get_model(db, user, model_id, owner_check=False)
+    async with runtime.admission:
+        model = await _get_model(db, user, model_id, owner_check=False)
+        if _is_system(model):
+            raise api_error(status.HTTP_403_FORBIDDEN, "model.system_undeletable")
+        if user.role != "superuser" and model.owner_id != user.id:
+            raise api_error(status.HTTP_403_FORBIDDEN, "model.not_owner")
 
-    if _is_system(model):
-        raise api_error(status.HTTP_403_FORBIDDEN, "model.system_undeletable")
-    if user.role != "superuser" and model.owner_id != user.id:
-        raise api_error(status.HTTP_403_FORBIDDEN, "model.not_owner")
+        ident = model.id
+        if runtime.uses(ident) or ident in runtime.deleting:
+            raise api_error(409, "model.in_use_inference", name=model.name)
+        runtime.deleting.add(ident)
+    try:
+        await _delete_model(model, db, user)
+    finally:
+        runtime.deleting.discard(ident)
+
+
+async def _delete_model(model: Model, db: DbSession, user: CurrentUser) -> None:
 
     in_use = await _model_in_use(db, model)
     if in_use is not None:
@@ -365,6 +379,9 @@ async def delete_model(model_id: str, db: DbSession, user: CurrentUser) -> None:
 
     weights = model.weights_ref
     cover = _cover_path(model.cover)
+    if model.kind != "interactor":
+        await db.commit()
+        await runtime.clear("delete", model.id)
     await db.delete(model)
     await db.commit()
 

@@ -282,7 +282,7 @@ async def test_overlap_annotations_and_backup(client, db_session):
     task = await db_session.get(Task, tid)
     label = await db_session.scalar(select(Label).where(Label.task_id == tid))
     mapping = await inference._label_map(
-        db_session, task, {"vehicle": {"name": "Car"}}, Model(labels=["vehicle"])
+        db_session, task, {"vehicle": {"name": "Car"}}, Model(metrics={"task":"detect"},labels=["vehicle"])
     )
     assert mapping == {"vehicle": label.id}
     rows = await inference._collect_frames(db_session, task)

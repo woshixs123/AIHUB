@@ -5,6 +5,21 @@
 
 @use 'base' as *;
 
+.cvat-label-selector-option {
+    max-width: 100%;
+    display: inline-flex;
+    align-items: baseline;
+}
+
+.cvat-label-color-dot {
+    display: inline-block;
+    width: $grid-unit-size;
+    height: $grid-unit-size;
+    border-radius: 50%;
+    margin-right: $grid-unit-size;
+    flex: 0 0 auto;
+}
+
 .cvat-annotation-page.ant-layout {
     height: 100%;
     overflow: hidden;
@@ -358,7 +373,9 @@
     max-height: 50%;
     overflow-y: auto;
 
-    &:hover {
+    &:hover,
+    &:focus-within,
+    &:has(.ant-select-open) {
         opacity: 1;
     }
 }

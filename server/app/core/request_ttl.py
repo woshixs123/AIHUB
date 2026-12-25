@@ -127,7 +127,7 @@ def get_expiry_date(action: str, status: str, ended_at: datetime | None) -> date
         return None
     """
     delta = None
-    if status == FINISHED:
+    if status == FINISHED or (action == AUTOANNOTATE and status == "canceled"):
         result_ttl, _ = get_job_ttl(action)
         delta = result_ttl or DEFAULT_RESULT_TTL
     elif status == FAILED:
@@ -163,7 +163,7 @@ def expired_condition(now: datetime) -> ColumnElement[bool]:
 
     predicates = []
     for action in (AUTOANNOTATE, CREATE, IMPORT, EXPORT, TRAIN):
-        for status in (FINISHED, FAILED):
+        for status in (FINISHED, FAILED, "canceled"):
             # 用同一份有效期算法反推截止时间，包含恰好到期的请求。
             expiry = get_expiry_date(action, status, now)
             if expiry is not None:

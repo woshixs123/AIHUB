@@ -5,50 +5,51 @@
 不需要 Nuclio / OpenFaaS。
 
 执行方式：在 API 进程里以 asyncio 任务跑，重活（模型加载、单帧推理）丢到
-线程池，数据库写入留在事件循环上。进度写进 requests 表，前端按 3 秒轮询。
+线程池，数据库写入留在事件循环上。进度写进 requests 表，前端轮询状态。
 """
 
 from __future__ import annotations
 
 import asyncio
+import heapq
+import json
 import logging
 import re
 import time
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.i18n import LocalizedError, translate
-from app.models import Job, Label, LabeledShape, Model, Request, Task, User
+from app.core.config import settings
+from app.core.i18n import api_error, translate
+from app.db.base import async_session_factory as session
+from app.models import (
+    AnnotationSnapshot,
+    Job,
+    Label,
+    LabeledShape,
+    LabeledTag,
+    Model,
+    Request,
+    Task,
+    User,
+)
 from app.models.asset import Asset
 from app.services import sam, storage, workers
+from app.services.access import get_visible_task
 from app.services.yolo import _frame_rows, _resolve_scope
-
-# 同一时刻只让一个自动标注跑（GPU 只有一块，并发只会互相拖慢）
-_SEMAPHORE = asyncio.Semaphore(1)
+from app.services.yolo_outputs import output_type, predict_frame
+from app.services.yolo_runtime import InferenceError, Weights, runtime, wake_training
 
 # 交互器（SAM）在模型页 / 自动标注弹窗里显示的说明，与 CVAT 托管版
 # app.cvat.ai/models 上那张 Segment Anything 2.0 卡片逐字一致。
 # CVAT 官方这套分割模型底层用 Meta 的 SAM 2.1（默认 sam2.1-hiera-tiny），
 # 卡片名沿用产品线叫法 "Segment Anything 2.0"。
 SAM_INTERACTOR_DESCRIPTION = "Interactive object segmentation with Segment-Anything 2.0"
-
-
-class InferenceError(LocalizedError):
-    """自动标注的业务错误，接口层转 400。"""
-
-
-@dataclass
-class Detection:
-    label_name: str
-    confidence: float
-    x1: float
-    y1: float
-    x2: float
-    y2: float
 
 
 def _slug(value: str) -> str:
@@ -66,22 +67,26 @@ def parse_function_id(value: str) -> int | None:
 
 
 def _labels_v2(model: Model) -> list[dict]:
-    """检测器标签的声明类型。
-
-    与上游 serverless function 的 `spec[].type` 对应：分割权重声明 mask，
-    前端 DetectorRunner 才会显示「Convert masks to polygons」开关
-    （`detector-runner.tsx` 里只在 returnType 为 any/mask 时渲染）。
-    detect 与 obb 仍声明 rectangle——obb 的旋转走每条 shape 的 rotation 字段。
-
-    任务类型优先取导入时存下的 `metrics['task']`（onnx 导出件没有
-    `train_args`，只靠 family 猜不出来），其次按 family 后缀判断。
-    """
-    task = (model.metrics or {}).get("task") if isinstance(model.metrics, dict) else None
-    if task not in {"detect", "segment", "obb"}:
-        family = model.family or ""
-        task = "segment" if family.endswith("-seg") else "detect"
-    label_type = "mask" if task == "segment" else "rectangle"
+    label_type = output_type((model.metrics or {}).get("task"))
     return [{"name": name, "type": label_type, "attributes": []} for name in (model.labels or [])]
+
+
+async def ensure_metadata(model):
+    if model.kind == "interactor":
+        return
+    metrics = model.metrics or {}
+    task = metrics.get("task")
+    onnx = Path(model.weights_ref).suffix.lower() == ".onnx"
+    if not task or (onnx and metrics.get("onnx_metadata_version") != 1):
+        from app.api.v1.models_api import _inspect_weights
+
+        try:
+            _, _, labels, _, task = await asyncio.to_thread(_inspect_weights, model.weights_ref)
+        except Exception as exc:
+            raise InferenceError("inference.unsupported") from exc
+        model.metrics = {**metrics, "task": task, **({"onnx_metadata_version": 1} if onnx else {})}
+        model.labels = labels
+    output_type(task)
 
 
 def model_to_function(model: Model, owner_name: str = "") -> dict:
@@ -105,12 +110,10 @@ def model_to_function(model: Model, owner_name: str = "") -> dict:
         "labels_v2": [] if is_interactor else _labels_v2(model),
         # 模型页卡片上的型号标签（yolo11n-seg / sam2.1_t）。空串时前端退回 provider。
         "family": getattr(model, "family", "") or "",
-        "supported_shape_types": ["mask"] if is_interactor else ["rectangle"],
-        "help_message": (
-            translate("inference.interactor_help")
-            if is_interactor
-            else ""
-        ),
+        "supported_shape_types": ["mask"]
+        if is_interactor
+        else [output_type(model.metrics.get("task"))],
+        "help_message": (translate("inference.interactor_help") if is_interactor else ""),
         "animated_gif": "",
         "min_pos_points": 0,
         "min_neg_points": 0,
@@ -153,7 +156,16 @@ async def list_functions(db: AsyncSession, user: User) -> list[dict]:
         rows = await db.scalars(select(User).where(User.id.in_(owner_ids)))
         owners = {u.id: u.username for u in rows}
 
-    return [model_to_function(m, owners.get(m.owner_id or 0, "")) for m in ready]
+    result = []
+    for m in ready:
+        try:
+            await ensure_metadata(m)
+            result.append(model_to_function(m, owners.get(m.owner_id or 0, "")))
+        except InferenceError:
+            logger.warning("Unsupported YOLO model %d", m.id)
+    if db.dirty:
+        await db.commit()
+    return result
 
 
 _SAM_WARMED: set[str] = set()
@@ -176,7 +188,9 @@ async def _warm_sam(weights: str) -> None:
         _SAM_WARMED.add(weights)
         logger.info(
             "SAM ready: %s on %s in %.2fs",
-            Path(weights).name, engine.device, time.monotonic() - started,
+            Path(weights).name,
+            engine.device,
+            time.monotonic() - started,
         )
     except Exception:
         _SAM_WARMED.discard(weights)
@@ -196,13 +210,26 @@ async def shutdown_sam() -> None:
     workers.sam_workers = workers.SamWorkers()
 
 
-async def resolve_function(db: AsyncSession, fun_id: str) -> Model:
+async def resolve_function(
+    db: AsyncSession, fun_id: str, user: User, *, persist_metadata: bool = False
+) -> Model:
     model_pk = parse_function_id(fun_id)
     if model_pk is None:
         raise InferenceError("inference.unknown_model", model_id=fun_id)
-    model = await db.get(Model, model_pk)
-    if model is None or model.status != "ready" or not Path(model.weights_ref or "").is_file():
+    model = await db.get(Model, model_pk, populate_existing=True)
+    if (
+        model is None
+        or (user.role != "superuser" and model.owner_id not in (None, user.id))
+        or model.status != "ready"
+        or not Path(model.weights_ref or "").is_file()
+    ):
         raise InferenceError("inference.model_missing")
+    await ensure_metadata(model)
+    # Only the initial HTTP lookup owns its transaction. Batch snapshots must
+    # never commit here, even when resolving legacy models.
+    if persist_metadata and model in db.dirty:
+        await db.commit()
+        await db.refresh(model)
     return model
 
 
@@ -212,6 +239,7 @@ def request_to_json(item: Request, task_id: int | None = None) -> dict:
     return {
         "id": str(item.id),
         "status": item.status,
+        "cancel_requested": bool(item.cancel_requested_at),
         "enqueued": item.created_at.isoformat() if item.created_at else None,
         "started": item.started_at.isoformat() if getattr(item, "started_at", None) else None,
         "ended": item.ended_at.isoformat() if getattr(item, "ended_at", None) else None,
@@ -222,304 +250,431 @@ def request_to_json(item: Request, task_id: int | None = None) -> dict:
     }
 
 
-def predict_frame(
-    model_path: str,
-    image_path: str,
-    conf: float,
-    conv_mask_to_poly: bool = True,
-) -> list[dict]:
-    """在线程池里跑：返回带形状类型的 detect / segment / obb 结果。
-
-    上游 serverless 函数按 `kind` 决定返回 rectangle / polygon / mask，
-    这里不再写死 `task="detect"`——由 ultralytics 从 ckpt 自身的 `task`
-    字段推断。写死 detect 会把分割权重按检测头解释，`result.masks` 永远
-    拿不到，分割能力静默丢失（本项目标注以多边形为主，这是硬伤）。
-
-    返回值：`{label_name, confidence, type, points, rotation}`
-      - detect   → type=rectangle, points=[x1,y1,x2,y2]
-      - segment  → type=polygon（conv_mask_to_poly）或 type=mask（RLE）
-      - obb      → type=polygon，points 为旋转框 4 点
-    """
-    from ultralytics import YOLO
-
-    from app.services.gpu import GpuUnavailable, require_cuda
-
-    # 强制 CUDA：不传 device 时 ultralytics 会自己挑，没有卡就静默用 CPU。
-    # 这里先要一个确定的设备，拿不到直接让整单失败（见 app/services/gpu.py）。
-    try:
-        device = require_cuda()
-    except GpuUnavailable as exc:
-        raise InferenceError(exc.key, **exc.params) from exc
-
-    model = _MODEL_CACHE.get(model_path)
-    if model is None:
-        try:
-            # 先让 ultralytics 读 ckpt 里的 task（detect/segment/obb 都在 ckpt 里）
-            model = YOLO(model_path).to(device)
-        except Exception:  # noqa: BLE001 老 ckpt / onnx 缺 task 元数据时退回 detect
-            model = YOLO(model_path, task="detect").to(device)
-        _MODEL_CACHE[model_path] = model
-
-    task = getattr(model, "task", "detect")
-    results = model.predict(image_path, conf=conf, device=device, verbose=False)
-    out: list[dict] = []
-    for result in results:
-        names = result.names or {}
-        boxes = getattr(result, "boxes", None)
-        masks = getattr(result, "masks", None)
-        obb = getattr(result, "obb", None)
-
-        if task == "segment" and masks is not None and boxes is not None:
-            for xy, box, mask in zip(masks.xy, boxes, masks.data, strict=False):
-                cls_id = int(box.cls.item()) if box.cls is not None else -1
-                item = {
-                    "label_name": str(names.get(cls_id, cls_id)),
-                    "confidence": round(float(box.conf.item()), 4),
-                    "rotation": 0,
-                }
-                if conv_mask_to_poly:
-                    item.update(type="polygon", points=xy.flatten().tolist())
-                else:
-                    # 复用 SAM 的 RLE 编码，前端 rle2Mask 能解
-                    from app.services.sam import mask_to_cvat_rle
-
-                    item.update(
-                        type="mask",
-                        points=mask_to_cvat_rle(mask.cpu().numpy().astype(bool)),
-                    )
-                out.append(item)
-            continue
-
-        if task == "obb" and obb is not None:
-            for corners, cls, score in zip(obb.xyxyxyxy, obb.cls, obb.conf, strict=False):
-                cls_id = int(cls.item()) if cls is not None else -1
-                out.append(
-                    {
-                        "label_name": str(names.get(cls_id, cls_id)),
-                        "confidence": round(float(score.item()), 4),
-                        "type": "polygon",
-                        # [x1,y1,x2,y2,...] 四角点，CVAT polygon 直接可用
-                        "points": [v for point in corners.tolist() for v in point],
-                        "rotation": 0,
-                    }
-                )
-            continue
-
-        if boxes is None:
-            continue
-        for box in boxes:
-            cls_id = int(box.cls.item()) if box.cls is not None else -1
-            coords = box.xyxy[0].tolist()
-            out.append(
-                {
-                    "label_name": str(names.get(cls_id, cls_id)),
-                    "confidence": round(float(box.conf.item()), 4),
-                    "type": "rectangle",
-                    "points": coords,
-                    "rotation": 0,
-                }
-            )
-    return out
-
-
-# 同一模型在多次自动标注之间复用，省掉每次几秒的加载
-_MODEL_CACHE: dict[str, object] = {}
-
-
 async def _collect_frames(db: AsyncSession, task: Task) -> list[dict]:
     tasks, jobs, _ = await _resolve_scope(db, "task", task.id)
     rows = await _frame_rows(db, tasks, jobs)
     return rows
 
 
-async def _label_map(db: AsyncSession, task: Task, mapping: dict, model: Model) -> dict[str, int]:
-    """模型类名 → 任务标签 id。
+def threshold(value):
+    if value is None or value == "":
+        return 0.5
+    try:
+        number = float(value)
+    except (ValueError, TypeError, OverflowError):
+        raise InferenceError("inference.threshold") from None
+    if isinstance(value, bool) or not 0 <= number <= 1:
+        raise InferenceError("inference.threshold")
+    return number
 
-    mapping 是前端「标签映射」表的结果：{"模型类名": {"name": "任务标签名"}}。
-    没给映射时退化成同名匹配；映射完仍对不上的类直接跳过（不猜）。
-    """
-    labels = list(await db.scalars(select(Label).where(Label.task_id == task.id)))
+
+async def _label_map(db, task, mapping, model, polygons=True):
+    labels = list(
+        await db.scalars(select(Label).where(Label.task_id == task.id, Label.parent_id.is_(None)))
+    )
     if not labels and task.project_id:
-        labels = list(await db.scalars(select(Label).where(Label.project_id == task.project_id)))
-    by_name = {label.name: label.id for label in labels}
-
-    result: dict[str, int] = {}
-    for model_label in model.labels or []:
-        entry = (mapping or {}).get(model_label) or {}
+        labels = list(
+            await db.scalars(
+                select(Label).where(Label.project_id == task.project_id, Label.parent_id.is_(None))
+            )
+        )
+    by_name = {label.name: label for label in labels}
+    out = {}
+    if mapping is not None and not isinstance(mapping, dict):
+        raise InferenceError("inference.no_label_match")
+    names = set(model.labels or [])
+    kind = output_type(model.metrics.get("task"))
+    if kind == "mask" and polygons:
+        kind = "polygon"
+    for name in names if mapping is None else mapping:
+        entry = {"name": name} if mapping is None else mapping[name]
         target = entry.get("name") if isinstance(entry, dict) else None
-        label_id = by_name.get(target) if target else by_name.get(model_label)
-        if label_id is not None:
-            result[model_label] = label_id
-    return result
+        label = by_name.get(target) if isinstance(target, str) else None
+        if name in names and label and label.type in ("any", kind):
+            out[name] = label.id
+        elif mapping is not None:
+            raise InferenceError("inference.invalid_mapping", label=name)
+    return out
+
+
+def mapped(detections, labels, frame):
+    for det in detections:
+        label = labels.get(det["label_name"])
+        if label is None:
+            continue
+        record = dict(frame=frame, label_id=label, source="auto", attributes=[])
+        if det["type"] != "tag":
+            record.update(
+                type=det["type"],
+                points=det["points"],
+                rotation=det["rotation"],
+                occluded=det.get("occluded", False),
+                outside=False,
+                z_order=0,
+                score=det["confidence"],
+            )
+        yield record
+
+
+@dataclass(frozen=True)
+class Batch:
+    id: int
+    task: int
+    user: int
+    weights: Weights
+    labels: dict
+    mapping: dict | None
+    threshold: float
+    cleanup: bool
+    polygons: bool
+    revisions: tuple
+
+
+async def _job_revisions(db, task_id):
+    rows = await db.execute(
+        select(Job.id, Job.start_frame, Job.stop_frame, AnnotationSnapshot.version)
+        .outerjoin(AnnotationSnapshot, AnnotationSnapshot.job_id == Job.id)
+        .where(Job.task_id == task_id)
+        .order_by(Job.id)
+    )
+    return tuple(tuple(row) for row in rows)
 
 
 async def start_annotation(
-    db: AsyncSession,
-    user: User,
-    *,
-    task_id: int,
-    fun_id: str,
-    mapping: dict,
-    threshold: float,
-    cleanup: bool,
-) -> Request:
-    """建请求行并甩出一个后台任务，立刻返回给前端轮询。"""
-    task = await db.get(Task, task_id)
-    if task is None:
-        raise InferenceError("task.not_found")
-    model = await resolve_function(db, fun_id)
-
-    # 前置拦一道：没有 GPU 就别建请求行了，否则用户会看到「排队中 → 每帧推理失败」
-    # 这种半失败状态。真正的设备检查在 predict_frame 里还会再做一次。
-    from app.services.gpu import GpuUnavailable, require_cuda
-
-    try:
-        require_cuda()
-    except GpuUnavailable as exc:
-        raise InferenceError(exc.key, **exc.params) from exc
-
-    running = await db.scalar(
-        select(Request).where(
-            Request.action == "autoannotate",
-            Request.target_type == "task",
-            Request.target_id == task_id,
-            Request.status.in_(("queued", "started")),
+    db, user, *, task_id, fun_id, mapping, threshold, cleanup, polygons=True
+):
+    async with runtime.admission:
+        await runtime.refresh(db)
+        runtime.check()
+        task = await get_visible_task(task_id, db, user)
+        model = await resolve_function(db, fun_id, user)
+        if model.kind == "interactor" or model.id in runtime.deleting:
+            raise InferenceError("inference.unsupported")
+        if await db.scalar(
+            select(Request.id).where(
+                Request.action == "autoannotate",
+                Request.target_id == task_id,
+                Request.status.in_(("queued", "started")),
+            )
+        ):
+            raise InferenceError("inference.busy")
+        labels = await _label_map(db, task, mapping, model, polygons)
+        if not labels:
+            raise InferenceError("inference.no_label_match")
+        key = Weights.of(model)
+        revisions = await _job_revisions(db, task_id)
+        item = Request(
+            owner_id=user.id,
+            action="autoannotate",
+            target_type="task",
+            target_id=task_id,
+            subresource="annotations",
+            status="queued",
+            message=translate("inference.queued", name=model.name),
+            output_path=function_id(model),
         )
-    )
-    if running is not None:
-        raise InferenceError("inference.busy")
+        db.add(item)
+        await db.commit()
+        job = Batch(
+            item.id, task_id, user.id, key, labels, mapping, threshold, cleanup, polygons, revisions
+        )
+        runtime.tasks[item.id] = asyncio.create_task(_run_annotation(job))
+        runtime.tasks[item.id].add_done_callback(lambda _: runtime.tasks.pop(job.id, None))
+        return item
 
-    label_ids = await _label_map(db, task, mapping, model)
-    if not label_ids:
-        raise InferenceError("inference.no_label_match")
 
-    item = Request(
-        owner_id=user.id,
-        action="autoannotate",
-        target_type="task",
-        target_id=task_id,
-        subresource="annotations",
-        status="queued",
-        progress=0,
-        message=translate("inference.queued", name=model.name),
-        output_path=fun_id,
+async def cancel(db, user, ident):
+    from app.core import request_ttl
+
+    item = await db.scalar(
+        select(Request)
+        .where(Request.id == ident)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
-    db.add(item)
+    if (
+        not item
+        or item.action != "autoannotate"
+        or user.role != "superuser"
+        and user.id != item.owner_id
+        or request_ttl.is_expired(item.action, item.status, item.ended_at)
+    ):
+        raise api_error(404, "request.not_found")
+    if item.status in ("finished", "failed"):
+        raise api_error(409, "inference.ended")
+    if item.status == "canceled" or item.cancel_requested_at:
+        return
+    item.cancel_requested_at = datetime.now(UTC)
+    item.message = translate("inference.canceling")
+    queued = item.status == "queued"
+    if queued:
+        item.status = "canceled"
+        item.ended_at = item.cancel_requested_at
+        item.message = translate("request.cancelled")
     await db.commit()
-    await db.refresh(item)
+    if runtime.active == ident:
+        runtime.canceling = ident
+        if runtime.batch:
+            runtime.fail(runtime.batch, "inference.canceling")
+    elif queued and ident in runtime.tasks:
+        runtime.tasks[ident].cancel()
+    wake_training()
 
-    asyncio.create_task(  # noqa: RUF006 长任务生命周期由 requests 表跟踪
-        _run_annotation(item.id, task_id, model.weights_ref, label_ids, threshold, cleanup)
+
+async def recover():
+    async with session.begin() as db:
+        for canceled in (True, False):
+            await db.execute(
+                update(Request)
+                .where(
+                    Request.action == "autoannotate",
+                    Request.status.in_(("queued", "started")),
+                    Request.cancel_requested_at.is_not(None) == canceled,
+                )
+                .values(
+                    status="canceled" if canceled else "failed",
+                    ended_at=datetime.now(UTC),
+                    message=translate("request.cancelled" if canceled else "inference.interrupted"),
+                )
+            )
+        await runtime.refresh(db)
+
+
+async def _snapshot(db, b, *, final=False):
+    user = await db.get(User, b.user)
+    if not user or not user.is_active:
+        raise InferenceError("inference.conflict")
+    if final:
+        await db.execute(select(Task.id).where(Task.id == b.task).with_for_update())
+        await db.execute(
+            select(Model.id).where(Model.id == b.weights.id).with_for_update(read=True)
+        )
+        await db.execute(
+            select(Label.id)
+            .where(Label.id.in_(b.labels.values()))
+            .order_by(Label.id)
+            .with_for_update(read=True)
+        )
+        await db.execute(
+            select(Asset.id)
+            .where(Asset.task_id == b.task)
+            .order_by(Asset.id)
+            .with_for_update(read=True)
+        )
+    task = await get_visible_task(b.task, db, user)
+    model = await resolve_function(db, str(b.weights.id), user)
+    if (
+        Weights.of(model) != b.weights
+        or await _label_map(db, task, b.mapping, model, b.polygons) != b.labels
+    ):
+        raise InferenceError("inference.conflict")
+    if final:
+        await db.execute(
+            select(Job.id).where(Job.task_id == b.task).order_by(Job.id).with_for_update()
+        )
+    if await _job_revisions(db, b.task) != b.revisions:
+        raise InferenceError("inference.conflict")
+    assets = await db.execute(
+        select(Asset.frame, Asset.rel_path, Asset.sha256)
+        .where(Asset.task_id == b.task)
+        .order_by(Asset.frame)
     )
+    deleted = set(task.deleted_frames or [])
+    frames = []
+    # Sweep sorted intervals once. Overlapping jobs share one inference per frame.
+    intervals = sorted((start, end, jid) for jid, start, end, _ in b.revisions)
+    cursor = 0
+    active = {}
+    ends = []
+    for frame, path, sha in assets:
+        if frame in deleted:
+            continue
+        while cursor < len(intervals) and intervals[cursor][0] <= frame:
+            _, end, jid = intervals[cursor]
+            active[jid] = None
+            heapq.heappush(ends, (end, jid))
+            cursor += 1
+        while ends and ends[0][0] < frame:
+            del active[heapq.heappop(ends)[1]]
+        if active:
+            frames.append((frame, path, sha, tuple(active)))
+    expected = 0
+    covered = -1
+    removed = sorted(deleted)
+    for start, end, _ in intervals:
+        first = max(covered + 1, start)
+        if first <= end:
+            skipped = bisect_right(removed, end) - bisect_left(removed, first)
+            expected += end - first + 1 - skipped
+            covered = end
+    if len(frames) != expected:
+        raise InferenceError("lambda.image_missing")
+    if not frames:
+        raise InferenceError("inference.no_frames")
+    return (
+        frames,
+        task.size,
+        task.project_id,
+        deleted,
+    )
+
+
+async def _request(db, ident, lock=False):
+    item = await db.get(Request, ident, with_for_update=lock)
+    if not item or item.cancel_requested_at or item.status not in ("started", "queued"):
+        raise InferenceError("inference.canceling")
     return item
 
 
-async def _run_annotation(
-    request_id: int,
-    task_id: int,
-    weights: str,
-    label_ids: dict[str, int],
-    threshold: float,
-    cleanup: bool,
-) -> None:
-    from app.db.base import async_session_factory
+async def _commit(b, snapshot, buffer, made):
+    from app.api.v1.annotations import _bump_version
 
-    async with _SEMAPHORE:
-        async with async_session_factory() as db:
-            item = await db.get(Request, request_id)
-            task = await db.get(Task, task_id)
-            if item is None or task is None:
-                return
-            try:
-                item.status = "started"
-                item.started_at = datetime.now(UTC)
-                item.message = translate("inference.preparing")
-                await db.commit()
-
-                rows = await _collect_frames(db, task)
-                if not rows:
-                    raise InferenceError("inference.no_frames")
-
-                job_frames: dict[int, list[int]] = {}
-                for row in rows:
-                    for job_id in row["job_ids"]:
-                        job_frames.setdefault(job_id, []).append(row["frame"])
-
-                if cleanup:
-                    for job_id, frames in job_frames.items():
-                        await db.execute(
-                            delete(LabeledShape).where(
-                                LabeledShape.job_id == job_id,
-                                LabeledShape.frame.in_(frames),
+    async with session.begin() as db:
+        item = await _request(db, b.id, True)
+        if item.status != "started" or await _snapshot(db, b, final=True) != snapshot:
+            raise InferenceError("inference.conflict")
+        frames = snapshot[0]
+        changed = set()
+        existing = set()
+        nums = [f[0] for f in frames]
+        for jid, first, last, _ in b.revisions:
+            if not b.cleanup and b.weights.task != "classify":
+                continue
+            stop = bisect_right(nums, last)
+            for start in range(bisect_left(nums, first), stop, 2000):
+                chunk = nums[start : min(stop, start + 2000)]
+                if b.cleanup:
+                    for table in (LabeledShape, LabeledTag):
+                        res = await db.execute(
+                            delete(table).where(table.job_id == jid, table.frame.in_(chunk))
+                        )
+                        if res.rowcount:
+                            changed.add(jid)
+                else:
+                    existing.update(
+                        (
+                            await db.execute(
+                                select(
+                                    LabeledTag.job_id, LabeledTag.frame, LabeledTag.label_id
+                                ).where(LabeledTag.job_id == jid, LabeledTag.frame.in_(chunk))
                             )
-                        )
-                    await db.commit()
-
-                total = len(rows)
-                made = 0
-                for index, row in enumerate(rows, start=1):
-                    asset: Asset = row["asset"]
-                    path = storage.resolve_path(asset.rel_path)
-                    if not path.exists():
-                        continue
-                    try:
-                        detections = await asyncio.to_thread(
-                            predict_frame, weights, str(path), threshold
-                        )
-                    except Exception as exc:  # noqa: BLE001 单帧失败不该整单崩
-                        item.message = translate(
-                            "inference.frame_failed", frame=row["frame"], error=exc
-                        )
-                        await db.commit()
-                        continue
-
-                    for det in detections:
-                        label_id = label_ids.get(det["label_name"])
-                        if label_id is None:
+                        ).all()
+                    )
+        pending = {LabeledTag: [], LabeledShape: []}
+        for data, (_, _, _, ids) in zip(buffer, frames, strict=True):
+            for record in json.loads(data):
+                for jid in ids:
+                    table = LabeledShape if "type" in record else LabeledTag
+                    if table is LabeledTag:
+                        key = (jid, record["frame"], record["label_id"])
+                        if key in existing:
                             continue
-                        for job_id in row["job_ids"]:
-                            db.add(
-                                LabeledShape(
-                                    job_id=job_id,
-                                    label_id=label_id,
-                                    # 形状类型由推理结果决定（rectangle/polygon/mask），
-                                    # 不再一律写矩形——分割权重必须落多边形
-                                    type=det["type"],
-                                    frame=row["frame"],
-                                    group_id=0,
-                                    source="auto",
-                                    points=det["points"],
-                                    attributes=[],
-                                    occluded=det.get("occluded", False),
-                                    outside=False,
-                                    z_order=0,
-                                    rotation=det["rotation"],
-                                    score=det["confidence"],
-                                )
-                            )
-                        made += 1
+                        existing.add(key)
+                    changed.add(jid)
+                    pending[table].append(dict(record, job_id=jid, group_id=0))
+                    if len(pending[table]) >= 256:
+                        await db.execute(insert(table), pending[table])
+                        pending[table].clear()
+        for table, rows in pending.items():
+            if rows:
+                await db.execute(insert(table), rows)
+        for jid in sorted(changed):
+            await _bump_version(db, jid)
+        item.status = "finished"
+        item.progress = 1
+        item.ended_at = datetime.now(UTC)
+        item.message = translate("inference.finished", frames=len(frames), shapes=made)
 
-                    if index % 10 == 0 or index == total:
-                        item.progress = index / total
-                        item.message = translate(
-                            "inference.progress_message", done=index, total=total, made=made
-                        )
-                        await db.commit()
-                        # 取消是在另一个会话里改状态的，刷一下才能及时停下
-                        await db.refresh(item, ["status"])
-                        if item.status == "failed":
-                            return
 
-                item.status = "finished"
-                item.progress = 1.0
-                item.ended_at = datetime.now(UTC)
-                item.message = translate("inference.finished", frames=total, shapes=made)
-                await db.commit()
-            except Exception as exc:  # noqa: BLE001 后台任务必须把失败落库
-                item.status = "failed"
-                item.ended_at = datetime.now(UTC)
-                item.message = translate("inference.failed", error=exc)
-                await db.commit()
+async def _execute(b):
+    async with session() as db:
+        snapshot = await _snapshot(db, b)
+    buffer = []
+    total = len(snapshot[0])
+    size = made = 0
+    for i, (frame, path, _, _) in enumerate(snapshot[0], 1):
+        async with session() as db:
+            await _request(db, b.id)
+        path = storage.resolve_path(path)
+        if not path.is_file():
+            raise InferenceError("lambda.image_missing")
+        work = runtime.submit(
+            b.weights, predict_frame, str(path), b.threshold, b.polygons, batch=True
+        )
+        detections = await runtime.wait(work)
+        async with session() as db:
+            await _request(db, b.id)
+        records = list(mapped(detections, b.labels, frame))
+        data = json.dumps(records, allow_nan=False, separators=(",", ":")).encode()
+        size += len(data)
+        if size > settings.yolo_results_mib * 1024**2:
+            raise InferenceError("inference.limit")
+        buffer.append(data)
+        made += len(records)
+        del work, detections, records
+        async with session.begin() as db:
+            item = await _request(db, b.id, True)
+            item.progress = min(i / total, 0.99)
+            item.message = translate("inference.progress_message", done=i, total=total, made=made)
+    logger.info("YOLO batch=%s buffered=%s bytes", b.id, size)
+    await _commit(b, snapshot, buffer, made)
+
+
+async def _finish_error(ident, error):
+    async with session.begin() as db:
+        item = await db.get(Request, ident, with_for_update=True)
+        if item and item.status in ("started", "queued"):
+            item.status = "canceled" if item.cancel_requested_at else "failed"
+            item.message = (
+                translate("request.cancelled")
+                if item.cancel_requested_at
+                else translate("inference.failed", error=error)
+            )
+            item.ended_at = datetime.now(UTC)
+
+
+async def _run_annotation(b):
+    try:
+        async with runtime.batches:
+            try:
+                while True:
+                    await runtime.available.wait()
+                    # Acquire a connection first, just like the authenticated HTTP routes.
+                    # Waiting for the pool under admission can deadlock with queued callers.
+                    async with session() as db:
+                        await db.connection()
+                        async with runtime.admission:
+                            await runtime.refresh(db)
+                            if runtime.blocked:
+                                continue
+                            item = await _request(db, b.id, True)
+                            item.status = "started"
+                            item.started_at = datetime.now(UTC)
+                            item.message = translate("inference.preparing")
+                            await db.commit()
+                            runtime.active = b.id
+                    break
+                await _execute(b)
+            except Exception as exc:
+                if not isinstance(exc, InferenceError) or exc.key != "inference.canceling":
+                    logger.exception("YOLO batch %d interrupted", b.id)
+                await _finish_error(
+                    b.id, str(exc) if isinstance(exc, InferenceError) else type(exc).__name__
+                )
+            finally:
+                if runtime.active == b.id:
+                    runtime.canceling = None
+                    runtime.active = None
+                    runtime.publish()
+                    wake_training()
+    except asyncio.CancelledError:
+        await _finish_error(b.id, translate("inference.interrupted"))
+        raise
+    except Exception as exc:
+        logger.exception("YOLO job failed")
+        await _finish_error(
+            b.id, str(exc) if isinstance(exc, InferenceError) else type(exc).__name__
+        )
 
 
 async def count_shapes(db: AsyncSession, task_id: int) -> int:

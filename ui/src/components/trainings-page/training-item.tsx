@@ -37,7 +37,7 @@ import { TrainingRun, TrainingStatus, isActive } from './types';
 // 状态文案只在右栏消息为空时兜底（请求卡也是这样：状态靠 StatusMessage 表达，
 // 左栏不挂标签）。value 存 i18n key，渲染处 t()。
 export function phaseLabel(run: TrainingRun): string {
-    if (run.status === 'queued') return i18n.t('Queued');
+    if (run.status === 'queued') return run.message || i18n.t('Queued');
     if (run.status !== 'running') return '';
     switch (run.phase) {
         case 'preparing': return i18n.t('Preparing dataset');
