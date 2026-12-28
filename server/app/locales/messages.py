@@ -149,6 +149,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "任务不存在",
         "en": "Task not found",
     },
+    "project.assign_owner_only": {
+        "zh": "只有项目所有者或管理员可以更改项目指派人",
+        "en": "Only the project owner or an administrator can change the project assignee.",
+    },
     "project.not_found": {
         "zh": "项目不存在",
         "en": "Project not found",

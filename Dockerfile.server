@@ -124,7 +124,7 @@ COPY server/builtin_models/covers/ /app/builtin_models/covers/
 COPY server/ ./
 # 关于页面按语言读取许可证，完整的第三方条款随镜像提供。
 COPY license/LICENSE.cn.md license/LICENSE.en.md /app/license/
-COPY deploy/third-party-notices.zip /app/deploy/third-party-notices.zip
+COPY THIRD_PARTY_NOTICES.txt /app/THIRD_PARTY_NOTICES.txt
 COPY changelog/ /app/changelog/
 # COPY server/ 恢复真实版本。第三方依赖已就绪，只安装项目和 CLI。
 RUN --mount=type=cache,id=aihub-server-uv,target=/root/.cache/uv,sharing=locked \

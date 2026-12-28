@@ -20,6 +20,7 @@ import UserSelector from 'components/task-page/user-selector';
 
 import { makeBulkOperationAsync } from 'actions/bulk-actions';
 import ProjectActionsItems from './actions-menu-items';
+import { canAssignProject } from './permissions';
 
 interface Props {
     projectInstance: Project;
@@ -39,9 +40,11 @@ function ProjectActionsComponent(props: Readonly<Props>): JSX.Element {
     const pluginActions = usePlugins((state: CombinedState) => state.plugins.components.projectActions.items, props);
 
     const {
+        user,
         selectedIds,
         currentProjects,
     } = useSelector((state: CombinedState) => ({
+        user: state.auth.user,
         selectedIds: state.projects.selected,
         currentProjects: state.projects.current,
     }), shallowEqual);
@@ -72,22 +75,22 @@ function ProjectActionsComponent(props: Readonly<Props>): JSX.Element {
         history.push(`/trainings/create?project_id=${projectInstance.id}`);
     }, [history, projectInstance.id]);
 
-    const collectObjectsForBulkUpdate = useCallback((): Project[] => {
-        const projectIdsToUpdate = selectedIds.includes(projectInstance.id) ? selectedIds : [projectInstance.id];
-        const projectsToUpdate = selectedIds.includes(projectInstance.id) ?
-            currentProjects.filter((project) => projectIdsToUpdate.includes(project.id)) : [projectInstance];
-        return projectsToUpdate;
-    }, [selectedIds, currentProjects, projectInstance]);
+    const bulkAssign = !onUpdateProject && isBulkMode && selectedIds.includes(projectInstance.id);
+    const targets = bulkAssign ?
+        currentProjects.filter((project) => selectedIds.includes(project.id)) : [projectInstance];
+    const canAssign = (!bulkAssign || targets.length === selectedIds.length) &&
+        targets.every((project) => canAssignProject(project, user));
 
-    const onUpdateProjectAssignee = useCallback((assignee: User | null) => {
+    const onUpdateProjectAssignee = (assignee: User | null): void => {
         stopEditField();
+        if (!canAssign) return;
 
         if (onUpdateProject) {
             // details page
             projectInstance.assignee = assignee;
             onUpdateProject(projectInstance);
         } else {
-            const projectsToUpdate = collectObjectsForBulkUpdate()
+            const projectsToUpdate = targets
                 .filter((project) => project.assignee?.id !== assignee?.id);
 
             if (projectsToUpdate.length === 0) {
@@ -105,7 +108,7 @@ function ProjectActionsComponent(props: Readonly<Props>): JSX.Element {
                 }),
             ));
         }
-    }, [projectInstance, stopEditField, dispatch, collectObjectsForBulkUpdate, onUpdateProject]);
+    };
 
     const onDeleteProject = useCallback((): void => {
         const projectsToDelete = currentProjects.filter((project) => selectedIds.includes(project.id));
@@ -136,11 +139,11 @@ function ProjectActionsComponent(props: Readonly<Props>): JSX.Element {
         });
     }, [projectInstance, currentProjects, selectedIds, isBulkMode]);
     let menuItems;
-    if (editField) {
+    if (editField && canAssign) {
         const fieldSelectors: Record<string, JSX.Element> = {
             assignee: (
                 <UserSelector
-                    value={isBulkMode ? null : projectInstance.assignee}
+                    value={bulkAssign ? null : projectInstance.assignee}
                     onSelect={onUpdateProjectAssignee}
                 />
             ),
@@ -151,6 +154,7 @@ function ProjectActionsComponent(props: Readonly<Props>): JSX.Element {
         }];
     } else {
         menuItems = ProjectActionsItems({
+            canAssign,
             startEditField,
             projectId: projectInstance.id,
             pluginActions,

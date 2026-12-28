@@ -132,7 +132,7 @@ NumPy、Pillow、OpenCV、PyTorch、TorchVision、ONNX、ONNX Runtime
 ## 六、分发说明
 
 AGPL-3.0、Apache-2.0 全文及前端和 Python 依赖的版权声明随发行版提供，
-可离线查阅 `deploy/third-party-notices.zip`。
+可离线查阅 `THIRD_PARTY_NOTICES.txt`。
 各组件的版本以实际安装包为准。分发时请保留相应的 LICENSE、NOTICE、
 COPYING 文件及原始版权声明。CUDA、cuDNN 和 NVIDIA 驱动适用随附条款。
 

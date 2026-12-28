@@ -194,6 +194,32 @@ async def test_job_stage_state_transition_still_works(harness: Harness):
     assert (response.json()["stage"], response.json()["state"]) == ("validation", "in progress")
 
 
+@pytest.mark.parametrize("clear", [False, True])
+async def test_project_assignee_cannot_reassign_or_clear(harness: Harness, clear: bool):
+    url = f"/projects/{harness.project.id}"
+    assigned = harness.target.id
+    assert (await harness.client.patch(url, json={"assignee_id": assigned})).status_code == 200
+    harness.app.dependency_overrides[get_current_user] = lambda: harness.target
+    assert (await harness.client.patch(url, json={"name": "edited"})).status_code == 200
+    response = await harness.client.patch(
+        url, json={"assignee_id": None if clear else harness.admin.id, "name": "rejected"}
+    )
+    saved = await _reload(harness.session, Project, harness.project.id)
+    assert (response.status_code, saved.assignee_id, saved.name) == (403, assigned, "edited")
+    assert (await harness.client.get(url)).status_code == 200
+
+
+async def test_project_owner_and_non_owner_admin_can_assign(harness: Harness):
+    harness.project.owner_id = harness.target.id
+    await harness.session.commit()
+    url = f"/projects/{harness.project.id}"
+    assert (await harness.client.patch(url, json={"assignee_id": harness.target.id})).status_code == 200
+    harness.app.dependency_overrides[get_current_user] = lambda: harness.target
+    response = await harness.client.patch(url, json={"assignee_id": harness.admin.id})
+    assert response.status_code == 200
+    assert response.json()["assignee"]["id"] == harness.admin.id
+
+
 async def test_project_assignee_is_written_and_echoed_back(harness: Harness):
     url = f"/projects/{harness.project.id}"
     response = await harness.client.patch(url, json={"assignee_id": harness.target.id})

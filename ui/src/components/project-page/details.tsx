@@ -4,6 +4,9 @@
 // SPDX-License-Identifier: MIT
 
 import React, { useState } from 'react';
+import { useSelector } from 'react-redux';
+import { CombinedState } from 'reducers';
+import { canAssignProject } from 'components/projects-page/permissions';
 import dayjs from 'dayjs';
 import { useTranslation } from 'react-i18next';
 import { Row, Col } from 'antd/lib/grid';
@@ -32,6 +35,7 @@ type DetailsComponentProps = {
 
 export default function DetailsComponent(props: DetailsComponentProps): JSX.Element {
     const { t } = useTranslation();
+    const currentUser = useSelector((state: CombinedState) => state.auth.user);
     const [projectName, setProjectName] = useState('project' in props ? props.project.name : '');
     let name: string;
     let editable: React.ComponentProps<typeof Title>['editable'];
@@ -67,10 +71,12 @@ export default function DetailsComponent(props: DetailsComponentProps): JSX.Elem
             </>
         );
         assignee = project.assignee;
-        onAssign = (user) => {
-            project.assignee = user;
-            onUpdateProject(project);
-        };
+        if (canAssignProject(project, currentUser)) {
+            onAssign = (user) => {
+                project.assignee = user;
+                onUpdateProject(project);
+            };
+        }
         content = (
             <LabelsEditor
                 labels={project.labels.map((label) => label.toJSON())}

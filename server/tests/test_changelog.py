@@ -25,15 +25,13 @@ async def test_pages_and_notices(client):
     assert first.status_code == 200
     body = first.json()
     assert len(re.findall(r"^## \[", body["markdown"], re.M)) == 10
-    assert "0.1.0beta" in body["markdown"]
+    assert f"## [{server.VERSION}]" in body["markdown"]
     assert (
         await client.get("changelog", headers={"if-none-match": first.headers["etag"]})
     ).status_code == 304
     assert (await client.get("changelog?page=0")).status_code == 422
     assert (await client.get("changelog?page_size=11")).status_code == 422
     assert (await client.get(f"changelog?page={body['pages'] + 1}")).status_code == 404
-    assert (await client.get("changelog/reports/0.0.11beta-validation.md")).status_code == 200
-    assert (await client.get("changelog/reports/README.md")).status_code == 404
 
 
 async def test_changelog_languages_match_across_pages(client):

@@ -138,7 +138,7 @@ NumPy, Pillow, OpenCV, PyTorch, TorchVision, ONNX and ONNX Runtime.
 
 The distribution includes the full AGPL-3.0 and Apache-2.0 terms and
 copyright notices for frontend and Python dependencies in
-`deploy/third-party-notices.zip` for offline reading.
+`THIRD_PARTY_NOTICES.txt` for offline reading.
 Component versions depend on the installed packages. Preserve the applicable
 LICENSE, NOTICE and COPYING files and original copyright notices when
 redistributing components. CUDA, cuDNN and NVIDIA drivers are subject

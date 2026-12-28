@@ -74,13 +74,9 @@ function DocumentReader(): JSX.Element {
                             skipHtml
                             components={{
                                 img: ({ alt }) => <span>{alt}</span>,
-                                a: ({ href, children }) => {
-                                    const report = /^0\.0\.(10|11)beta-validation\.md$/.test(href || '');
-                                    const url = report ? '/api/server/changelog/reports/' + href : href;
-                                    return report || /^https?:\/\//i.test(href || '') ? (
-                                        <a href={url} target='_blank' rel='noopener noreferrer'>{children}</a>
-                                    ) : <span>{children}</span>;
-                                },
+                                a: ({ href, children }) => /^https?:\/\//i.test(href || '') ? (
+                                    <a href={href} target='_blank' rel='noopener noreferrer'>{children}</a>
+                                ) : <span>{children}</span>,
                             }}
                         >
                             {result.markdown.replace(/^# [^\n]*\n/, '')}

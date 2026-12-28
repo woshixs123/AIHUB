@@ -3,9 +3,14 @@
 AIHUB follows [Semantic Versioning](https://semver.org/).
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.1beta] - 2026-12-28
+
+- Only project owners and administrators can change or clear project assignments. Assignees can still edit project names and labels. Bulk assignment is disabled if any selected project is ineligible.
+- Removed two historical validation reports and their endpoint. Third-party notices now ship as a plain text file for offline reading.
+
 ## [0.1.0beta] - 2026-12-25
 
-- About now includes a paginated changelog with release history and validation reports available on the local network. The license page covers project licensing, third-party licenses and open source acknowledgements. Both pages open in the interface language. Switch between Chinese and English to the right of the title.
+- About now includes a paginated changelog with release history available on the local network. The license page covers project licensing, third-party licenses and open source acknowledgements. Both pages open in the interface language. Switch between Chinese and English to the right of the title.
 - Import YOLO `.pt` and `.onnx` weights on the Models page. Run inference on the current image and edit the results in the workspace, or annotate all valid frames from the task page. Supported tasks include detection, segmentation, oriented bounding boxes and image classification.
 - Batch annotation commits cleanup and new results together after inference finishes. Cancellation, inference errors and annotation version conflicts preserve existing annotations. Cancel from the task page or the request list.
 - YOLO loads models on demand and serializes inference. By default, up to two models stay resident and expire after 20 idle minutes. Queuing training blocks new automatic annotation requests. Training starts after in-flight inference and the active batch finish and the models unload.
@@ -94,7 +99,7 @@ The following fixes follow CVAT v2.86.0 (`ee5330a`).
 - Adopted CVAT's TUS chunked uploads. Fixed uploads larger than 2 MiB and predefined ordering when mixing large and small files. Clients can retry the completion request.
 - ZIP imports from local and shared directories scan nested folders, preserve relative paths and support an optional JSONL ordering manifest. Results show image, skipped file, nested archive and job counts.
 - Validate archive paths, file counts, extracted size, image readability and available storage. Ambiguous matches between YOLO annotations and images with the same name produce an error.
-- No database migration is required. See the [validation report in Chinese](0.0.11beta-validation.md) for coverage, limitations and rollback steps.
+- No database migration is required.
 
 ## [0.0.10beta] - 2026-12-16
 

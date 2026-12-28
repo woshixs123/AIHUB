@@ -128,6 +128,12 @@ async def update_project(
     project_id: int, payload: ProjectUpdate, db: DbSession, user: CurrentUser
 ) -> ProjectOut:
     project = await _get_visible_project(project_id, db, user)
+    if (
+        "assignee_id" in payload.model_fields_set
+        and user.role != "superuser"
+        and project.owner_id != user.id
+    ):
+        raise api_error(status.HTTP_403_FORBIDDEN, "project.assign_owner_only")
     labels_payload = payload.labels if "labels" in payload.model_fields_set else None
     changes = payload.model_dump(exclude_unset=True, exclude={"labels"})
     await require_users_exist(db, changes.get("assignee_id"))

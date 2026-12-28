@@ -42,7 +42,7 @@ router = APIRouter(tags=["cvat-compat"])
 # 对外暴露的是 AIHUB 自己的版本号（关于弹窗「服务器版本」、后台概览都读它）。
 # 上游 CVAT 的版本只在注释里标注对照基线（2.84.1-alpha @ e13066f），不对外显示 ——
 # 之前这里写 2.64.0 是为了对齐移植基线，但界面上会误导成「这是 CVAT 2.64.0」。
-VERSION = "0.1.0beta"
+VERSION = "0.1.1beta"
 
 
 def _page(results: list[Any], total: int | None = None) -> dict[str, Any]:
@@ -120,16 +120,6 @@ def changelog_page(
             response.headers["Content-Language"] = "en" if english else "zh"
             response.headers["Vary"] = "X-Locale, Accept-Language"
             return response
-    raise api_error(404, "changelog.missing")
-
-
-@router.get("/server/changelog/reports/{name}", include_in_schema=False)
-def changelog_report(name: str) -> Response:
-    if name in {"0.0.10beta-validation.md", "0.0.11beta-validation.md"}:
-        for parent in Path(__file__).resolve().parents:
-            report = parent / "changelog" / name
-            if report.is_file():
-                return FileResponse(report, media_type="text/plain")
     raise api_error(404, "changelog.missing")
 
 

@@ -18,7 +18,7 @@ overrides = [
 
 [[package]]
 name = "aihub-backend"
-version = "0.1.0b0"
+version = "0.1.1b0"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },

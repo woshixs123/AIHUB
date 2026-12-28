@@ -10,6 +10,7 @@ import { LabelWithCountHOF } from 'components/common/label-with-count';
 import i18n from 'i18n';
 
 interface MenuItemsData {
+    canAssign: boolean;
     projectId: number;
     startEditField: (key: string) => void;
     pluginActions: ReturnType<typeof usePlugins>;
@@ -26,6 +27,7 @@ export default function ProjectActionsItems(
     projectMenuProps: unknown,
 ): MenuProps['items'] {
     const {
+        canAssign,
         projectId,
         startEditField,
         pluginActions,
@@ -76,7 +78,7 @@ export default function ProjectActionsItems(
         key: 'edit_assignee',
         onClick: () => startEditField('assignee'),
         label: <CVATMenuEditLabel>{withCount(i18n.t('Assignee'), 'edit_assignee')}</CVATMenuEditLabel>,
-        disabled: isDisabled('edit_assignee'),
+        disabled: !canAssign,
     }, 30]);
 
     // 「查看分析」已移除（原因见任务页 actions-menu-items 的注释）。
