@@ -231,13 +231,18 @@ class _Engine:
         *,
         points: np.ndarray | None,
         labels: np.ndarray | None,
+        roi=None,
     ) -> SegmentResult:
-        cache_key = (self.weights, key)
+        from app.services import roi as regions
+
+        cache_key = (self.weights, key, roi)
         entry = _CACHE.get(cache_key)
         if entry is None:
             image = _imread(image_path)
             if image is None:
                 raise SamError("sam.frame_unreadable")
+            if roi is not None:
+                image = regions.crop(image, roi)
 
         with self.lock, self.torch.inference_mode():
             try:
@@ -262,6 +267,8 @@ class _Engine:
                 self.predictor.dataset = None
 
         rle = mask_to_cvat_rle(binary) if binary is not None else [0, 0, 0, 0, 0]
+        if roi is not None and rle != [0, 0, 0, 0, 0]:
+            rle = regions.restore(rle, roi, mask=True)
         return SegmentResult(rle, score, shape[1], shape[0])
 
     def _decode(self, features, shape, points, labels):
@@ -334,6 +341,7 @@ def segment(
     image_path: str,
     cache_key: Any,
     *,
+    roi=None,
     obj_bbox: list | None = None,
     pos_points: list | None = None,
     neg_points: list | None = None,
@@ -372,8 +380,15 @@ def segment(
 
     points = np.asarray(coords, dtype=np.float32)[None]  # (1, K, 2)
     labels = np.asarray(label_values, dtype=np.float32)[None]  # (1, K)
+    if roi is not None:
+        roi = tuple(roi)
+        points -= roi[:2]
+        limits = np.subtract(roi[2:], roi[:2])
+        if (not np.isfinite(points).all() or (points < 0).any() or (points > limits).any()
+                or ((points >= limits) & (labels[..., None] < 2)).any()):
+            raise SamError("sam.roi_prompt")
     return engine_for(weights).segment(
-        image_path, cache_key, points=points, labels=labels
+        image_path, cache_key, points=points, labels=labels, **({"roi": roi} if roi else {})
     )
 
 

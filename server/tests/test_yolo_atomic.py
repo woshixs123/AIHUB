@@ -1,6 +1,7 @@
 """Use a private PostgreSQL schema so independent commits remain visible to other connections."""
 
 import asyncio
+import os
 import threading
 from uuid import uuid4
 
@@ -496,3 +497,77 @@ async def test_empty_patch_returns_the_locked_revision(isolated, monkeypatch):
         result = await annotations.patch_annotations(jid, {"version": 3}, db, user, "delete")
         assert result["version"] == 3
     assert (await contents(session))[2] == 4
+
+
+async def test_batch_roi_preflight(isolated):
+    from sqlalchemy import update
+
+    session, user, task, model, scheduler = isolated
+    async with session.begin() as db:
+        await db.execute(update(Asset).values(width=32, height=32))
+        await db.execute(update(Asset).where(Asset.frame == 102).values(width=12))
+    for cleanup, key in [(True, "inference.roi_conflict"), (False, "inference.invalid_roi")]:
+        async with session() as db:
+            with pytest.raises(InferenceError) as error:
+                await inf.start_annotation(db, user, task_id=task.id, fun_id=str(model.id),
+                                           mapping=None, threshold=0.5, cleanup=cleanup, roi=[0, 0, 24, 24])
+            assert error.value.key == key
+            assert not await db.scalar(select(Request.id))
+
+
+@pytest.mark.skipif(os.environ.get("AIHUB_GPU_TEST") != "1", reason="Opt-in local GPU integration")
+async def test_local_yolo_masks(isolated, monkeypatch):
+    from pathlib import Path
+
+    from sqlalchemy import delete, update
+    from ultralytics import YOLO
+    from ultralytics.utils import ASSETS
+
+    from app.api.v1 import lambda_api
+    from app.services import sam, yolo
+
+    session, user, task, model, scheduler = isolated
+    monkeypatch.setattr(lambda_api, "runtime", scheduler)
+    weights = Path(__file__).resolve().parents[1] / "builtin_models"
+    image = ASSETS / "bus.jpg"
+    path = weights / "yolo11n-seg.pt"
+    names = list(YOLO(str(path)).names.values())
+    region = [20, 40, 800, 1030]
+    async with session.begin() as db:
+        await db.execute(delete(Asset).where(Asset.frame != 0))
+        await db.execute(update(Asset).values(width=810, height=1080, rel_path=str(image)))
+        await db.execute(update(Job).values(stop_frame=0))
+        await db.execute(update(Task).values(size=1, deleted_frames=[]))
+        await db.execute(update(Model).values(weights_ref=str(path), metrics={"task": "segment"}, labels=names))
+        await db.execute(update(Label).values(name="person", type="mask"))
+    for polygons in (False, True):
+        kind = "polygon" if polygons else "mask"
+        async with session.begin() as db:
+            await db.execute(update(Label).values(type=kind))
+        async with session() as db:
+            data = {"task": task.id, "frame": 0, "roi": region, "mapping": {"person": {"name": "person"}}}
+            if polygons:
+                data["conv_mask_to_poly"] = True
+            result = await lambda_api._call_detector(db, user, model, data)
+            rows = result["shapes"]
+            assert rows and all(s["type"] == kind for s in rows)
+            for row in rows:
+                pts = row["points"] if polygons else row["points"][-4:]
+                assert min(pts[::2]) >= 20 and max(pts[::2]) <= 800
+                assert min(pts[1::2]) >= 40 and max(pts[1::2]) <= 1030
+                if not polygons:
+                    assert yolo._mask_lines(row["points"], 0, 810, 1080, "segment", dict(
+                        extra_contours=0, holes_lost=0, degenerate_contours=0))[0]
+        async with session() as db:
+            item = await inf.start_annotation(db, user, task_id=task.id, fun_id=str(model.id),
+                mapping=data["mapping"], threshold=0.25, cleanup=False, roi=region, polygons=polygons)
+            await asyncio.wait_for(scheduler.tasks[item.id], 60)
+            await db.refresh(item)
+            assert item.status == "finished", item.message
+            shapes = list(await db.scalars(select(LabeledShape).where(LabeledShape.type == kind)))
+            assert shapes
+            print("GPU", kind, "single", len(rows), "batch", len(shapes))
+    result = sam.segment(str(weights / "sam2.1_t.pt"), str(image), (task.id, 0),
+                         roi=region, pos_points=[[100, 600]], obj_bbox=[[40, 400], [200, 900]])
+    assert result.rle[-4] >= 20 and result.rle[-3] >= 40
+    print("SAM", result.rle[-4:])

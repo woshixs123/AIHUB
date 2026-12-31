@@ -7,15 +7,41 @@ import math
 
 import numpy as np
 
+from app.services import roi as regions
 from app.services.yolo_runtime import InferenceError
 
-OUTPUTS = {"detect": "rectangle", "segment": "mask", "obb": "polygon", "classify": "tag"}
+OUTPUTS = {"detect": "rectangle", "segment": "mask", "obb": "polygon", "classify": "tag", "pose": "skeleton"}
 
 
 def output_type(task):
     if task not in OUTPUTS:
         raise InferenceError("inference.unsupported")
     return OUTPUTS[task]
+
+
+def pose_metadata(path,labels):
+    from app.services.skeleton import COCO
+    if str(path).lower().endswith(".onnx"):
+        import onnx
+        meta={p.key:p.value for p in onnx.load(path,load_external_data=False).metadata_props}
+        n,d=ast.literal_eval(meta["kpt_shape"])
+        names=ast.literal_eval(meta.get("kpt_names","{}"))
+    else:
+        from ultralytics import YOLO
+        net=YOLO(str(path)).model
+        n,d=net.model[-1].kpt_shape
+        names=getattr(net,"kpt_names",{}) or {}
+    if not (0<n<=512 and d in (2,3)):
+        raise InferenceError("inference.unsupported")
+    result={}
+    for i,label in enumerate(labels):
+        points=names.get(i,names.get(str(i))) if isinstance(names,dict) else None
+        if not points:
+            points=COCO if n==17 and label=="person" else [f"point_{j+1}" for j in range(n)]
+        if len(points)!=n or len(set(points))!=n or not all(isinstance(k,str) and 0<len(k)<=64 for k in points):
+            raise InferenceError("inference.unsupported")
+        result[str(i)]=points
+    return result
 
 
 def onnx_metadata(path):
@@ -51,6 +77,11 @@ def onnx_metadata(path):
                 raise ValueError
         else:
             extras = masks + int(task == "obb")
+            if task=="pose":
+                n,d=ast.literal_eval(props["kpt_shape"])
+                if not (0<n<=512 and d in (2,3)):
+                    raise ValueError
+                extras=n*d
             end2end = ast.literal_eval(props.get("end2end", "False")) or ast.literal_eval(
                 props.get("args", "{}")
             ).get("nms")
@@ -143,9 +174,18 @@ def coordinates(raw, shape, kind):
     return points.ravel().tolist()
 
 
-def predict_frame(model, device, image_path, conf, conv_mask_to_poly=True):
+def predict_frame(model, device, image_path, conf, conv_mask_to_poly=False, roi=None):
     task = model.task
     kind = output_type(task)
+    if roi is not None:
+        from app.services.sam import _imread
+
+        if task == "classify":
+            raise InferenceError("inference.roi_conflict")
+        image = _imread(image_path)
+        if image is None:
+            raise InferenceError("lambda.image_missing")
+        image_path = regions.crop(image, roi)
     results = model.predict(
         image_path, conf=conf, device=device, verbose=False, retina_masks=task == "segment"
     )
@@ -160,6 +200,8 @@ def predict_frame(model, device, image_path, conf, conv_mask_to_poly=True):
         if not math.isfinite(score) or not 0 <= score <= 1 or not 0 <= index < len(result.names):
             raise InferenceError("inference.unsupported")
         if score >= conf and (points or shape == "tag"):
+            if roi is not None:
+                points = regions.restore(points, roi, mask=shape == "mask")
             out.append(
                 dict(
                     type=shape,
@@ -178,6 +220,28 @@ def predict_frame(model, device, image_path, conf, conv_mask_to_poly=True):
     boxes = result.obb if task == "obb" else result.boxes
     if boxes is None:
         raise InferenceError("inference.unsupported")
+    if task=="pose":
+        if not len(boxes):
+            return []
+        if result.keypoints is None or len(result.keypoints)!=len(boxes):
+            raise InferenceError("inference.unsupported")
+        for box,points in zip(boxes,result.keypoints.data.tolist(),strict=True):
+            elements=[]
+            for coords in points:
+                if len(coords) not in (2,3) or not all(math.isfinite(v) for v in coords):
+                    raise InferenceError("inference.unsupported")
+                x,y=coords[:2]
+                quality=coords[2] if len(coords)==3 else 1.0
+                outside=quality<conf or not (0<=x<=result.orig_shape[1] and 0<=y<=result.orig_shape[0])
+                elements.append(dict(points=[0,0] if outside else regions.restore([x,y],roi) if roi else [x,y],
+                                     outside=outside,occluded=not outside and quality<0.5,score=quality))
+            if not any(not pt["outside"] for pt in elements):
+                continue
+            score=float(box.conf.item())
+            if conf<=score<=1:
+                out.append(dict(type="skeleton",label_name=str(result.names[int(box.cls.item())]),
+                    confidence=score,points=[],elements=elements,rotation=0))
+        return out
     if task == "segment":
         from app.services.sam import mask_to_cvat_rle
 

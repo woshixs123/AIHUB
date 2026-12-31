@@ -12,6 +12,7 @@ export interface SkeletonConfiguration {
     type: 'skeleton';
     svg: string;
     sublabels: SerializedLabel[];
+    flip_idx?: number[];
 }
 
 export type LabelOptColor = SerializedLabel;
@@ -84,8 +85,16 @@ export function validateParsedLabel(label: SerializedLabel): void {
         throw new Error(i18n.t('Label name must be a string'));
     }
 
-    if (label.type === LabelType.SKELETON || label.sublabels?.length || label.svg) {
-        throw new Error(i18n.t('Skeleton labels are unavailable for image tasks'));
+    if (label.type === LabelType.SKELETON) {
+        if (!label.sublabels?.length || !label.svg) throw new Error(i18n.t('Invalid skeleton'));
+        label.sublabels.forEach((pt) => {
+            if (pt.type !== LabelType.POINTS) throw new Error(i18n.t('Invalid skeleton'));
+            validateParsedLabel(pt);
+        });
+        if (label.flip_idx && (label.flip_idx.length !== label.sublabels.length ||
+            label.flip_idx.some((j, i) => !Number.isInteger(j) || label.flip_idx[j] !== i))) {
+            throw new Error(i18n.t('Invalid skeleton'));
+        }
     }
     if (label.name.trim().length > 64) throw new Error(i18n.t('Enter a name of 1 to 64 characters'));
     if (label.name.trim().length === 0) {

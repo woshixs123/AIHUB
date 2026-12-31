@@ -282,7 +282,12 @@
     margin-right: 0;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 8%);
     min-width: 0;
-    flex-shrink: 0;
+    box-sizing: border-box;
+    overflow: hidden;
+    min-height: min-content;
+
+    .ant-col, .ant-select, .ant-collapse-content-box { min-width: 0; max-width: 100%; }
+    .ant-select-selection-item { text-overflow: ellipsis; }
 
     &:not(:first-child) {
         margin-top: $grid-unit-size * 0.5;
@@ -652,4 +657,26 @@
 .cvat-object-item-votes-tag {
     font-size: 10px;
     margin: 0;
+}
+
+.cvat-objects-sidebar-states-list {
+    overflow-x: hidden;
+    .cvat-objects-sidebar-state-item { flex: none; }
+}
+
+.cvat-objects-sidebar-issue-item,
+.cvat-objects-sidebar-label-item,
+.cvat-object-item-attribute-wrapper {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.cvat-object-item-attribute-wrapper {
+    .ant-input, .ant-input-number, .ant-select { max-width: 100%; }
+    .ant-collapse-header-text { min-width: 0; }
+}
+
+.cvat-objects-sidebar-state-item .cvat-object-sidebar-icon {
+    flex: none;
+    &:not(.anticon-disabled):hover { opacity: 1; }
 }

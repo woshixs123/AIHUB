@@ -21,7 +21,8 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, File, Query, Request, Response, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from starlette.concurrency import run_in_threadpool
 
@@ -42,7 +43,7 @@ router = APIRouter(tags=["cvat-compat"])
 # 对外暴露的是 AIHUB 自己的版本号（关于弹窗「服务器版本」、后台概览都读它）。
 # 上游 CVAT 的版本只在注释里标注对照基线（2.84.1-alpha @ e13066f），不对外显示 ——
 # 之前这里写 2.64.0 是为了对齐移植基线，但界面上会误导成「这是 CVAT 2.64.0」。
-VERSION = "0.1.1beta"
+VERSION = "0.1.4beta"
 
 
 def _page(results: list[Any], total: int | None = None) -> dict[str, Any]:
@@ -88,7 +89,7 @@ async def about(request: Request, db: DbSession) -> AboutOut:
 
 
 @router.get("/server/license/", include_in_schema=False)
-@router.get("/server/license", include_in_schema=False)
+@router.get("/server/license", response_class=PlainTextResponse)
 def license_text(request: Request, lang: Literal["zh", "cn", "en"] | None = None) -> FileResponse:
     """文档页显式选择语言，直接访问时沿用站点的请求头语言规则。"""
     english = (lang or resolve_locale(request.headers)) == "en"
@@ -104,7 +105,27 @@ def license_text(request: Request, lang: Literal["zh", "cn", "en"] | None = None
     raise api_error(status.HTTP_404_NOT_FOUND, "license.missing")
 
 
-@router.get("/server/changelog", include_in_schema=False)
+class ChangelogPage(BaseModel):
+    page: int
+    pages: int
+    markdown: str
+
+
+_ETAG = {"ETag": {"schema": {"type": "string"}}}
+
+
+@router.get(
+    "/server/changelog",
+    response_model=ChangelogPage,
+    responses={
+        200: {"headers": _ETAG},
+        304: {"description": "Not modified", "headers": _ETAG},
+        404: {"description": "Page not found"},
+    },
+    openapi_extra={"parameters": [
+        {"name": "If-None-Match", "in": "header", "schema": {"type": "string"}}
+    ]},
+)
 def changelog_page(
     request: Request,
     page: int = Query(1, ge=1),

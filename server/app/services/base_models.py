@@ -200,6 +200,8 @@ def catalog_json() -> list[dict]:
                 "family": item.family,
                 "scale": item.scale,
                 "task": item.task,
+                "trainable": True,
+                "unavailable_reason": None,
                 "builtin": item.builtin,
                 "available": found is not None,
                 "size_bytes": found.stat().st_size if found is not None else None,

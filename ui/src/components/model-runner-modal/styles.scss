@@ -121,3 +121,62 @@
         margin: 0;
     }
 }
+
+.cvat-model-selector-add-model {
+    display: flex;
+    gap: $grid-unit-size * 2;
+    margin: $grid-unit-size * 0.5;
+    font-weight: 500;
+
+    .cvat-model-selector-external-link {
+        margin-left: auto;
+    }
+}
+
+.cvat-automatic-annotation-region-of-interest-container {
+    > div:nth-child(1) {
+        @extend .cvat-detector-runner-mapping-header;
+    }
+}
+
+.cvat-automatic-annotation-region-of-interest-container {
+    .cvat-correct-region-of-interest-value,
+    .cvat-errored-region-of-interest-value {
+        border-radius: $border-radius-base;
+        border-width: 1px;
+        border-style: solid;
+    }
+
+    .cvat-errored-region-of-interest-value {
+        border-color: $danger-icon-color;
+    }
+
+    .cvat-correct-region-of-interest-value {
+        border-color: $ok-icon-color;
+    }
+
+    input {
+        max-width: $grid-unit-size * 8;
+    }
+}
+
+.cvat-automatic-annotation-region-of-interest-container {
+    .ant-input-number { width: 68px; }
+    > div:first-child { display: flex; gap: $grid-unit-size; align-items: center; }
+}
+
+.cvat-automatic-annotation-region-of-interest-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: rgb(0 0 0 / 48%);
+}
+
+.cvat-run-model-content {
+    max-height: calc(100vh - 160px);
+    overflow: hidden auto;
+    overflow-wrap: anywhere;
+    padding: 2px 6px 2px 2px;
+    .ant-tag { max-width: 100%; white-space: normal; }
+    .cvat-runner-label-mapper { overflow: hidden auto; max-height: min(40vh, 400px); }
+}

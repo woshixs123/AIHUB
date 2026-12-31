@@ -51,6 +51,7 @@ import { ShortcutsContextProvider } from 'components/shortcuts.context';
 import AnnotationGuidePage from 'components/md-guide/annotation-guide-page';
 import AnnotationPageContainer from 'containers/annotation-page/annotation-page';
 import RequestsPage from 'components/requests-page/requests-page';
+import CopyWarning from 'components/trainings-page/copy-warning';
 import TrainingsPage from 'components/trainings-page/trainings-page';
 import TrainingDetailPage from 'components/trainings-page/training-detail-page';
 import CreateTrainingPageComponent from 'components/create-training-page/create-training-page';
@@ -461,6 +462,7 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
                         <ShortcutsContextProvider>
                             <Layout>
                                 <Header />
+                                <CopyWarning uid={user.id} />
                                 <Layout.Content style={{ height: '100%' }}>
                                     <ShortcutsDialog />
                                     <Switch>

@@ -60,6 +60,8 @@ const TASK_LABEL: Record<string, string> = {
     detect: markKey('Detect'),
     segment: markKey('Segment'),
     obb: markKey('Oriented boxes'),
+    pose: markKey('Pose estimation'),
+    classify: markKey('Classification'),
 };
 
 // 首列（训练名）宽度。请求卡首列是 8/24，但那边放的是「Export」这类短词，
@@ -226,7 +228,8 @@ export default function TrainingItem(props: Readonly<Props>): JSX.Element {
     const statusText = cancelled ? markKey('Cancelled') : STATUS_TEXT[run.status];
     const epoch = (run.metrics?.epoch as number | undefined) ?? 0;
     const totalEpochs = (run.metrics?.epochs as number | undefined) ?? run.config.epochs ?? 0;
-    const map50 = run.metrics?.mAP50;
+    const classification = run.config.task === 'classify';
+    const map50 = classification ? run.metrics?.top1 : run.metrics?.mAP50;
     const active = isActive(run);
     const percent = run.status === 'finished' ? 100 : Math.round((run.progress || 0) * 100);
     const percentProgress = (run.status === 'failed' || !percent) ? '' : `${percent.toFixed(2)}%`;
@@ -282,7 +285,8 @@ export default function TrainingItem(props: Readonly<Props>): JSX.Element {
                             <Row>
                                 <Col className='cvat-trainings-summary'>
                                     {renderEllipsisText(
-                                        t('{{model}} · {{task}} · {{epoch}}/{{epochs}} · mAP50 {{map50}} · {{duration}}', {
+                                        t('{{model}} · {{task}} · {{epoch}}/{{epochs}} · {{metric}} {{map50}} · {{duration}}', {
+                                            metric: classification ? 'Top-1' : 'mAP50',
                                             model: run.base_model || '—',
                                             task: t(taskLabel),
                                             epoch: epoch || 0,

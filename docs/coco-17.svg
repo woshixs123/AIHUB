@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <circle data-type="element node" data-element-id="1" data-node-id="1" data-label-name="nose" cx="50" cy="10" r="1.5" fill="#1677ff" />
+  <circle data-type="element node" data-element-id="2" data-node-id="2" data-label-name="left_eye" cx="47" cy="8" r="1.5" fill="#1677ff" />
+  <circle data-type="element node" data-element-id="3" data-node-id="3" data-label-name="right_eye" cx="53" cy="8" r="1.5" fill="#1677ff" />
+  <circle data-type="element node" data-element-id="4" data-node-id="4" data-label-name="left_ear" cx="43" cy="11" r="1.5" fill="#1677ff" />
+  <circle data-type="element node" data-element-id="5" data-node-id="5" data-label-name="right_ear" cx="57" cy="11" r="1.5" fill="#1677ff" />
+  <circle data-type="element node" data-element-id="6" data-node-id="6" data-label-name="left_shoulder" cx="36" cy="22" r="1.5" fill="#1677ff" />
+  <circle data-type="element node" data-element-id="7" data-node-id="7" data-label-name="right_shoulder" cx="64" cy="22" r="1.5" fill="#1677ff" />
+  <circle data-type="element node" data-element-id="8" data-node-id="8" data-label-name="left_elbow" cx="28" cy="36" r="1.5" fill="#1677ff" />
+  <circle data-type="element node" data-element-id="9" data-node-id="9" data-label-name="right_elbow" cx="72" cy="36" r="1.5" fill="#1677ff" />
+  <circle data-type="element node" data-element-id="10" data-node-id="10" data-label-name="left_wrist" cx="20" cy="48" r="1.5" fill="#1677ff" />
+  <circle data-type="element node" data-element-id="11" data-node-id="11" data-label-name="right_wrist" cx="80" cy="48" r="1.5" fill="#1677ff" />
+  <circle data-type="element node" data-element-id="12" data-node-id="12" data-label-name="left_hip" cx="41" cy="50" r="1.5" fill="#1677ff" />
+  <circle data-type="element node" data-element-id="13" data-node-id="13" data-label-name="right_hip" cx="59" cy="50" r="1.5" fill="#1677ff" />
+  <circle data-type="element node" data-element-id="14" data-node-id="14" data-label-name="left_knee" cx="39" cy="70" r="1.5" fill="#1677ff" />
+  <circle data-type="element node" data-element-id="15" data-node-id="15" data-label-name="right_knee" cx="61" cy="70" r="1.5" fill="#1677ff" />
+  <circle data-type="element node" data-element-id="16" data-node-id="16" data-label-name="left_ankle" cx="35" cy="92" r="1.5" fill="#1677ff" />
+  <circle data-type="element node" data-element-id="17" data-node-id="17" data-label-name="right_ankle" cx="65" cy="92" r="1.5" fill="#1677ff" />
+  <line data-type="edge" data-node-from="1" data-node-to="2" x1="50" y1="10" x2="47" y2="8" stroke="black" stroke-width="0.5" />
+  <line data-type="edge" data-node-from="1" data-node-to="3" x1="50" y1="10" x2="53" y2="8" stroke="black" stroke-width="0.5" />
+  <line data-type="edge" data-node-from="2" data-node-to="4" x1="47" y1="8" x2="43" y2="11" stroke="black" stroke-width="0.5" />
+  <line data-type="edge" data-node-from="3" data-node-to="5" x1="53" y1="8" x2="57" y2="11" stroke="black" stroke-width="0.5" />
+  <line data-type="edge" data-node-from="4" data-node-to="6" x1="43" y1="11" x2="36" y2="22" stroke="black" stroke-width="0.5" />
+  <line data-type="edge" data-node-from="5" data-node-to="7" x1="57" y1="11" x2="64" y2="22" stroke="black" stroke-width="0.5" />
+  <line data-type="edge" data-node-from="6" data-node-to="7" x1="36" y1="22" x2="64" y2="22" stroke="black" stroke-width="0.5" />
+  <line data-type="edge" data-node-from="6" data-node-to="8" x1="36" y1="22" x2="28" y2="36" stroke="black" stroke-width="0.5" />
+  <line data-type="edge" data-node-from="8" data-node-to="10" x1="28" y1="36" x2="20" y2="48" stroke="black" stroke-width="0.5" />
+  <line data-type="edge" data-node-from="7" data-node-to="9" x1="64" y1="22" x2="72" y2="36" stroke="black" stroke-width="0.5" />
+  <line data-type="edge" data-node-from="9" data-node-to="11" x1="72" y1="36" x2="80" y2="48" stroke="black" stroke-width="0.5" />
+  <line data-type="edge" data-node-from="6" data-node-to="12" x1="36" y1="22" x2="41" y2="50" stroke="black" stroke-width="0.5" />
+  <line data-type="edge" data-node-from="7" data-node-to="13" x1="64" y1="22" x2="59" y2="50" stroke="black" stroke-width="0.5" />
+  <line data-type="edge" data-node-from="12" data-node-to="13" x1="41" y1="50" x2="59" y2="50" stroke="black" stroke-width="0.5" />
+  <line data-type="edge" data-node-from="12" data-node-to="14" x1="41" y1="50" x2="39" y2="70" stroke="black" stroke-width="0.5" />
+  <line data-type="edge" data-node-from="14" data-node-to="16" x1="39" y1="70" x2="35" y2="92" stroke="black" stroke-width="0.5" />
+  <line data-type="edge" data-node-from="13" data-node-to="15" x1="59" y1="50" x2="61" y2="70" stroke="black" stroke-width="0.5" />
+  <line data-type="edge" data-node-from="15" data-node-to="17" x1="61" y1="70" x2="65" y2="92" stroke="black" stroke-width="0.5" />
+  <desc data-description-type="labels-specification">{"1":{"name":"nose","type":"points","attributes":[]},"2":{"name":"left_eye","type":"points","attributes":[]},"3":{"name":"right_eye","type":"points","attributes":[]},"4":{"name":"left_ear","type":"points","attributes":[]},"5":{"name":"right_ear","type":"points","attributes":[]},"6":{"name":"left_shoulder","type":"points","attributes":[]},"7":{"name":"right_shoulder","type":"points","attributes":[]},"8":{"name":"left_elbow","type":"points","attributes":[]},"9":{"name":"right_elbow","type":"points","attributes":[]},"10":{"name":"left_wrist","type":"points","attributes":[]},"11":{"name":"right_wrist","type":"points","attributes":[]},"12":{"name":"left_hip","type":"points","attributes":[]},"13":{"name":"right_hip","type":"points","attributes":[]},"14":{"name":"left_knee","type":"points","attributes":[]},"15":{"name":"right_knee","type":"points","attributes":[]},"16":{"name":"left_ankle","type":"points","attributes":[]},"17":{"name":"right_ankle","type":"points","attributes":[]}}</desc>
+</svg>

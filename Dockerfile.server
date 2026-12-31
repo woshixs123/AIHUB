@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # AIHUB 后端镜像
 #
 # 与上游 CVAT 的对照
@@ -30,105 +31,56 @@
 #   docker build -f Dockerfile.server -t aihub-server .
 # 或者直接 `docker compose up -d --build`
 
-# 仅在这个阶段使用原始版本号，后续 COPY 按输出文件的内容复用依赖层。
-FROM python:3.12.13-slim AS dependency-manifests
+FROM python:3.12.13-slim AS python-base
+COPY --from=ghcr.io/astral-sh/uv:0.11.21 /uv /usr/local/bin/uv
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 UV_LINK_MODE=copy
+
+FROM python-base AS dependency-manifests
 WORKDIR /input
 COPY scripts/docker/prepare_python_deps.py /tmp/
 COPY server/pyproject.toml server/uv.lock ./
-RUN python /tmp/prepare_python_deps.py /input /out
+RUN --network=none python /tmp/prepare_python_deps.py /input /out
 
-FROM python:3.12.13-slim
-
-# AIHUB_HOST=0.0.0.0：容器里必须绑所有网卡，否则同网络的 ui 容器连不上。
-# 这个端口不发布到宿主，只有 compose 网络内的 ui 容器能访问。
-ENV PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1 \
-    UV_COMPILE_BYTECODE=1 \
-    UV_LINK_MODE=copy \
-    UV_CACHE_DIR=/root/.cache/uv \
-    AIHUB_HOST=0.0.0.0 \
-    AIHUB_PORT=8091 \
-    AIHUB_BACKEND_DIR=/app \
-    PATH="/app/.venv/bin:$PATH"
-
+FROM python-base AS dependencies
 WORKDIR /app
+COPY --from=dependency-manifests /out/production.json /input/
+COPY scripts/docker/wheels.py /tmp/
+ARG TARGETARCH
+ARG TARGETOS
+RUN --mount=type=secret,id=python_index \
+    --mount=type=cache,id=aihub-wheels-cp312-${TARGETOS}-${TARGETARCH},target=/wheels,sharing=locked \
+    uv venv /app/.venv && python /tmp/wheels.py /app/.venv/bin/python
 
-# 依赖源。默认走 PyPI 官方源；国内直连 files.pythonhosted.org 经常超时
-# （实测构建时 45 秒后失败），可在根 .env 设置 UV_INDEX 改用镜像（如清华
-# https://pypi.tuna.tsinghua.edu.cn/simple），或加
-# --build-arg UV_INDEX=... 覆盖。
-ARG UV_INDEX=https://pypi.org/simple
-ENV UV_DEFAULT_INDEX=${UV_INDEX} \
-    UV_INDEX_URL=${UV_INDEX} \
-    UV_HTTP_TIMEOUT=120
+FROM python:3.12.13-slim AS weights
+COPY server/app/services/builtin_fetch.py /tmp/
+COPY server/builtin_models/manifest.txt server/builtin_models/sources.json /out/
+RUN --mount=type=cache,id=aihub-builtin,target=/weights,sharing=locked \
+    python /tmp/builtin_fetch.py --manifest /out/manifest.txt --target /weights --output /out
 
-# uv 直接取官方镜像里的二进制（与本地开发用的同一个工具，uv.lock 才能一致）。
-# 钉到与开发机相同的 0.11.21：uv 自身升级会改变 lock 的写法与解析结果。
-COPY --from=ghcr.io/astral-sh/uv:0.11.21 /uv /usr/local/bin/uv
+FROM python-base AS application
+WORKDIR /src
+COPY scripts/docker/build-tools.txt /tmp/
+RUN --mount=type=secret,id=python_index \
+    index="$(cat /run/secrets/python_index 2>/dev/null || true)" && \
+    uv pip install --system --no-cache --no-deps --require-hashes \
+        --default-index "${index:-https://pypi.org/simple}" -r /tmp/build-tools.txt
+COPY server/pyproject.toml ./
+COPY server/app/ ./app/
+RUN --network=none python -m hatchling build -t wheel -d /dist
 
-# ---- AI 依赖（torch / ultralytics / opencv / onnxruntime-gpu / psutil）恒装 ----
-#
-# 为什么不设开关（原来有个 ARG INSTALL_TRAIN）：
-#   本系统的立场是「只部署在有 NVIDIA GPU 的服务器上」（训练、自动标注、SAM 交互分割
-#   都走 server/app/services/gpu.py::require_cuda，没有 CPU 兜底）。既然每次都用到，
-#   就没有「装不装」这个变量——留一个开关只会制造「装了一半」的镜像：
-#   torch 在、GPU 不在，或 GPU 在、torch 不在，两种都得现场排查。
-#
-# 为什么叫「AI 依赖」而不是「训练依赖」：
-#   ultralytics 同一个包里既有 predict 也有 train；opencv 是 sam.py 解图用的；
-#   onnxruntime-gpu 是加载用户上传的 .onnx 做自动标注用的；torch 是三者共同的底座。
-#   拆成独立镜像省不下体积，只会让同一套约 5 GB 的依赖存两份。
-#
-# 代价（写在这里，免得后来的人以为是配错了）：
-#   首次构建要拉 CUDA 版 torch（download.pytorch.org），并为安装和导出预留空间。
-#   GPU 由 docker-compose.yml 的 deploy.resources 给，没装 NVIDIA 驱动的机器在
-#   create 阶段就会失败——这是有意的，不是缺陷。
-#
-# 注意：torch / torchvision 的来源由 server/pyproject.toml 末尾的 [[tool.uv.index]]
-# （pytorch-cu130，explicit）钉到 download.pytorch.org，不受下面 UV_INDEX 控制。
-
-# 依赖层。
-# 注意不能加 --frozen：uv.lock 里记录的是 files.pythonhosted.org 的绝对 URL，
-# --frozen 会照那个 URL 下载，镜像源就形同虚设（实测卡在 uvloop wheel 上超时）。
-# 所以先在镜像内按镜像源重新锁定，再 frozen 安装——版本仍由 pyproject 的约束决定。
-# uv 包缓存由 BuildKit 管理，镜像中仅保留安装后的 .venv。
-COPY --from=dependency-manifests /out/pyproject.toml /out/uv.lock ./
-RUN --mount=type=cache,id=aihub-server-uv,target=/root/.cache/uv,sharing=locked \
-    uv lock && uv sync --frozen --no-dev --extra train --no-install-project
-
-# ---- 系统内置模型权重（烘进镜像，不进数据卷）----
-#
-# 对齐上游：CVAT 的内置模型是 serverless 函数，权重在**函数镜像构建期**下载
-# （见 cvat-src/serverless/pytorch/facebookresearch/sam/nuclio/function.yaml:51-56
-# 的 curl，以及 model_handler.py 读 /opt/nuclio/sam/...）。本项目把 serverless
-# 并进主后端，等价做法就是在这里把 SAM2 + YOLO11 十个下到 /app/builtin_models。
-#
-# 为什么放在依赖层之后、代码层之前：
-#   `uv sync` 已装好 ultralytics/torch，够跑下载；只 COPY 下载脚本与清单，
-#   所以**改后端代码不会重下这 500 多 MB**，只有清单变化才重跑这一层。
-#   运行期的 aihub init / 启动只做只读体检（services/base_models.py::check_builtin）。
-#
-# 下载失败即构建失败：宁可构建报错，也不要一个「系统模型少一半」的镜像。
-# GitHub 拉不动时用 --build-arg HTTPS_PROXY=... 只作用于这一层。
-COPY server/app/services/builtin_fetch.py /tmp/builtin_fetch.py
-COPY server/builtin_models/manifest.txt /app/builtin_models/manifest.txt
-ARG HTTPS_PROXY=""
-RUN HTTPS_PROXY="${HTTPS_PROXY}" python /tmp/builtin_fetch.py \
-        --manifest /app/builtin_models/manifest.txt \
-        --target /app/builtin_models
-# 出厂封面（1 张 webp，几十 KB）：与权重分开，换封面不触发重下
-COPY server/builtin_models/covers/ /app/builtin_models/covers/
-
-# ---- 业务代码层 ----
-# 只拷后端目录（server/），镜像里不要前端、node_modules、docs。
-COPY server/ ./
-# 关于页面按语言读取许可证，完整的第三方条款随镜像提供。
+FROM python-base AS server
+ENV AIHUB_HOST=0.0.0.0 AIHUB_PORT=8091 AIHUB_BACKEND_DIR=/app PATH="/app/.venv/bin:$PATH"
+WORKDIR /app
+COPY --from=dependencies /app/.venv/ ./.venv/
+RUN --network=none --mount=type=bind,from=application,source=/dist,target=/dist \
+    uv pip install --offline --no-cache --python /app/.venv/bin/python --no-deps /dist/*.whl
+COPY server/alembic.ini server/pyproject.toml ./
+COPY server/alembic/ ./alembic/
+COPY --from=weights /out/ ./builtin_models/
+COPY server/builtin_models/covers/ ./builtin_models/covers/
 COPY license/LICENSE.cn.md license/LICENSE.en.md /app/license/
 COPY THIRD_PARTY_NOTICES.txt /app/THIRD_PARTY_NOTICES.txt
 COPY changelog/ /app/changelog/
-# COPY server/ 恢复真实版本。第三方依赖已就绪，只安装项目和 CLI。
-RUN --mount=type=cache,id=aihub-server-uv,target=/root/.cache/uv,sharing=locked \
-    uv pip install --python /app/.venv/bin/python --no-deps .
 
 EXPOSE 8091
 

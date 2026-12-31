@@ -99,6 +99,7 @@ export class Label {
     public deleted: boolean;
     public patched: boolean;
     public readonly hasParent?: boolean;
+    public readonly flipIndices?: number[];
 
     constructor(initialData: Readonly<SerializedLabel>) {
         const data = {
@@ -133,6 +134,7 @@ export class Label {
             }
         }
 
+        this.flipIndices = initialData.flip_idx;
         if (data.type === 'skeleton') {
             data.sublabels = data.sublabels.map((internalLabel) => new Label({ ...internalLabel, has_parent: true }));
             data.svg = Label.parseUntrustedSvg(`<svg>${data.svg ?? ''}</svg>`);
@@ -228,6 +230,7 @@ export class Label {
         const { structure } = this;
         if (structure) {
             object.svg = structure.svg.innerHTML;
+            if (this.flipIndices) object.flip_idx = [...this.flipIndices];
             object.sublabels = structure.sublabels.map((internalLabel) => internalLabel.toJSON());
         }
 

@@ -19,6 +19,10 @@ interface Props {
 const METRIC_SERIES: Array<{ key: string; labelKey: string; color: string }> = [
     { key: 'mAP50', labelKey: 'mAP50', color: '#1890ff' },
     { key: 'mAP50-95', labelKey: 'mAP50-95', color: '#722ed1' },
+    { key: 'top1', labelKey: 'Top-1 accuracy', color: '#1890ff' },
+    { key: 'top5', labelKey: 'Top-5 accuracy', color: '#722ed1' },
+    { key: 'box_mAP50', labelKey: 'Box mAP50', color: '#cf1322' },
+    { key: 'box_mAP50-95', labelKey: 'Box mAP50-95', color: '#faad14' },
     { key: 'precision', labelKey: 'Precision', color: '#13c2c2' },
     { key: 'recall', labelKey: 'Recall', color: '#52c41a' },
 ];
@@ -27,6 +31,8 @@ const LOSS_SERIES: Array<{ key: string; labelKey: string; color: string }> = [
     { key: 'box_loss', labelKey: 'Box loss', color: '#fa8c16' },
     { key: 'cls_loss', labelKey: 'Class loss', color: '#fa541c' },
     { key: 'dfl_loss', labelKey: 'DFL loss', color: '#8c8c8c' },
+    { key: 'pose_loss', labelKey: 'Pose loss', color: '#ad6800' },
+    { key: 'kobj_loss', labelKey: 'Keypoint objectness loss', color: '#2f54eb' },
     { key: 'seg_loss', labelKey: 'Seg loss', color: '#eb2f96' },
 ];
 
@@ -52,12 +58,12 @@ export default function TrainingCurvesComponent(props: Readonly<Props>): JSX.Ele
         const seriesOf = (key: string): (number | null)[] => curves.series[key] ?? [];
 
         const datasets = [
-            ...METRIC_SERIES.filter((item) => seriesOf(item.key).some((value) => value != null)),
+            ...METRIC_SERIES.filter((item) => (!item.key.startsWith('box_') || seriesOf('pose_loss').some((v) => v != null) || seriesOf('seg_loss').some((v) => v != null)) && seriesOf(item.key).some((value) => value != null)),
             ...LOSS_SERIES.filter((item) => seriesOf(item.key).some((value) => value != null)),
         ].map((item) => {
             const isLoss = item.key.endsWith('_loss');
             return {
-                label: isLoss ? t(item.labelKey) : item.labelKey,
+                label: t(item.labelKey),
                 data: seriesOf(item.key),
                 borderColor: item.color,
                 backgroundColor: item.color,

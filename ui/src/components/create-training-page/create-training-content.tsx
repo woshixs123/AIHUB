@@ -29,7 +29,7 @@ import message from 'antd/lib/message';
 import { getCore } from 'cvat-core-wrapper';
 import { CombinedState } from 'reducers';
 import Select from 'antd/lib/select';
-import AdvancedConfigurationForm, { ADVANCED_GROUPS } from './advanced-configuration-form';
+import AdvancedConfigurationForm, { ADVANCED_GROUPS, applicable } from './advanced-configuration-form';
 import ModelSelect from './model-select';
 
 const core = getCore();
@@ -81,7 +81,21 @@ export default function CreateTrainingContent(): JSX.Element {
     const retry = useRef<{ body: string; key: string } | null>(null);
     const projectId = Form.useWatch<number | null | undefined>('project_id', form);
     const baseModel = Form.useWatch<string | undefined>('base_model', form);
-    const blocked = submitting || (projectId != null && busyProject === projectId);
+    const task = baseModel?.endsWith('-cls.pt') ? 'classify' : baseModel?.endsWith('-pose.pt') ? 'pose' :
+        baseModel?.endsWith('-obb.pt') ? 'obb' : baseModel?.endsWith('-seg.pt') ? 'segment' : 'detect';
+    const [summary, setSummary] = useState<{ images: number; annotations: number; skipped: number;
+        distribution: Record<string, number>; keypoints: number; flip: boolean; error?: string } | null>(null);
+    useEffect(() => {
+        let alive = true;
+        setSummary(null);
+        if (projectId && baseModel) {
+            core.server.request('/api/trainings/preview?project_id=' + projectId + '&task=' + task, {})
+                .then((data) => { if (alive) setSummary(data as typeof summary); })
+                .catch((e) => { if (alive) message.error(e.message); });
+        }
+        return () => { alive = false; };
+    }, [projectId, task, baseModel]);
+    const blocked = Boolean(summary?.error) || submitting || (projectId != null && busyProject === projectId);
     const scale = scaleOfBaseModel(baseModel);
     const batchHint = BATCH_HINT_BY_SCALE[scale];
 
@@ -159,12 +173,13 @@ export default function CreateTrainingContent(): JSX.Element {
             batch: values.batch ?? 8,
             // 表单里是百分数（0~90），接口要 0~0.9
             val_split: (values.val_split ?? 20) / 100,
-            include_empty: values.include_empty ?? true,
+            include_empty: task !== 'classify' && (values.include_empty ?? true),
             device: '0',
         };
         ADVANCED_GROUPS.forEach((group) => {
             group.fields.forEach((field) => {
                 // 折叠面板首次展开前字段尚未注册，validateFields 不会返回其预填值。
+                if (!applicable(field.key, task)) return;
                 const value = form.getFieldValue(field.key);
                 if (value !== undefined && value !== null && value !== '') {
                     payload[field.key] = value;
@@ -202,7 +217,7 @@ export default function CreateTrainingContent(): JSX.Element {
             inflight.current = false;
             setSubmitting(false);
         }
-    }, [blocked, form, history, t]);
+    }, [blocked, form, history, t, task]);
 
     return (
         <Row justify='start' align='middle' className='cvat-create-training-content'>
@@ -273,7 +288,11 @@ export default function CreateTrainingContent(): JSX.Element {
                         noStyle
                         rules={[{ required: true, message: t('Please select a base model') }]}
                     >
-                        <ModelSelect />
+                        <ModelSelect onChange={(name) => {
+                            if (name.endsWith('-cls.pt') !== (task === 'classify')) {
+                                form.setFieldValue('imgsz', name.endsWith('-cls.pt') ? 224 : 640);
+                            }
+                        }} />
                     </Form.Item>
                 </Col>
 
@@ -309,7 +328,15 @@ export default function CreateTrainingContent(): JSX.Element {
                 </Col>
 
                 <Col span={24}>
-                    <Form.Item name='include_empty' valuePropName='checked'>
+                    {summary && <Alert type={summary.error ? 'warning' : 'info'}
+                        message={summary.error || t('{{images}} images · {{annotations}} annotations · {{classes}} classes · {{skipped}} skipped',
+                            { ...summary, classes: Object.keys(summary.distribution).length })}
+                        description={task === 'classify' ? Object.entries(summary.distribution)
+                            .map(([name, count]) => name + ' × ' + count).join(', ') :
+                            task === 'pose' ? t('{{count}} keypoints · flipping {{enabled}}', {
+                                count: summary.keypoints, enabled: summary.flip ? t('Yes') : t('No'),
+                            }) : undefined} />}
+                    <Form.Item hidden={task === 'classify'} name='include_empty' valuePropName='checked'>
                         <Checkbox>{t('Keep images without labels')}</Checkbox>
                     </Form.Item>
                 </Col>
@@ -328,7 +355,7 @@ export default function CreateTrainingContent(): JSX.Element {
                 )}
 
                 <Col span={24}>
-                    <AdvancedConfigurationForm />
+                    <AdvancedConfigurationForm task={task} />
                 </Col>
             </Form>
 

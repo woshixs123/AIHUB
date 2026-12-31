@@ -528,6 +528,12 @@ function AnnotationsActionsModalContent(props: Props): JSX.Element {
                                 .map(([name, {
                                     defaultValue, type, values, tooltip,
                                 }], idx) => {
+                                    const displayNames = new Map([
+                                        ['Convert rectangle shapes to tracks', t('Convert rectangle shapes to tracks')],
+                                        ['Target frame', t('Target frame')],
+                                        ['Distance', t('Distance')],
+                                    ]);
+                                    const displayName = displayNames.get(name) ?? name;
                                     const renderTooltip = (): React.ReactNode | string | null => {
                                         if (!tooltip) return null;
 
@@ -565,12 +571,12 @@ function AnnotationsActionsModalContent(props: Props): JSX.Element {
                                                     title={renderTooltip()}
                                                     overlayStyle={{ maxWidth: 500 }}
                                                 >
-                                                    <Text>{name}</Text>
+                                                    <Text>{displayName}</Text>
                                                     {' '}
                                                     <QuestionCircleOutlined />
                                                 </CVATTooltip>
                                             ) : (
-                                                <Text>{name}</Text>
+                                                <Text>{displayName}</Text>
                                             )}
                                             <ActionParameterComponent
                                                 onChange={(value: string) => {

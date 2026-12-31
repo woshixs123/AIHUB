@@ -37,6 +37,7 @@ from app.services import (
     yolo,
 )
 from app.services.system_monitor import monitor
+from app.services.training_metrics import COLUMNS as _METRIC_COLUMNS
 from app.services.workers import exports, lock, offload
 
 logger = logging.getLogger(__name__)
@@ -137,18 +138,11 @@ _TASK_BY_SUFFIX = {
 }
 
 # 现在能真正训起来的任务（= 有对应数据集导出格式）。
-# pose 缺骨架标签、classify 缺图级类别目录，等格式做完再加。
-SUPPORTED_TASKS = ("detect", "segment", "obb")
+SUPPORTED_TASKS = ("detect", "segment", "obb", "pose", "classify")
 
 
 def _task_of(weights: Path) -> str:
-    """从权重文件名推任务类型（`yolo11n-seg.pt` → segment）。
-
-    后缀决定标签怎么写：分割要多边形、OBB 要旋转四点、检测只要框。
-    目前只有 detect / segment 有数据集导出格式（见 services/yolo.py::SCHEMES），
-    pose / classify 会在导出阶段被拒——创建页已按这个把这两类置灰，
-    正常流程走不到这里。
-    """
+    """Fallback for catalog-compatible names without stored metadata."""
     stem = weights.stem.lower()
     for suffix, task in _TASK_BY_SUFFIX.items():
         if stem.endswith(suffix):
@@ -249,10 +243,22 @@ async def create_run(
             TrainingRun, origin
         ):
             raise TrainingError("training.base_unknown", name=params.base_model)
-    task = _task_of(weights)
-    # 只有这三类任务有对应的数据集标签格式（见 services/yolo.py::SCHEMES）。
-    # pose 需要骨架标签、classify 需要图级类别目录，两者都还没做，
-    # 与其导出一份语义错的标签，不如在入口就拒绝（创建页已按同样口径置灰）。
+    if weights.suffix.lower() != ".pt":
+        raise TrainingError("training.base_unknown", name=params.base_model)
+    catalog = base_models.BY_NAME.get(params.base_model)
+    source = await db.get(TrainingRun, origin) if origin is not None else None
+    task = (source.config or {}).get("task") if source else None
+    task = task or (catalog.task if catalog else None)
+    if not task:
+        from app.models import Model
+        registered = await db.scalar(select(Model).where(Model.weights_ref == str(weights)))
+        task = ((registered.metrics or {}).get("task") if registered else None)
+    if not task:
+        from ultralytics import YOLO
+        try:
+            task = await asyncio.to_thread(lambda: YOLO(str(weights)).task)
+        except Exception as exc:
+            raise TrainingError("training.base_unknown", name=params.base_model) from exc
     if task not in SUPPORTED_TASKS:
         raise TrainingError("training.task_unsupported", task=task)
 
@@ -785,18 +791,7 @@ def export_onnx(run: TrainingRun) -> Path:
         return target
 
 
-# results.csv 里的列名 → 前端曲线用的短名。分割模型只有 (B) 与 (M) 两套指标，
-# 检测模型只有 (B)，所以每个指标都给一组候选列，取第一个存在的。
-_METRIC_COLUMNS: dict[str, tuple[str, ...]] = {
-    "mAP50": ("metrics/mAP50(B)", "metrics/mAP50(M)"),
-    "mAP50-95": ("metrics/mAP50-95(B)", "metrics/mAP50-95(M)"),
-    "precision": ("metrics/precision(B)", "metrics/precision(M)"),
-    "recall": ("metrics/recall(B)", "metrics/recall(M)"),
-    "box_loss": ("train/box_loss",),
-    "cls_loss": ("train/cls_loss",),
-    "dfl_loss": ("train/dfl_loss",),
-    "seg_loss": ("train/seg_loss",),
-}
+
 
 
 def _to_float(value: str | None) -> float | None:

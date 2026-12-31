@@ -40,8 +40,8 @@ const COUNT_LABELS: Record<string, string> = {
     tasks: markKey('Tasks'),
     jobs: markKey('Jobs'),
     models: markKey('Models'),
-    datasets: markKey('Training datasets'),
     trainings: markKey('Trainings'),
+    images: markKey('Pictures'),
     requests: markKey('Requests'),
 };
 
@@ -347,11 +347,11 @@ export default function OverviewPage({ overview, user, onRefresh }: Props) {
             )}
 
             <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-4'>
-                {Object.entries(overview.counts).map(([key, value]) => (
+                {Object.keys(COUNT_LABELS).map((key) => (
                     <Card key={key}>
                         <CardHeader className='pb-2'>
-                            <CardDescription>{COUNT_LABELS[key] ? t(COUNT_LABELS[key]) : key}</CardDescription>
-                            <CardTitle className='text-3xl tabular-nums'>{value}</CardTitle>
+                            <CardDescription>{t(COUNT_LABELS[key])}</CardDescription>
+                            <CardTitle className='text-3xl tabular-nums'>{overview.counts[key] ?? 0}</CardTitle>
                         </CardHeader>
                     </Card>
                 ))}

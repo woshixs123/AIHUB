@@ -122,6 +122,11 @@ def main() -> int:
     try:
         from ultralytics import YOLO
 
+        from app.services.training_metrics import COLUMNS
+
+        def scores(raw):
+            return {k: _metric(raw, *aliases) for k, aliases in COLUMNS.items() if any(a in raw for a in aliases)}
+
         print(f"[aihub] {_now()} 开始训练 base={config.get('base_model')} data={config.get('data')}")
         model = YOLO(config.get("base_model") or "yolo11n.pt")
         batch_state = {"seen": 0, "epoch_start": 0, "per_epoch": 0, "epoch": 0}
@@ -139,6 +144,7 @@ def main() -> int:
                 try:
                     for key, value in trainer.label_loss_items(tloss, prefix="train").items():
                         losses[key] = round(float(value), 4)
+                    losses.update(scores(losses))
                 except Exception:  # noqa: BLE001 只是日志增强，失败不影响训练
                     pass
             state.update(
@@ -148,8 +154,7 @@ def main() -> int:
                     "epochs": int(getattr(trainer, "epochs", epochs)),
                     "progress": round(min(1.0, done / max(1, getattr(trainer, "epochs", epochs))), 4),
                     "metrics": {
-                        "mAP50": _metric(metrics, "metrics/mAP50(B)", "metrics/mAP50(M)"),
-                        "mAP50-95": _metric(metrics, "metrics/mAP50-95(B)", "metrics/mAP50-95(M)"),
+                        **scores(metrics),
                         **losses,
                     },
                     "message": _tr(
@@ -208,6 +213,12 @@ def main() -> int:
         ):
             extra_args.pop(reserved, None)
 
+        if extra_args.get("cache") not in (True, False):
+            extra_args["cache"] = False
+        if config.get("task") == "pose":
+            import yaml
+            if not yaml.safe_load(Path(config["data"]).read_text("utf8")).get("flip_idx"):
+                extra_args.update(fliplr=0.0, flipud=0.0)
         results = model.train(
             data=config["data"],
             epochs=epochs,
@@ -233,8 +244,8 @@ def main() -> int:
             raw = results.results_dict or {}
             # 前端的指标列读的是 mAP50 / mAP50-95 两个短名，其余原样保留备查
             metrics = {
-                "mAP50": _metric(raw, "metrics/mAP50(B)", "metrics/mAP50(M)"),
-                "mAP50-95": _metric(raw, "metrics/mAP50-95(B)", "metrics/mAP50-95(M)"),
+                **state.get("metrics", {}),
+                **scores(raw),
                 **{k: round(float(v), 4) for k, v in raw.items() if isinstance(v, (int, float))},
             }
         except Exception:  # noqa: BLE001

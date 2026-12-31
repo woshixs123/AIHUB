@@ -93,9 +93,9 @@ def test_task_follows_weight_name():
     assert training._task_of(Path("/models/my-best.pt")) == "detect"
 
 
-def test_supported_tasks_exclude_pose_and_classify():
-    """只有 detect/segment/obb 有数据集格式；另外两类必须在入口被拒。"""
-    assert set(training.SUPPORTED_TASKS) == {"detect", "segment", "obb"}
+def test_supported_tasks_include_pose_and_classify():
+    """训练任务与五种数据集格式一致。"""
+    assert set(training.SUPPORTED_TASKS) == {"detect", "segment", "obb", "pose", "classify"}
 
 
 def test_resolve_weights_accepts_explicit_path(tmp_path):

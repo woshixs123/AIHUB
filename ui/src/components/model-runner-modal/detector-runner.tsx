@@ -23,10 +23,19 @@ import {
     MLModel, ModelKind, DimensionType, Label, LabelType,
 } from 'cvat-core-wrapper';
 
+import { type Canvas } from 'cvat-canvas-wrapper';
+import RegionInput, { type RegionOfInterest } from './region-of-interest-input';
+import ModelSelectorDropdownContent from './model-selector-dropdown-content';
 import LabelsMapperComponent, { LabelInterface, FullMapping } from './labels-mapper';
 
 interface Props {
     busy?: boolean;
+    canvasInstance?: Canvas;
+    onDrawingChange?(drawing: boolean): void;
+    regionRevision?: number;
+    frameWidth?: number;
+    frameHeight?: number;
+    onRegionChange?(value: RegionOfInterest | null): void;
     onModelChange?: () => void;
     withCleanup: boolean;
     models: MLModel[];
@@ -46,6 +55,7 @@ export interface AnnotateTaskRequestBody {
     mapping: ServerMapping;
     cleanup: boolean;
     conv_mask_to_poly: boolean;
+    roi?: RegionOfInterest;
     threshold?: number;
 }
 
@@ -88,7 +98,25 @@ function DetectorRunner(props: Props): JSX.Element {
     const convertMasks2PolygonVisible = isDetector &&
         [LabelType.ANY, LabelType.MASK].includes(model.returnType);
 
-    const buttonEnabled = model && (isReId || (isDetector && mapping.length));
+    const [roi, setROI] = useState<RegionOfInterest | null>(null);
+    const [invalidROI, setInvalidROI] = useState(false);
+    const updateROI = (value: RegionOfInterest | null, invalid: boolean): void => {
+        setROI(value);
+        setInvalidROI(invalid);
+        if (value || invalid) setCleanup(false);
+        props.onRegionChange?.(value);
+    };
+    useEffect(() => {
+        if (props.regionRevision !== undefined) updateROI(null, false);
+    }, [props.regionRevision]);
+    // A compatible candidate can remain visible when the global output mode changes.
+    const output = convertMasksToPolygons ? LabelType.POLYGON : LabelType.MASK;
+    const effective = mapping.filter(([source, target]) => {
+        if (target.type === LabelType.ANY || source.type === LabelType.ANY) return true;
+        return (source.type === LabelType.MASK ? output : source.type) === target.type;
+    });
+    const skipped = mapping.filter((pair) => !effective.includes(pair)).map(([source]) => source.name);
+    const buttonEnabled = model && !invalidROI && (isReId || (isDetector && effective.length));
 
     const taskLabels = useMemo<LabelInterface[]>(() => labels.map((label) => ({
         name: label.name,
@@ -110,10 +138,7 @@ function DetectorRunner(props: Props): JSX.Element {
             })),
         })),
     })), [labels]);
-    const modelLabels = useMemo<LabelInterface[]>(() => (model?.labels || []).map((label) => (
-        convertMasksToPolygons && label.type === LabelType.MASK ?
-            { ...label, type: LabelType.POLYGON } : label
-    )), [model, convertMasksToPolygons]);
+    const modelLabels = useMemo<LabelInterface[]>(() => model?.labels || [], [model]);
 
     useEffect(() => {
         if (model && !model.labels.length && model.kind !== ModelKind.REID) {
@@ -131,6 +156,7 @@ function DetectorRunner(props: Props): JSX.Element {
                 <Col span={4}>{t('Model')}</Col>
                 <Col span={20}>
                     <Select
+                        dropdownRender={(menu) => <ModelSelectorDropdownContent>{menu}</ModelSelectorDropdownContent>}
                         value={model?.id}
                         placeholder={
                             dimension === DimensionType.DIMENSION_2D ? t('Select a model') : t('No models available')
@@ -140,9 +166,9 @@ function DetectorRunner(props: Props): JSX.Element {
                         onChange={(_modelID: string): void => {
                             props.onModelChange?.();
                             setMapping([]);
-                            const selected = models.find((item) => item.id === _modelID);
-                            setConvertMasksToPolygons(Boolean(selected &&
-                                [LabelType.ANY, LabelType.MASK].includes(selected.returnType)));
+                            setConvertMasksToPolygons(false);
+                            setCleanup(false);
+                            updateROI(null, false);
                             setModelID(_modelID);
                         }}
                     >
@@ -176,32 +202,6 @@ function DetectorRunner(props: Props): JSX.Element {
                     />
                 </div>
             )}
-            {convertMasks2PolygonVisible && (
-                <div className='cvat-detector-runner-convert-masks-to-polygons-wrapper'>
-                    <Switch
-                        checked={convertMasksToPolygons}
-                        onChange={(checked: boolean) => {
-                            const output = checked ? LabelType.POLYGON : LabelType.MASK;
-                            if (mapping.some(([source, target]) => model?.labels.some((label) =>
-                                label.name === source.name && label.type === LabelType.MASK) &&
-                                ![LabelType.ANY, output].includes(target.type))) {
-                                notification.warning({ message: t('Incompatible label mappings were removed. Review the mapping before running.') });
-                            }
-                            setConvertMasksToPolygons(checked);
-                        }}
-                    />
-                    <Text>{t('Convert masks to polygons')}</Text>
-                </div>
-            )}
-            {isDetector && withCleanup && (
-                <div className='cvat-detector-runner-clean-previous-annotations-wrapper'>
-                    <Switch
-                        checked={cleanup}
-                        onChange={(checked: boolean): void => setCleanup(checked)}
-                    />
-                    <Text>{t('Clean previous annotations')}</Text>
-                </div>
-            )}
             {isDetector && (
                 <div className='cvat-detector-runner-threshold-wrapper'>
                     <Row align='middle' justify='start'>
@@ -226,6 +226,45 @@ function DetectorRunner(props: Props): JSX.Element {
                             </CVATTooltip>
                         </Col>
                     </Row>
+                </div>
+            )}
+            {isDetector && model.returnType !== LabelType.TAG && (
+                <RegionInput
+                    key={String(modelID) + '-' + props.regionRevision}
+                    onDrawingChange={props.onDrawingChange}
+                    canvasInstance={props.canvasInstance}
+                    frameWidth={props.frameWidth}
+                    frameHeight={props.frameHeight}
+                    onSubmit={updateROI}
+                />
+            )}
+            {!!skipped.length && (
+                <Text type='warning'>
+                    {convertMasksToPolygons ? t('Disable conversion for Mask targets.') :
+                        t('Enable conversion for Polygon targets.')}
+                    {' '}{t('Skipped mappings: {{names}}', { names: skipped.join(', ') })}
+                </Text>
+            )}
+            {isDetector && modelLabels.length > mapping.length && (
+                <Text type='secondary'>{t('Unmapped labels: {{count}}', { count: modelLabels.length - mapping.length })}</Text>
+            )}
+            {convertMasks2PolygonVisible && (
+                <div className='cvat-detector-runner-convert-masks-to-polygons-wrapper'>
+                    <Switch
+                        checked={convertMasksToPolygons}
+                        onChange={setConvertMasksToPolygons}
+                    />
+                    <Text>{t('Convert masks to polygons')}</Text>
+                </div>
+            )}
+            {isDetector && withCleanup && (
+                <div className='cvat-detector-runner-clean-previous-annotations-wrapper'>
+                    <Switch
+                        disabled={!!roi || invalidROI}
+                        checked={cleanup}
+                        onChange={(checked: boolean): void => setCleanup(checked)}
+                    />
+                    <Text>{t('Clean previous annotations')}</Text>
                 </div>
             )}
             {isReId ? (
@@ -279,12 +318,13 @@ function DetectorRunner(props: Props): JSX.Element {
                         type='primary'
                         onClick={() => {
                             if (!model) return;
-                            const serverMapping = convertMappingToServer(mapping);
+                            const serverMapping = convertMappingToServer(effective);
                             if (model.kind === ModelKind.DETECTOR) {
                                 const body: AnnotateTaskRequestBody = {
                                     type: 'annotate_task',
                                     mapping: serverMapping,
-                                    cleanup,
+                                    cleanup: !roi && cleanup,
+                                    ...(roi ? { roi } : {}),
                                     conv_mask_to_poly: convertMasksToPolygons,
                                     ...(detectorThreshold !== null ? { threshold: detectorThreshold } : {}),
                                 };

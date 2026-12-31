@@ -498,6 +498,39 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "不支持的数据源类型: {type}",
         "en": "Unsupported data source type: {type}",
     },
+    "dataset.image_failed": {"zh": "任务 {task} 帧 {frame} 的图片无法读取或复制，请检查文件、权限及磁盘空间", "en": "Cannot read or copy image in task {task}, frame {frame}. Check permissions and disk space."},
+    "dataset.space": {"zh": "剩余空间 {free} 字节，复制当前图片需要 {size} 字节", "en": "Only {free} bytes free, copying this image requires {size} bytes"},
+    "dataset.cls_conflict": {"zh": "任务 {task} 帧 {frame} 存在冲突的图级分类标签", "en": "Conflicting image tags in task {task}, frame {frame}"},
+    "dataset.cls_samples": {"zh": "分类训练要求类别 {name} 至少有两张内容不同的图片", "en": "Class {name} requires at least two distinct images for training"},
+    "dataset.format_classify": {"zh": "按图级标签生成分类目录", "en": "Classification folders from image tags"},
+    "dataset.format_pose": {"zh": "骨架及关键点可见性", "en": "Skeletons and keypoint visibility"},
+    "dataset.pose": {"zh": "骨架定义或关键点不兼容，请检查 {name}", "en": "Incompatible skeleton definition or keypoints. Check {name}"},
+    "label.skeleton": {"zh": "骨架定义无效或已有标注，请检查关键点顺序、类型和连线", "en": "Invalid or in-use skeleton. Check point order, types and edges."},
+    "training.copy_notice": {"zh": "训练数据集正在复制图片", "en": "Copying training images"},
+    "dataset.invalid_mask": {
+        "zh": "任务 {task} 帧 {frame} 实例 {shape} 的掩码数据无效（{reason}）",
+        "en": "Invalid mask in task {task}, frame {frame}, shape {shape} ({reason})",
+    },
+    "dataset.conversion_failed": {
+        "zh": "任务 {task} 帧 {frame} 的标注均无法转换为 {scheme}，已停止导出",
+        "en": "No annotation in task {task}, frame {frame} can be converted to {scheme}",
+    },
+    "dataset.mask_holes": {
+        "zh": "YOLO 分割仅保留外轮廓，丢失 {count} 个孔洞",
+        "en": "YOLO segmentation keeps only external contours, omitting {count} holes",
+    },
+    "inference.invalid_roi": {
+        "zh": "帧 {frame} 的感兴趣区域无效，请输入图像内的整数坐标并确保宽高大于零",
+        "en": "Invalid ROI on frame {frame}. Use integer coordinates inside the image with positive width and height",
+    },
+    "inference.roi_conflict": {
+        "zh": "区域推理不支持分类或清理已有标注",
+        "en": "ROI cannot be combined with classification or annotation cleanup",
+    },
+    "sam.roi_prompt": {
+        "zh": "提示点和框必须位于感兴趣区域内",
+        "en": "Prompts and boxes must be inside the ROI",
+    },
     "dataset.no_exportable_frames": {
         "zh": "没有可导出的帧，请先上传图片",
         "en": "No frames to export, upload images first",

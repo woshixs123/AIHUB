@@ -17,8 +17,9 @@ from sqlalchemy import delete, select
 
 from app.api.deps import CurrentUser, DbSession
 from app.core.i18n import api_error
-from app.models import AnnotationSnapshot, Job, LabeledShape, LabeledTag
+from app.models import AnnotationSnapshot, Job, Label, LabeledShape, LabeledTag
 from app.services.access import require_job
+from app.services.skeleton import grouped, require, set_elements
 
 router = APIRouter(tags=["annotations"])
 
@@ -59,7 +60,7 @@ def _shape_to_json(shape: LabeledShape) -> dict[str, Any]:
         "source": shape.source,
         "score": shape.score if shape.score is not None else 1.0,
         "attributes": shape.attributes or [],
-        "elements": [],
+        "elements": [_shape_to_json(x) for x in getattr(shape, "keypoints", [])],
         "occluded": shape.occluded,
         "outside": shape.outside,
         "points": shape.points or [],
@@ -137,6 +138,20 @@ async def _apply_shape_update(shape: LabeledShape, data: dict[str, Any]) -> None
         shape.score = data["score"] if data["score"] is not None else 1.0
 
 
+async def _validate_roots(db, shapes, tags):
+    """A keypoint is writable only under its skeleton, even in partial patches."""
+    identities={item.get("label_id") for item in [*shapes,*tags]}-{None}
+    if not identities:
+        return
+    labels={label.id:label for label in await db.scalars(select(Label).where(Label.id.in_(identities)))}
+    for item in [*shapes,*tags]:
+        label=labels.get(item.get("label_id"))
+        if label:
+            require(label.parent_id is None)
+            if "type" in item or item in tags:
+                require((label.type=="skeleton")== (item.get("type")=="skeleton"))
+
+
 async def _bump_version(db: DbSession, job_id: int) -> int:
     snapshot = await db.scalar(
         select(AnnotationSnapshot)
@@ -165,7 +180,7 @@ async def get_annotations(job_id: int, db: DbSession, user: CurrentUser) -> dict
 
     return {
         "tags": [_tag_to_json(t) for t in tags],
-        "shapes": [_shape_to_json(s) for s in shapes],
+        "shapes": [_shape_to_json(s) for s in grouped(shapes)],
         "tracks": [],
         "version": snapshot.version if snapshot else 0,
     }
@@ -181,13 +196,18 @@ async def save_annotations(
 
     shapes = payload.get("shapes") or []
     tags = payload.get("tags") or []
+    await _validate_roots(db,shapes,tags)
 
     # 清空旧标注，重写（图片版无 tracks）
     await db.execute(delete(LabeledShape).where(LabeledShape.job_id == job_id))
     await db.execute(delete(LabeledTag).where(LabeledTag.job_id == job_id))
 
     for s in shapes:
-        db.add(_new_shape(job_id, s))
+        row = _new_shape(job_id, s)
+        db.add(row)
+        if row.type == "skeleton" or s.get("elements"):
+            await db.flush()
+            await set_elements(db, row, s.get("elements"))
 
     for t in tags:
         db.add(_new_tag(job_id, t))
@@ -220,6 +240,7 @@ async def patch_annotations(
     version = await _check_version(db, job_id, payload)
     shapes = payload.get("shapes") or []
     tags = payload.get("tags") or []
+    await _validate_roots(db,shapes,tags)
     affected_shapes: list[dict[str, Any]] = []
     affected_tags: list[dict[str, Any]] = []
 
@@ -228,6 +249,7 @@ async def patch_annotations(
             row = _new_shape(job_id, data)
             db.add(row)
             await db.flush()
+            await set_elements(db, row, data.get("elements"))
             affected_shapes.append(_shape_to_json(row))
         for data in tags:
             row = _new_tag(job_id, data)
@@ -239,7 +261,11 @@ async def patch_annotations(
             row = await db.get(LabeledShape, data.get("id"))
             if row is None or row.job_id != job_id:
                 raise api_error(status.HTTP_404_NOT_FOUND, "annotation.shape_not_found")
+            require(row.parent_id is None and (row.type=="skeleton") == (data.get("type",row.type)=="skeleton"))
+            if row.type=="skeleton":
+                require(data.get("label_id",row.label_id)==row.label_id)
             await _apply_shape_update(row, data)
+            await set_elements(db,row,data.get("elements"))
             affected_shapes.append(_shape_to_json(row))
         for data in tags:
             row = await db.get(LabeledTag, data.get("id"))
@@ -253,6 +279,7 @@ async def patch_annotations(
             row = await db.get(LabeledShape, data.get("id"))
             if row is None or row.job_id != job_id:
                 continue
+            require(row.parent_id is None)
             affected_shapes.append(_shape_to_json(row))
             await db.delete(row)
         for data in tags:

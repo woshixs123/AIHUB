@@ -158,3 +158,9 @@
         }
     }
 }
+
+.cvat-issue-dialog {
+    max-width: calc(100vw - 24px);
+    .cvat-issue-dialog-chat { overflow-wrap: anywhere; overflow-x: hidden; }
+    .cvat-issue-dialog-footer { flex-wrap: wrap; gap: $grid-unit-size; }
+}

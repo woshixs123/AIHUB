@@ -1,20 +1,17 @@
-"""内置权重下载器：镜像构建期与本机补装共用**同一份实现**。
-
-为什么不直接在构建里跑 `aihub fetch-builtin`：
-  那个 CLI 要 import app（settings / i18n），只能放在 `COPY server/` 之后；于是
-  每次改后端代码都会让这一层失效，500 多 MB 权重重新下一次。本模块**不 import
-  app 包**，Dockerfile 在依赖层之后单独 COPY 它 + manifest，只有清单变了才重下
-  （见 Dockerfile.server）。
-
-权重来源与运行期完全一致：`ultralytics.utils.downloads.attempt_download_asset`，
-它按 `GITHUB_ASSETS_NAMES`（含 `sam2.1_t.pt`）拼官方 release 地址。必须传绝对路径，
-否则权重会落在进程 cwd（上游踩过这个坑）。
-"""
+"""Verified Ultralytics release assets for Native and the standalone build stage."""
 
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
 import sys
+import tempfile
+import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -28,45 +25,71 @@ def read_manifest(path: Path) -> list[str]:
     return names
 
 
-def _download(name: str, target: Path) -> None:
-    from ultralytics.utils.downloads import attempt_download_asset
-
-    # progress=False：构建日志里不刷几百行进度条
-    attempt_download_asset(str(target), progress=False)
+def _download(url: str, target: Path) -> None:
+    with urllib.request.urlopen(url, timeout=120) as response, target.open("wb") as output:
+        shutil.copyfileobj(response, output, length=1024 * 1024)
 
 
-def fetch(
-    names: list[str],
-    target_dir: Path,
-    *,
-    force: bool = False,
-    log=print,
-) -> list[str]:
-    """把 `names` 补齐到 `target_dir`，返回本次真正下载的文件名。
+def _valid(path, digest):
+    if not path.is_file() or not path.stat().st_size:
+        return False
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest() == digest
 
-    已存在且非空的一律跳过（幂等，构建层可反复执行）。任何一个失败都抛
-    RuntimeError —— 镜像构建宁可失败，也不要「装了一半」的镜像在运行期少卡片。
-    """
+
+@contextmanager
+def _exclusive(path):
+    # OS locks are released even if a download is interrupted.
+    with path.open("a+b") as handle:
+        if os.name == "nt":
+            import msvcrt
+            import time
+
+            handle.seek(0)
+            while True:
+                try:
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except PermissionError:
+                    time.sleep(0.2)
+        else:
+            import fcntl
+
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
+def fetch(names, target_dir, *, sources=None, force=False, log=print, output=None):
     target = Path(target_dir)
     target.mkdir(parents=True, exist_ok=True)
-
-    done: list[str] = []
+    if sources is None:
+        sources = json.loads((target / "sources.json").read_text("utf-8"))
+    if output:
+        output.mkdir(parents=True, exist_ok=True)
+    done = []
     for name in names:
+        if not re.fullmatch(r"[\w.-]+\.pt", name) or name not in sources:
+            raise RuntimeError(f"缺少可信来源：{name}")
+        entry = sources[name]
+        digest = entry["sha256"]
         dest = target / name
-        if not force and dest.is_file() and dest.stat().st_size > 0:
-            log(f"已有内置权重，跳过：{name}")
-            continue
-        log(f"下载内置权重：{name}")
-        try:
-            _download(name, dest)
-        except ImportError as exc:  # 没装 AI 依赖
-            raise RuntimeError(f"缺少 ultralytics，无法下载 {name}：{exc}") from exc
-        except Exception as exc:  # noqa: BLE001 网络/校验/写盘失败都归一类
-            raise RuntimeError(f"下载内置权重失败 {name}：{exc}") from exc
-        if not (dest.is_file() and dest.stat().st_size > 0):
-            raise RuntimeError(f"下载后仍没有文件：{dest}")
-        done.append(name)
-        log(f"  完成 {name}（{dest.stat().st_size / 1048576:.1f} MB）")
+        with _exclusive(target / ".fetch.lock"):
+            if force or not _valid(dest, digest):
+                log(f"下载内置权重：{name}")
+                with tempfile.TemporaryDirectory(dir=target) as work:
+                    temp = Path(work) / name
+                    try:
+                        _download(entry["url"], temp)
+                    except Exception as exc:
+                        raise RuntimeError(f"下载内置权重失败 {name}：{exc}") from exc
+                    if not temp.is_file() or not temp.stat().st_size:
+                        raise RuntimeError(f"下载后仍没有文件：{name}")
+                    if not _valid(temp, digest):
+                        raise RuntimeError(f"SHA256 校验失败：{name}")
+                    temp.replace(dest)
+                done.append(name)
+            if output:
+                shutil.copyfile(dest, output / name)
     return done
 
 
@@ -74,10 +97,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="下载系统内置模型权重（构建期/本机）")
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--target", type=Path, required=True)
+    parser.add_argument("--output", type=Path)
     parser.add_argument("--force", action="store_true", help="已存在的也重新下载")
     args = parser.parse_args(argv)
     try:
-        done = fetch(read_manifest(args.manifest), args.target, force=args.force)
+        sources = json.loads(args.manifest.with_name("sources.json").read_text("utf-8"))
+        done = fetch(
+            read_manifest(args.manifest),
+            args.target,
+            force=args.force,
+            sources=sources,
+            output=args.output,
+        )
     except RuntimeError as exc:
         print(f"[失败] {exc}", file=sys.stderr)
         return 1

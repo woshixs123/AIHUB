@@ -4,7 +4,6 @@
 
 import React, { useState } from 'react';
 import { useSelector } from 'react-redux';
-import message from 'antd/lib/message';
 import Button from 'antd/lib/button';
 import Empty from 'antd/lib/empty';
 import Select from 'antd/lib/select';
@@ -18,7 +17,7 @@ import { useTranslation } from 'react-i18next';
 
 interface Props {
     labelNames: string[];
-    onCreate: (label: LabelOptColor[]) => void;
+    onCreate: (label: LabelOptColor) => void;
     onCancel: () => void;
 }
 
@@ -38,31 +37,28 @@ function PickFromModelComponent(props: Props): JSX.Element {
     const models = useSelector((state: CombinedState) => state.models.detectors);
     const labels = selectedModel?.labels || [];
 
-    const add = (items: typeof labels): void => {
-        const names = new Set(labelNames);
-        let duplicate = 0;
-        let unsupported = 0;
-        const added: LabelOptColor[] = [];
-        for (const item of items) {
-            const name = item.name.trim();
-            if (!name || name.length > 64 || item.type === LabelType.CUBOID || item.type === LabelType.SKELETON || item.svg || item.sublabels?.length) {
-                unsupported++;
-            } else if (names.has(name)) {
-                duplicate++;
-            } else {
-                names.add(name);
-                added.push({
-                    name, type: item.type || LabelType.ANY,
-                    attributes: item.attributes.map((attr) => ({
-                        ...attr, id: undefined, mutable: false, default_value: attr.values[0] || '',
-                    })),
-                });
-            }
+    const addLabel = (label: typeof labels[number]): void => {
+        const name = label.name.trim();
+        if (!name || name.length > 64 || labelNames.includes(name) || label.type === LabelType.CUBOID ||
+            (label.type === LabelType.SKELETON && (!label.svg || !label.sublabels?.length))) {
+            return;
         }
-        if (added.length) onCreate(added);
-        message.info(t('Added {{added}}, duplicate {{duplicate}}, unsupported (including skeletons) {{unsupported}}',
-            { added: added.length, duplicate, unsupported }));
+
+        onCreate({
+            name,
+            type: label.type || LabelType.ANY,
+            ...(label.type === LabelType.SKELETON ? {
+                svg: label.svg,
+                sublabels: label.sublabels.map((point) => ({
+                    name: point.name, type: LabelType.POINTS, attributes: [],
+                })),
+            } : {}),
+            attributes: label.attributes.map((attr) => ({
+                ...attr, id: undefined, mutable: false, default_value: attr.values[0] || '',
+            })),
+        });
     };
+
     return (
         <div className='cvat-label-constructor-pick-from-model'>
             { models.length ? (
@@ -103,12 +99,11 @@ function PickFromModelComponent(props: Props): JSX.Element {
                 { !!selectedModel && !labels.length && (
                     <Empty description={t('Labels not found in the specified model')} />
                 )}
-                {labels.length > 0 && <Button onClick={() => add(labels)}>{t('Import all labels')}</Button>}
                 {labels.map((label) => (
                     <Button
                         key={label.name}
-                        disabled={labelNames.includes(label.name)}
-                        onClick={() => add([label])}
+                        disabled={labelNames.includes(label.name.trim())}
+                        onClick={() => addLabel(label)}
                     >
                         {label.name}
                         <PlusCircleOutlined />

@@ -80,6 +80,7 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
     private elementCounter: number;
     private draggableElement: SVGElement | null;
     private labels: Record<number, LabelOptColor>;
+    private originalElementIDs: number[] = [];
 
     public constructor(props: Props) {
         super(props);
@@ -132,6 +133,7 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
             const sublabels = label.sublabels as LabelOptColor[];
             const tmpSvg = Label.parseUntrustedSvg(`<svg>${label.svg}</svg>`);
 
+            const elementIDs = new Map<LabelOptColor, number>();
             for (const element of tmpSvg.children) {
                 if (element.tagName === 'circle') {
                     const elementID = element.getAttribute('data-element-id');
@@ -153,11 +155,13 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
 
                         if (sublabel) {
                             labels[elementID] = sublabel;
+                            elementIDs.set(sublabel, +elementID);
                         }
                     }
                 }
             }
 
+            this.originalElementIDs = sublabels.map((point) => elementIDs.get(point) ?? NaN);
             this.setupSkeleton(tmpSvg, labels);
         }
     }
@@ -261,7 +265,7 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
         });
 
         const onClick = (): void => {
-            if (edge) {
+            if (!this.props.disabled && edge) {
                 edge.remove();
             }
         };
@@ -336,7 +340,7 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
 
         circle.addEventListener('mousedown', (e: MouseEvent) => {
             const { activeTool: currentActiveTool } = this.state;
-            if (e.button === 0 && currentActiveTool === 'drag') {
+            if (!this.props.disabled && e.button === 0 && currentActiveTool === 'drag') {
                 this.draggableElement = circle;
             }
         });
@@ -384,6 +388,7 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
 
         circle.addEventListener('click', (evt: Event) => {
             evt.stopPropagation();
+            if (this.props.disabled) return;
             const { activeTool: currentActiveTool } = this.state;
             if (currentActiveTool === 'delete') {
                 (circle as any).cvat.deleteElement();
@@ -452,6 +457,8 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
             this.setState({ contextMenuVisible: false });
             return;
         }
+
+        if (this.props.disabled) return;
 
         if (activeTool === 'point' && svg && event.target === svg && event.button === 0) {
             let [x, y] = [0, 0];
@@ -598,6 +605,7 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
 
     public reset(): void {
         this.labels = {};
+        this.originalElementIDs = [];
         this.nodeCounter = 0;
         this.elementCounter = 0;
         if (this.svgRef.current) {
@@ -614,7 +622,11 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
             throw new Error(i18n.t('SVG reference is null'));
         }
 
-        const sublabels = Object.values(this.labels);
+        // SVG element IDs can differ from the training keypoint order.
+        const originalOrder = this.originalElementIDs;
+        const samePoints = originalOrder.length === Object.keys(this.labels).length &&
+            originalOrder.every((id) => this.labels[id]);
+        const sublabels = samePoints ? originalOrder.map((id) => this.labels[id]) : Object.values(this.labels);
         let elements = 0;
         this.cancelNotFinishedEdge();
         Array.from(svg.children as any as SVGElement[]).forEach((child: SVGElement) => {
@@ -671,6 +683,7 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
         return {
             type: 'skeleton',
             svg: svgText,
+            flip_idx: samePoints ? this.props.label?.flip_idx : undefined,
             sublabels,
         };
     }
@@ -708,6 +721,7 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
                         elementID={contextMenuElement}
                         labels={this.labels}
                         container={svgRef.current}
+                        disabled={disabled}
                         onDelete={(element) => {
                             this.setState({ contextMenuVisible: false });
                             (element as any).cvat.deleteElement();
@@ -732,7 +746,7 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
                         }}
                     />
                 ) : null}
-                <div>
+                <div className='cvat-skeleton-configurator-toolbar'>
                     <div className='cvat-skeleton-configurator-image-dragger'>
                         <Upload
                             accept='.jpg,.jpeg,.png'
@@ -764,6 +778,7 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
                     >
                         <Col span={24}>
                             <Radio.Group
+                                disabled={disabled}
                                 value={activeTool}
                                 onChange={(e) => {
                                     this.setState({ activeTool: e.target.value });
@@ -872,6 +887,7 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
                                             throw Error();
                                         }
 
+                                        this.originalElementIDs = [];
                                         this.labels = {};
                                         this.setupSkeleton(svg, labels as Record<string, LabelOptColor>);
                                     } catch (_: unknown) {
@@ -887,6 +903,7 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
                             <CVATTooltip title={i18n.t('Upload a skeleton from SVG')}>
                                 <Button
                                     className='cvat-upload-skeleton-svg-button'
+                                    disabled={disabled}
                                     style={disabledStyle}
                                     icon={<UploadOutlined />}
                                     type='default'
@@ -895,7 +912,7 @@ export default class SkeletonConfigurator extends React.PureComponent<Props, Sta
                         </Upload>
                     </Row>
                 </div>
-                <div className='cvat-skeleton-canvas-wrapper' style={disabledStyle}>
+                <div className='cvat-skeleton-canvas-wrapper'>
                     <canvas ref={canvasRef} className='cvat-skeleton-configurator-canvas' />
                     <svg width={100} height={100} ref={svgRef} className='cvat-skeleton-configurator-svg' />
                 </div>

@@ -38,6 +38,8 @@ function labelsCompatible(modelLabel: LabelInterface, jobLabel: LabelInterface):
     const { type: modelLabelType } = modelLabel;
     const { type: jobLabelType } = jobLabel;
     return modelLabelType === jobLabelType ||
+        (modelLabelType === LabelType.MASK && jobLabelType === LabelType.POLYGON) ||
+        (modelLabelType === LabelType.POLYGON && jobLabelType === LabelType.MASK) ||
         (jobLabelType === LabelType.ANY && modelLabelType !== LabelType.SKELETON) ||
         (modelLabelType === LabelType.ANY && jobLabelType !== LabelType.SKELETON);
 }
@@ -80,23 +82,20 @@ function LabelsMapperComponent(props: Props): JSX.Element {
     const { modelLabels, taskLabels, onUpdateMapping } = props;
     const { t } = useTranslation();
     const mappingRef = useRef<FullMapping>([]);
-    const initialized = useRef(false);
+    // Missing key uses automatic matching. Null remembers an explicit deletion.
+    const edits = useRef(new Map<string, string | null>());
     const defaultMapping = (): Md2JobLabelsMapping => {
-        if (!initialized.current) return computeLabelsAutoMapping(modelLabels, taskLabels);
-
-        // Rebind the user's choices to the current output types, including an intentionally empty mapping.
-        const sources = new Map(modelLabels.map((label) => [label.name, label]));
         const targets = new Map(taskLabels.map((label) => [label.name, label]));
         const pairs: Md2JobLabelsMapping = [];
-        for (const [previousSource, previousTarget] of mappingRef.current) {
-            const source = sources.get(previousSource.name);
-            const target = targets.get(previousTarget.name);
-            if (source && target && labelsCompatible(source, target)) pairs.push([source, target]);
+        for (const source of modelLabels) {
+            const choice = edits.current.get(source.name);
+            if (choice === null) continue;
+            const target = targets.get(choice ?? source.name);
+            if (target && labelsCompatible(source, target)) pairs.push([source, target]);
         }
         return pairs;
     };
     const setMapping = useCallback((_mapping: FullMapping) => {
-        initialized.current = true;
         mappingRef.current = _mapping;
         onUpdateMapping(_mapping);
     }, [onUpdateMapping]);
@@ -166,6 +165,9 @@ function LabelsMapperComponent(props: Props): JSX.Element {
             rightData={taskLabels}
             allowManyToOne
             defaultMapping={defaultMapping()}
+            onEdit={(left: LabelInterface, right: LabelInterface | null) => {
+                edits.current.set(left.name, right?.name ?? null);
+            }}
             deleteMappingLabel={t('Remove mapped label')}
             infoMappingLabel={t('Specify mapping between labels')}
             containerClassName='cvat-runner-label-mapper'

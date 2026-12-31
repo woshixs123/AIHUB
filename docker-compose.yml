@@ -22,7 +22,7 @@
 #   could not select device driver "" with capabilities: [[gpu]]
 # 这是有意的，不是配置错误。
 #
-# 日常只改后端代码就只重建 server（ui 与 db 不动，依赖层全部命中缓存）：
+# 日常只改后端代码就只重建 server（缓存仍在且输入不变时可复用依赖层）：
 #   docker compose up -d --build server
 # 改前端同理 `up -d --build ui`。只升项目版本时可复用已有的依赖层。
 #
@@ -45,9 +45,7 @@
 # nginx 的 location（见 deploy/nginx/conf.d/aihub.conf），并让 server 用普通 TCP
 # 监听 8091 供同网络的 ui 反代——差异与理由都写在那个文件里。
 #
-# 这是唯一的部署方式：三个容器就是全部，宿主机不装 PostgreSQL / Python / Node，
-# 也不维护原生 nginx。本机开发（`uv run aihub run` + `npm run dev:ui`）不走这里，
-# 但那种跑法不是部署形态，没有 nginx、TLS、开机自启这一层。
+# 原生部署通过仓库根目录的 run.py 启动，不经过 Compose。
 
 name: aihub
 
@@ -98,11 +96,8 @@ services:
       args:
         HTTP_PROXY: ${BUILD_HTTP_PROXY:-}
         HTTPS_PROXY: ${BUILD_HTTP_PROXY:-}
-        # PyPI 源：未设置 UV_INDEX 时走官方源；国内可在根 .env 放开镜像源。
-        # torch / torchvision 不受它影响（见 server/pyproject.toml 的 explicit 索引）。
-        UV_INDEX: ${UV_INDEX:-https://pypi.org/simple}
-        # AI 依赖（含 CUDA 版 torch）恒装，
-        # 见 Dockerfile.server 的说明——本系统只部署在有 NVIDIA 卡的机器上。
+      secrets:
+        - python_index
       extra_hosts:
         # 让构建阶段的 host.docker.internal 可解析（Linux 上默认没有）
         - "host.docker.internal:host-gateway"
@@ -128,8 +123,9 @@ services:
       DATABASE_URL: >-
         postgresql+asyncpg://${POSTGRES_USER:-aihub}@db:5432/${POSTGRES_DB:-aihub}
       JWT_SECRET: ${JWT_SECRET:?请在根 .env 里设置 JWT_SECRET}
+      AIHUB_WORKERS: ${AIHUB_WORKERS:-1}
       JWT_EXPIRES_MINUTES: ${JWT_EXPIRES_MINUTES:-10080}
-      ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
+      ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-false}
       # 给 `aihub doctor` / 启动日志打印「用户该访问哪个地址」用：容器里后端监听
       # 8091 不对外，真正入口是 ui(nginx) 在宿主发布的端口，必须由外面传进来。
       AIHUB_PUBLIC_IP: ${AIHUB_PUBLIC_IP:-}
@@ -206,3 +202,7 @@ services:
 
 volumes:
   aihub-db-data:
+
+secrets:
+  python_index:
+    environment: UV_INDEX

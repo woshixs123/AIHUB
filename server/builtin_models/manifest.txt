@@ -1,7 +1,7 @@
 # 系统内置模型的权重清单（镜像构建期下载到 /app/builtin_models）
 #
 # 谁在读：
-#   - Dockerfile.server：依赖层之后 `python /tmp/builtin_fetch.py`（只有本文件变了才重下）
+#   - Dockerfile.server：独立阶段 `python /tmp/builtin_fetch.py`（逐个校验 SHA256）
 #   - `aihub fetch-builtin`：本机开发补装，落到 server/builtin_models
 #   - 单测 `tests/test_builtin_manifest.py`：断言本清单 == 目录表里 builtin=True 的项 + SAM
 #

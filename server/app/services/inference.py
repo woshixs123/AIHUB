@@ -68,6 +68,16 @@ def parse_function_id(value: str) -> int | None:
 
 def _labels_v2(model: Model) -> list[dict]:
     label_type = output_type((model.metrics or {}).get("task"))
+    if label_type=="skeleton":
+        from app.services.skeleton import template
+        result=[]
+        for i,name in enumerate(model.labels or []):
+            names=(model.metrics.get("keypoints") or {}).get(str(i))
+            if not names:
+                raise InferenceError("inference.unsupported")
+            result.append(dict(name=name,type="skeleton",attributes=[],svg=template(names),
+                sublabels=[dict(name=x,type="points",attributes=[]) for x in names]))
+        return result
     return [{"name": name, "type": label_type, "attributes": []} for name in (model.labels or [])]
 
 
@@ -87,6 +97,13 @@ async def ensure_metadata(model):
         model.metrics = {**metrics, "task": task, **({"onnx_metadata_version": 1} if onnx else {})}
         model.labels = labels
     output_type(task)
+    if task=="pose" and not model.metrics.get("keypoints"):
+        from app.services.yolo_outputs import pose_metadata
+        try:
+            points=await asyncio.to_thread(pose_metadata,model.weights_ref,model.labels)
+            model.metrics={**model.metrics,"keypoints":points}
+        except Exception as exc:
+            raise InferenceError("inference.unsupported") from exc
 
 
 def model_to_function(model: Model, owner_name: str = "") -> dict:
@@ -268,7 +285,7 @@ def threshold(value):
     return number
 
 
-async def _label_map(db, task, mapping, model, polygons=True):
+async def _label_map(db, task, mapping, model, polygons=False):
     labels = list(
         await db.scalars(select(Label).where(Label.task_id == task.id, Label.parent_id.is_(None)))
     )
@@ -290,18 +307,41 @@ async def _label_map(db, task, mapping, model, polygons=True):
         entry = {"name": name} if mapping is None else mapping[name]
         target = entry.get("name") if isinstance(entry, dict) else None
         label = by_name.get(target) if isinstance(target, str) else None
-        if name in names and label and label.type in ("any", kind):
+        if kind=="skeleton" and name in names and label and label.type=="skeleton":
+            from app.services.skeleton import hydrate
+            await hydrate(db,[label])
+            source=next(x for x in _labels_v2(model) if x["name"]==name)
+            lookup={x.name:x.id for x in label.sublabels}
+            sub=entry.get("sublabels") or {}
+            if not isinstance(sub,dict):
+                raise InferenceError("inference.invalid_mapping",label=name)
+            ids=[]
+            for pt in source["sublabels"]:
+                key=pt["name"]
+                mapped_point=sub.get(key,{} if sub else {"name":key})
+                if not isinstance(mapped_point,dict) or mapped_point.get("name") not in lookup:
+                    raise InferenceError("inference.invalid_mapping",label=key)
+                ids.append(lookup[mapped_point["name"]])
+            if set(ids)!=set(lookup.values()) or len(ids)!=len(lookup):
+                raise InferenceError("inference.invalid_mapping",label=name)
+            out[name]=(label.id,tuple(ids))
+        elif kind!="skeleton" and name in names and label and label.type in ("any", kind):
             out[name] = label.id
         elif mapping is not None:
             raise InferenceError("inference.invalid_mapping", label=name)
     return out
 
 
-def mapped(detections, labels, frame):
+def mapped(detections, labels, frame, task=None, polygons=False):
+    expected = output_type(task) if task else None
+    if expected == "mask" and polygons:
+        expected = "polygon"
     for det in detections:
         label = labels.get(det["label_name"])
         if label is None:
             continue
+        if expected and det["type"] != expected:
+            raise InferenceError("inference.invalid_mapping", label=det["label_name"])
         record = dict(frame=frame, label_id=label, source="auto", attributes=[])
         if det["type"] != "tag":
             record.update(
@@ -313,6 +353,12 @@ def mapped(detections, labels, frame):
                 z_order=0,
                 score=det["confidence"],
             )
+        if det["type"]=="skeleton":
+            record["label_id"],ids=label
+            if len(det.get("elements",[]))!=len(ids):
+                raise InferenceError("inference.invalid_mapping",label=det["label_name"])
+            record["elements"]=[dict(**pt,type="points",label_id=lid,frame=frame,attributes=[],source="auto")
+                                for pt,lid in zip(det["elements"],ids,strict=True)]
         yield record
 
 
@@ -328,6 +374,7 @@ class Batch:
     cleanup: bool
     polygons: bool
     revisions: tuple
+    roi: tuple | None = None
 
 
 async def _job_revisions(db, task_id):
@@ -340,8 +387,21 @@ async def _job_revisions(db, task_id):
     return tuple(tuple(row) for row in rows)
 
 
+def checked_roi(value, frame, width, height, task=None, cleanup=False):
+    from app.services.roi import validate
+
+    if value is None:
+        return None
+    if cleanup or task == "classify":
+        raise InferenceError("inference.roi_conflict")
+    try:
+        return validate(value, width, height)
+    except ValueError as exc:
+        raise InferenceError("inference.invalid_roi", frame=frame) from exc
+
+
 async def start_annotation(
-    db, user, *, task_id, fun_id, mapping, threshold, cleanup, polygons=True
+    db, user, *, task_id, fun_id, mapping, threshold, cleanup, polygons=False, roi=None
 ):
     async with runtime.admission:
         await runtime.refresh(db)
@@ -363,6 +423,10 @@ async def start_annotation(
             raise InferenceError("inference.no_label_match")
         key = Weights.of(model)
         revisions = await _job_revisions(db, task_id)
+        if roi is not None:
+            probe = Batch(0, task_id, user.id, key, labels, mapping, threshold, cleanup, polygons, revisions, roi)
+            await _snapshot(db, probe)
+            roi = tuple(roi)
         item = Request(
             owner_id=user.id,
             action="autoannotate",
@@ -376,7 +440,7 @@ async def start_annotation(
         db.add(item)
         await db.commit()
         job = Batch(
-            item.id, task_id, user.id, key, labels, mapping, threshold, cleanup, polygons, revisions
+            item.id, task_id, user.id, key, labels, mapping, threshold, cleanup, polygons, revisions, roi
         )
         runtime.tasks[item.id] = asyncio.create_task(_run_annotation(job))
         runtime.tasks[item.id].add_done_callback(lambda _: runtime.tasks.pop(job.id, None))
@@ -451,7 +515,7 @@ async def _snapshot(db, b, *, final=False):
         )
         await db.execute(
             select(Label.id)
-            .where(Label.id.in_(b.labels.values()))
+            .where(Label.id.in_([i for v in b.labels.values() for i in ([v[0], *v[1]] if isinstance(v,tuple) else [v])]))
             .order_by(Label.id)
             .with_for_update(read=True)
         )
@@ -475,7 +539,7 @@ async def _snapshot(db, b, *, final=False):
     if await _job_revisions(db, b.task) != b.revisions:
         raise InferenceError("inference.conflict")
     assets = await db.execute(
-        select(Asset.frame, Asset.rel_path, Asset.sha256)
+        select(Asset.frame, Asset.rel_path, Asset.sha256, Asset.width, Asset.height)
         .where(Asset.task_id == b.task)
         .order_by(Asset.frame)
     )
@@ -486,7 +550,7 @@ async def _snapshot(db, b, *, final=False):
     cursor = 0
     active = {}
     ends = []
-    for frame, path, sha in assets:
+    for frame, path, sha, width, height in assets:
         if frame in deleted:
             continue
         while cursor < len(intervals) and intervals[cursor][0] <= frame:
@@ -497,6 +561,7 @@ async def _snapshot(db, b, *, final=False):
         while ends and ends[0][0] < frame:
             del active[heapq.heappop(ends)[1]]
         if active:
+            checked_roi(b.roi, frame, width, height, b.weights.task, b.cleanup)
             frames.append((frame, path, sha, tuple(active)))
     expected = 0
     covered = -1
@@ -571,6 +636,14 @@ async def _commit(b, snapshot, buffer, made):
                             continue
                         existing.add(key)
                     changed.add(jid)
+                    if record.get("type")=="skeleton":
+                        from app.api.v1.annotations import _new_shape
+                        from app.services.skeleton import set_elements
+                        parent=_new_shape(jid,record)
+                        db.add(parent)
+                        await db.flush()
+                        await set_elements(db,parent,record["elements"])
+                        continue
                     pending[table].append(dict(record, job_id=jid, group_id=0))
                     if len(pending[table]) >= 256:
                         await db.execute(insert(table), pending[table])
@@ -599,12 +672,12 @@ async def _execute(b):
         if not path.is_file():
             raise InferenceError("lambda.image_missing")
         work = runtime.submit(
-            b.weights, predict_frame, str(path), b.threshold, b.polygons, batch=True
+            b.weights, predict_frame, str(path), b.threshold, b.polygons, *((b.roi,) if b.roi else ()), batch=True
         )
         detections = await runtime.wait(work)
         async with session() as db:
             await _request(db, b.id)
-        records = list(mapped(detections, b.labels, frame))
+        records = list(mapped(detections, b.labels, frame, b.weights.task, b.polygons))
         data = json.dumps(records, allow_nan=False, separators=(",", ":")).encode()
         size += len(data)
         if size > settings.yolo_results_mib * 1024**2:

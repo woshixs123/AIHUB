@@ -87,6 +87,7 @@ export default class LabelsEditor extends React.PureComponent<LabelsEditorProps,
                 color: label.color,
                 type: label.type,
                 sublabels: label.sublabels,
+                flip_idx: label.flip_idx,
                 svg: label.svg,
                 attributes: label.attributes.map(
                     (attr: SerializedAttribute): SerializedAttribute => ({
@@ -128,10 +129,9 @@ export default class LabelsEditor extends React.PureComponent<LabelsEditorProps,
         this.handleSubmit(savedLabels, unsavedLabels);
     };
 
-    private handleCreate = (value: LabelOptColor | LabelOptColor[]): void => {
+    private handleCreate = (label: LabelOptColor): void => {
         const { savedLabels, unsavedLabels } = this.state;
-        const added = (Array.isArray(value) ? value : [value]).map((item) => ({ ...item, id: idGenerator() }));
-        const next = [...unsavedLabels, ...added];
+        const next = [...unsavedLabels, { ...label, id: idGenerator() }];
         this.setState({ unsavedLabels: next });
         this.handleSubmit(savedLabels, next);
     };
@@ -201,6 +201,7 @@ export default class LabelsEditor extends React.PureComponent<LabelsEditorProps,
 
             if (label.type === 'skeleton') {
                 transformed.svg = label.svg;
+                transformed.flip_idx = label.flip_idx;
                 transformed.sublabels = (label.sublabels || [])
                     .map((internalLabel: LabelOptColor) => transformLabel(internalLabel));
             }

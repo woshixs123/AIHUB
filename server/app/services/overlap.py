@@ -89,6 +89,10 @@ def _polygon_iou(a, b) -> float:
 
 def _similarity(old: LabeledShape, new: LabeledShape) -> float:
     a, b = old.points, new.points
+    if old.type=="skeleton":
+        def signature(shape):
+            return sorted((pt.label_id,pt.points,pt.outside,pt.occluded) for pt in shape.keypoints)
+        return float(signature(old)==signature(new))
     if a == b:
         return 1.0
     if old.type == "polygon":

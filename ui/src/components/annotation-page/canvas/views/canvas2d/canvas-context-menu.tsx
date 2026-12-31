@@ -3,6 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
+import useMenuPosition from './menu-position';
 import React from 'react';
 import ReactDOM from 'react-dom';
 import Menu from 'antd/lib/menu';
@@ -57,7 +58,7 @@ function ReviewContextMenu({
 }: ReviewContextMenuProps): JSX.Element {
     const { t } = useTranslation();
     return (
-        <Menu onClick={onClick} selectable={false} className='cvat-canvas-context-menu' style={{ top, left }}>
+        <Menu onClick={onClick} selectable={false} className='cvat-canvas-context-menu' style={{ top: 'clamp(8px, ' + top + 'px, 50vh - 8px)', left: 'clamp(8px, ' + left + 'px, 100vw - 308px)' }}>
             <Menu.Item className='cvat-context-menu-item' key={ReviewContextMenuKeys.OPEN_ISSUE}>
                 {t('Open an issue ...')}
             </Menu.Item>
@@ -121,6 +122,7 @@ export default function CanvasContextMenu(props: Props): JSX.Element | null {
         onCopyObject,
     } = props;
 
+    const menuRef = useMenuPosition(left, top);
     if (!visible || contextMenuClientID === null) {
         return null;
     }
@@ -206,7 +208,7 @@ export default function CanvasContextMenu(props: Props): JSX.Element | null {
 
     if (Number.isInteger(contextMenuParentID)) {
         return ReactDOM.createPortal(
-            <div className='cvat-canvas-context-menu' style={{ top, left }}>
+            <div className='cvat-canvas-context-menu' ref={menuRef}>
                 <ObjectItemElementComponent
                     key={contextMenuClientID}
                     clientID={contextMenuClientID}
@@ -218,7 +220,7 @@ export default function CanvasContextMenu(props: Props): JSX.Element | null {
     }
 
     return ReactDOM.createPortal(
-        <div className='cvat-canvas-context-menu' style={{ top, left }}>
+        <div className='cvat-canvas-context-menu' ref={menuRef}>
             <ObjectItemContainer
                 key={contextMenuClientID}
                 clientID={contextMenuClientID}

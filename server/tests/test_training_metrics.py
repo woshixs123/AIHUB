@@ -126,15 +126,16 @@ def test_read_metrics_from_detect_csv(harness: Harness):
     assert data["series"]["precision"] == [0.62, 0.71, 0.78]
 
 
-def test_read_metrics_falls_back_to_mask_columns(harness: Harness):
+def test_read_metrics_prefers_mask_and_keeps_box_columns(harness: Harness):
     # 分割模型的 CSV 表头带前导空格，且只有 (M) 没有 (B) 的段是常见的
     harness.write_csv(SEG_CSV)
 
     data = training.read_metrics(harness.run())
 
     assert data["epochs"] == [1, 2]
-    assert data["series"]["mAP50"] == [0.44, 0.55]
-    assert data["series"]["precision"] == [0.55, 0.66]
+    assert data["series"]["box_mAP50"] == [0.44, 0.55]
+    assert data["series"]["mAP50"] == [0.47, 0.58]
+    assert data["series"]["precision"] == [0.58, 0.69]
     assert data["series"]["seg_loss"] == [2.1, 1.8]
 
 

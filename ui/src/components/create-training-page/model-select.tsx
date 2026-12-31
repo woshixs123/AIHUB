@@ -29,7 +29,7 @@ interface Props {
 }
 
 // 与 server/app/services/training.py::SUPPORTED_TASKS 保持一致
-const TRAINABLE_TASKS = new Set(['detect', 'segment', 'obb']);
+const TRAINABLE_TASKS = new Set(['detect', 'segment', 'obb', 'classify', 'pose']);
 
 export default function ModelSelect(props: Readonly<Props>): JSX.Element {
     const { value, onChange, disabled } = props;
@@ -86,7 +86,7 @@ export default function ModelSelect(props: Readonly<Props>): JSX.Element {
                 label: item.label,
                 title: item.label,
                 item,
-                disabled: !TRAINABLE_TASKS.has(item.task),
+                disabled: item.trainable === false || !TRAINABLE_TASKS.has(item.task),
             })),
         }));
     }, [items]);
@@ -105,7 +105,7 @@ export default function ModelSelect(props: Readonly<Props>): JSX.Element {
             optionRender={(option) => {
                 const item = (option.data as unknown as { item?: BaseModelItem }).item;
                 if (!item) return option.label;
-                const trainable = TRAINABLE_TASKS.has(item.task);
+                const trainable = item.trainable !== false && TRAINABLE_TASKS.has(item.task);
                 return (
                     <div className='cvat-model-select-option'>
                         <Text className='cvat-model-select-option-name'>{item.label}</Text>

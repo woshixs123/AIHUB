@@ -290,6 +290,9 @@ async def import_model(
 
     try:
         model_type, kind, labels, family, task = await run_in_threadpool(_inspect_weights, str(target))
+        if task=="pose":
+            from app.services.yolo_outputs import pose_metadata
+            keypoints=await run_in_threadpool(pose_metadata,str(target),labels)
     except Exception as exc:  # noqa: BLE001 权重坏了要给出可读的原因
         target.unlink(missing_ok=True)
         raise api_error(
@@ -297,6 +300,8 @@ async def import_model(
         ) from exc
 
     metrics = {"task": task} if task else {}
+    if task=="pose":
+        metrics["keypoints"]=keypoints
     if suffix == ".onnx":
         metrics["onnx_metadata_version"] = 1
     model = Model(

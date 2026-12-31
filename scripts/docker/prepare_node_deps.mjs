@@ -1,4 +1,4 @@
-// 仅改写构建阶段的本地 workspace 版本，第三方依赖及完整性哈希保持原样。
+// 构建阶段仅保留影响安装的字段并统一本地 workspace 版本，第三方依赖及完整性哈希保持原样。
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -9,6 +9,13 @@ const lock = read('package-lock.json');
 const paths = ['', 'ui', ...readdirSync(join(src, 'ui/packages')).map((name) => 'ui/packages/' + name)];
 const manifests = paths.map((path) => [path, read(join(path, 'package.json'))]);
 const versions = new Map(manifests.map(([, pkg]) => [pkg.name, pkg.version]));
+const fields = new Set([
+    'name', 'version', 'private', 'workspaces', 'dependencies', 'devDependencies',
+    'optionalDependencies', 'peerDependencies', 'peerDependenciesMeta', 'overrides',
+    'allowScripts', 'engines', 'devEngines', 'os', 'cpu', 'libc', 'bin', 'bundleDependencies',
+    'bundledDependencies', 'hasInstallScript', 'config', 'packageManager', 'directories',
+]);
+const hooks = new Set(['preinstall', 'install', 'postinstall', 'prepublish', 'preprepare', 'prepare', 'postprepare']);
 const placeholder = '0.0.0';
 
 if (lock.version !== versions.get(lock.name)) throw new Error('Root package version mismatch');
@@ -19,6 +26,9 @@ for (const [path, pkg] of manifests) {
         throw new Error('Inconsistent workspace lock entry for ' + pkg.name);
     }
     for (const manifest of [pkg, entry]) {
+        const scripts = Object.entries(manifest.scripts ?? {}).filter(([key]) => hooks.has(key));
+        for (const key of Object.keys(manifest)) if (!fields.has(key)) delete manifest[key];
+        if (scripts.length) manifest.scripts = Object.fromEntries(scripts);
         manifest.version = placeholder;
         for (const key of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
             for (const [name, spec] of Object.entries(manifest[key] ?? {})) {

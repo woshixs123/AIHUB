@@ -50,7 +50,7 @@ def test_validation():
     for bad in (-1, 2, "nan", "inf", False, []):
         with pytest.raises(InferenceError):
             threshold(bad)
-    for task in ("pose", "unknown", None):
+    for task in ("unknown", None):
         with pytest.raises(InferenceError):
             _labels_v2(NS(metrics={"task": task}))
     with pytest.raises(InferenceError):

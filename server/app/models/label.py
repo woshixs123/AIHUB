@@ -1,4 +1,4 @@
-"""标签树（对齐 CVAT Label / AttributeSpec，图片版去 skeleton）。"""
+"""标签树（对齐 CVAT Label / AttributeSpec，含二维骨架）。"""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -20,7 +21,7 @@ class Label(Base):
     __tablename__ = "labels"
     __table_args__ = (
         CheckConstraint(
-            "type IN ('any', 'rectangle', 'polygon', 'polyline', 'points', 'ellipse', 'mask', 'tag')",
+            "type IN ('any', 'rectangle', 'polygon', 'polyline', 'points', 'ellipse', 'mask', 'tag', 'skeleton')",
             name="ck_labels_type",
         ),
         CheckConstraint(
@@ -80,6 +81,14 @@ class Label(Base):
     attributes: Mapped[list[AttributeSpec]] = relationship(
         back_populates="label", cascade="all, delete-orphan"
     )
+
+
+class Skeleton(Base):
+    __tablename__ = "skeletons"
+    label_id: Mapped[int] = mapped_column(ForeignKey("labels.id", ondelete="CASCADE"), primary_key=True)
+    svg: Mapped[str] = mapped_column(String, nullable=False)
+    point_ids: Mapped[list] = mapped_column(JSONB, nullable=False)
+    flip_idx: Mapped[list | None] = mapped_column(JSONB)
 
 
 class AttributeSpec(Base):

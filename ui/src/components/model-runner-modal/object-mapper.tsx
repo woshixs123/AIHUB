@@ -17,6 +17,7 @@ interface Props {
     rightData: object[];
     defaultMapping: [object, object][];
     allowManyToOne: boolean;
+    onEdit?(left: object, right: object | null): void;
     rowClassName: string;
     containerClassName: string;
     deleteMappingLabel: string;
@@ -63,6 +64,7 @@ function ObjectMapperComponent(props: Props): JSX.Element {
 
     useEffect(() => {
         if (leftValue && rightValue) {
+            props.onEdit?.(leftValue, rightValue);
             setMappingWrapper([...mapping, [leftValue, rightValue]]);
             setLeftValue(null);
             setRightValue(null);
@@ -81,19 +83,20 @@ function ObjectMapperComponent(props: Props): JSX.Element {
                 return (
                     <React.Fragment key={`${leftName}:${rightName}`}>
                         <Row className={rowClassName} key={`${leftName}:${rightName}`}>
-                            <Col span={9}>
+                            <Col span={10}>
                                 <Tag style={{ color: textColor }} color={color} key={leftName}>{leftName}</Tag>
                             </Col>
-                            <Col span={9} offset={1}>
+                            <Col span={10} offset={1}>
                                 <Tag style={{ color: textColor }} color={color} key={rightName}>{rightName}</Tag>
                             </Col>
                             <Col span={2} offset={1}>
                                 <CVATTooltip title={deleteMappingLabel}>
                                     <DeleteOutlined
                                         className='cvat-danger-circle-icon'
-                                        onClick={() => setMappingWrapper(
-                                            mapping.filter((_mapping) => mappingItem !== _mapping),
-                                        )}
+                                        onClick={() => {
+                                            props.onEdit?.(left, null);
+                                            setMappingWrapper(mapping.filter((row) => mappingItem !== row));
+                                        }}
                                     />
                                 </CVATTooltip>
                             </Col>
@@ -106,7 +109,7 @@ function ObjectMapperComponent(props: Props): JSX.Element {
 
             { (leftValue === null || rightValue === null) && !!notMappedLeft.length && (
                 <Row className={rowClassName}>
-                    <Col span={9}>
+                    <Col span={10}>
                         <Select
                             virtual
                             showSearch
@@ -127,7 +130,7 @@ function ObjectMapperComponent(props: Props): JSX.Element {
                             ))}
                         </Select>
                     </Col>
-                    <Col span={9} offset={1}>
+                    <Col span={10} offset={1}>
                         <Select
                             virtual
                             showSearch

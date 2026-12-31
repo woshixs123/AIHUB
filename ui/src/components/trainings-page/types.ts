@@ -24,6 +24,8 @@ export interface TrainingRun {
         device?: string;
         classes?: string[];
         frames?: number;
+        copy_warning?: boolean;
+        storage?: Record<string, number>;
         task?: string;
         base_model?: string;
         // 验证集占比（0~0.9）；阶段 17 之前的 run 没有这个键
@@ -51,6 +53,8 @@ export interface BaseModelItem {
     scale: string;
     task: string;
     builtin: boolean;
+    trainable?: boolean;
+    unavailable_reason?: string | null;
     available: boolean;
     size_bytes: number | null;
 }

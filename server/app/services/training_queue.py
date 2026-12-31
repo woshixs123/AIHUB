@@ -91,7 +91,21 @@ async def check_cancel(run, stop):
         logger.exception("Unable to check cancellation for %s", run.id)
 
 
+async def publish_copy_warning(run):
+    async with session() as db:
+        row = await current(db, run)
+        if row and row.phase == "preparing":
+            row.config = {**row.config, "copy_warning": True}
+            row.message = translate("training.copy_notice")
+            await db.commit()
+
+
 async def export(run, directory):
+    loop = asyncio.get_running_loop()
+
+    def warn():
+        asyncio.run_coroutine_threadsafe(publish_copy_warning(run), loop)
+
     stop = threading.Event()
     poll = asyncio.create_task(check_cancel(run, stop))
     try:
@@ -110,6 +124,7 @@ async def export(run, directory):
                 save_images=False,
                 build_archive=False,
                 training_dir=directory,
+                on_copy=warn,
                 stop=stop,
             )
     finally:
@@ -130,7 +145,7 @@ def write_inputs(run, result, weights):
             "base_model": str(weights),
             "run_dir": str(directory),
             "device": "0",
-            "data": str(result.export_dir / "data.yaml"),
+            "data": str(result.export_dir if run.config.get("task") == "classify" else result.export_dir / "data.yaml"),
             "seed": run.config.get("train_args", {}).get("seed", 0),
             "workers": 0 if result.image_count < 500 else 4,
         },
@@ -208,6 +223,8 @@ async def prepare(run):
         row.config = {
             **row.config,
             "frames": result.image_count,
+            "storage": getattr(result, "storage_stats", {}),
+            "copy_warning": bool(getattr(result, "storage_stats", {}).get("copied_images")) or row.config.get("copy_warning", False),
             "classes": result.classes,
             "launch_at": datetime.now(UTC).isoformat(),
         }

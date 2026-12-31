@@ -684,11 +684,19 @@ async def _account_summary() -> list[tuple[str, str]]:
 def cmd_fetch_builtin(args: argparse.Namespace) -> int:
     """把内置权重补齐到镜像层目录（本机开发用）。
 
-    容器里不需要这条：Dockerfile.server 在依赖层之后用同一个下载器
+    容器里不需要这条：Dockerfile.server 在独立阶段用同一个下载器
     （services/builtin_fetch.py）把权重写进 /app/builtin_models。所以「开发机一套、
     镜像另一套」的分叉不存在——共用清单与下载实现。
     """
+    from dotenv import dotenv_values
+
     from app.services import base_models, model_paths
+
+    # 只在手动补齐内置权重的 CLI 进程设置构建代理，正常服务不加载它。
+    env = dotenv_values(PROJECT_ROOT / ".env", encoding="utf-8-sig")
+    proxy = os.environ.get("BUILD_HTTP_PROXY", env.get("BUILD_HTTP_PROXY"))
+    if proxy:
+        os.environ.update(HTTP_PROXY=proxy, HTTPS_PROXY=proxy, http_proxy=proxy, https_proxy=proxy)
 
     step("内置模型")
     info(f"清单：{model_paths.builtin_manifest()}")

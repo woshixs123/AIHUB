@@ -1,4 +1,5 @@
 {
+  "Pictures": "Images",
   "Folders in ZIP archives are scanned. Nested archives are skipped.": "Folders in ZIP archives are scanned. Nested archives are skipped.",
   "Predefined order uses an optional JSONL manifest or ZIP entry order.": "Predefined order uses an optional JSONL manifest or ZIP entry order.",
   "Select one or more images or a single ZIP archive of images.": "Select one or more images or a single ZIP archive of images.",
@@ -10,10 +11,7 @@
   "Save and add another": "Save and add another",
   "Minimum;maximum;step": "Minimum;maximum;step",
   "Invalid numeric range for {{name}}": "Invalid numeric range for {{name}}",
-  "Skeleton labels are unavailable for image tasks": "Skeleton labels are unavailable for image tasks",
   "Finish or cancel the label changes first": "Finish or cancel the label changes first",
-  "Added {{added}}, duplicate {{duplicate}}, unsupported (including skeletons) {{unsupported}}": "Added {{added}}, duplicate {{duplicate}}, unsupported (including skeletons) {{unsupported}}",
-  "Import all labels": "Import all labels",
   "Imports and exports use local storage": "Imports and exports use local storage",
   "Shared files are copied into AIHUB storage": "Shared files are copied into AIHUB storage",
   "Frames per media chunk. Leave blank for automatic sizing. Larger chunks reduce requests but use more memory. Automatic examples: 1080p 36, 2K 20, 4K 9, 8K 2.": "Frames per media chunk. Leave blank for automatic sizing. Larger chunks reduce requests but use more memory. Automatic examples: 1080p 36, 2K 20, 4K 9, 8K 2.",

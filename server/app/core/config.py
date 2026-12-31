@@ -1,6 +1,6 @@
 """AIHUB 后端配置（pydantic-settings）。
 
-配置真源是**仓库根目录的 .env**；``server/.env`` 保留兼容（后读的文件优先级更低）。
+配置真源是**仓库根目录的 .env**；``server/.env`` 保留兼容（根目录文件优先）。
 所有配置项也都可直接用环境变量覆盖，容器部署即走环境变量。
 
 路径一律基于 ``__file__`` 推导，不用 ``Path.cwd()``：这样从 server/、仓库根、
@@ -14,7 +14,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # server/ 与仓库根，供路径默认值与 CLI 复用。
@@ -85,6 +85,9 @@ class Settings(BaseSettings):
     upload_ttl_hours: int = 24
     chunk_cache_bytes: int = 2 * 1024**3
     chunk_cache_min_free_bytes: int = 10 * 1024**3
+    # Compose 在宿主机展开这两个路径，原生部署在这里按相同基准展开。
+    aihub_data_dir: str | None = None
+    aihub_share_dir: str | None = None
     data_root: str = str(BACKEND_DIR / "data")
 
     # ---- 局域网共享目录（对齐 CVAT 的 SHARE_ROOT）----
@@ -155,7 +158,7 @@ class Settings(BaseSettings):
     jwt_expires_minutes: int = 60 * 24 * 7  # 7 天
     # 是否允许自助注册。关闭后 /api/auth/register 返回 403，前端登录页也不再
     # 显示「注册账号」入口（cvat-ui 按 OpenAPI schema 里有没有该路由来判断）。
-    allow_registration: bool = True
+    allow_registration: bool = False
     # 登录下发的 aihub_token cookie 是否带 Secure。
     # 内网多为 http 直接访问（IP:8080），带 Secure 浏览器会拒收 cookie，
     # 所以默认 False；将来前置 https 再置 AIHUB_COOKIE_SECURE=true。
@@ -168,6 +171,26 @@ class Settings(BaseSettings):
     # 每人 20 条、last_used 最快 1 分钟写一次（局域网人少，1 分钟够省写入）。
     access_token_max_per_user: int = 20
     access_token_last_use_interval_seconds: int = 60
+
+    @model_validator(mode="before")
+    @classmethod
+    def _native_directories(cls, values):
+        # 保留旧 DATA_ROOT / SHARE_ROOT 的 server 相对语义和既有子目录布局。
+        # 新目录配置将整个数据树放到同一个根下，显式指定的子目录仍然优先。
+        if isinstance(values, dict):
+            values = values.copy()
+            if directory := values.get("aihub_data_dir"):
+                root = (PROJECT_ROOT / Path(directory).expanduser()).resolve()
+                values["data_root"] = str(root)
+                for name, subdir in (
+                    ("datasets_root", "datasets"), ("training_root", "runs"),
+                    ("models_root", "models"), ("covers_root", "covers"),
+                    ("guides_root", "guides"), ("branding_root", "branding"),
+                ):
+                    values.setdefault(name, str(root / subdir))
+            if directory := values.get("aihub_share_dir"):
+                values["share_root"] = str((PROJECT_ROOT / Path(directory).expanduser()).resolve())
+        return values
 
     @field_validator(
         "data_root",
@@ -184,7 +207,7 @@ class Settings(BaseSettings):
     def _resolve_relative_path(cls, value: str) -> str:
         """相对路径按 server/ 解析，而不是按进程 cwd。
 
-        ``.env.native.example`` 里写的是 ``DATA_ROOT=./data``。若直接交给 Path，从仓库根
+        旧版原生模板里写的是 ``DATA_ROOT=./data``。若直接交给 Path，从仓库根
         或容器里启动就会指向不同目录，图片会被写到两个地方。这里统一钉到 server/，
         与改动前的默认值（server/data）保持一致。
         """

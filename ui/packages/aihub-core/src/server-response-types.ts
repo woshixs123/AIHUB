@@ -186,6 +186,7 @@ export interface SerializedLabel {
     type: LabelType;
     svg?: string;
     sublabels?: SerializedLabel[];
+    flip_idx?: number[];
     has_parent?: boolean;
     attributes: SerializedAttribute[];
 }

@@ -22,9 +22,6 @@ YOLO txt 压缩包（images/ + labels/ + classes.txt 或 data.yaml）→ 新建�
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
-from uuid import uuid4
-from app.services.workers import offload, exports, lock, image_locks
 import logging
 import math
 import os
@@ -38,6 +35,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
+from uuid import uuid4
 
 import yaml
 from PIL import Image
@@ -52,11 +51,13 @@ from app.models import (
     Job,
     Label,
     LabeledShape,
+    LabeledTag,
     Project,
     Task,
     User,
 )
 from app.services import overlap, storage, stratify
+from app.services.workers import exports, image_locks, lock, offload
 
 logger = logging.getLogger(__name__)
 
@@ -70,10 +71,7 @@ class DatasetFormat:
     名字对齐 CVAT 的 `Ultralytics YOLO *` 系列（见
     `cvat-src/cvat/apps/dataset_manager/formats/yolo.py`），前端下拉直接用 name。
 
-    为什么只有三种：CVAT 还导出 Detection Track / Pose / Classification，
-    但我们这边没有对应的数据来源——`labeled_shapes` 没有 track 字段（视频本身也
-    拒收）、标签没有 skeleton 类型、也没有图级分类目录。硬导会得到「能读但语义错」
-    的标签，所以宁可不提供（详见 .workbuddy/tmp/plan-16.md）。
+    分类使用 Tag，姿态使用 Skeleton 及其关键点。
     """
 
     name: str  # 接口 format 参数的值，也是界面上的格式名
@@ -95,6 +93,8 @@ FORMATS: tuple[DatasetFormat, ...] = (
         "Ultralytics YOLO Oriented Bounding Boxes 1.0", "obb", "Oriented boxes",
         "dataset.format_obb",
     ),
+    DatasetFormat("Ultralytics YOLO Pose 1.0", "pose", "Pose", "dataset.format_pose"),
+    DatasetFormat("Ultralytics YOLO Classification 1.0", "classify", "Classification", "dataset.format_classify"),
 )
 
 # 历史格式名：接口仍接受（旧前端、旧脚本、旧请求记录都可能是它），但不再列进下拉框。
@@ -148,6 +148,7 @@ class ExportResult:
     shape_count: int
     skipped_shapes: int
     split: dict[str, int] = field(default_factory=dict)
+    storage_stats: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -184,6 +185,8 @@ class _LinkStats:
     copied_bytes: int = 0
     first_error: str = ""
     warned: bool = False
+    on_copy: object = None
+    logical_bytes: int = 0
 
     def note(self, src: Path, dst: Path, exc: OSError) -> None:
         self.copied_files += 1
@@ -211,13 +214,19 @@ def _link_or_copy(src: Path, dst: Path, stats: _LinkStats | None = None) -> bool
     就多占一份图片空间。``stats`` 用来把这件「静默退化」变得可见。
     """
     dst.parent.mkdir(parents=True, exist_ok=True)
-    if dst.exists():
-        return True
+    if stats is not None:
+        stats.logical_bytes += src.stat().st_size
     try:
         os.link(src, dst)
         return True
     except OSError as exc:
         try:
+            if stats is not None and not stats.warned and stats.on_copy:
+                stats.on_copy()
+            size = src.stat().st_size
+            free = shutil.disk_usage(dst.parent).free
+            if free < size:
+                raise DatasetError("dataset.space", free=free, size=size)
             shutil.copy2(src, dst)
             if stats is not None:
                 stats.note(src, dst, exc)
@@ -304,8 +313,19 @@ async def _frame_rows(
         else []
     )
 
+    tags = list(await db.scalars(select(LabeledTag).where(LabeledTag.job_id.in_(job_ids)))) if job_ids else []
+    tags_by_frame = {}
+    for tag in tags:
+        tags_by_frame.setdefault((tag.job_id, tag.frame), set()).add(tag.label_id)
+    children = {}
+    for point in shapes:
+        if point.parent_id is not None:
+            children.setdefault(point.parent_id, []).append(point)
     shapes_by_job_frame: dict[tuple[int, int], list[LabeledShape]] = {}
     for s in shapes:
+        if s.parent_id is not None:
+            continue
+        s.keypoints = children.get(s.id, [])
         shapes_by_job_frame.setdefault((s.job_id, s.frame), []).append(s)
 
     jobs_by_task: dict[int, list[Job]] = {}
@@ -336,6 +356,7 @@ async def _frame_rows(
                 "job_id": owner_job.id,
                 "job_ids": [j.id for j in matching],
                 "shapes": merged,
+                "tags": set().union(*(tags_by_frame.get((j.id, asset.frame), set()) for j in matching)),
             }
         )
     return rows
@@ -347,10 +368,12 @@ async def _labels_for(db: AsyncSession, tasks: list[Task]) -> list[Label]:
     condition = Label.task_id.in_(task_ids)
     if project_ids:
         condition = or_(condition, Label.project_id.in_(project_ids))
-    return list(await db.scalars(select(Label).where(condition).order_by(Label.id)))
+    return list(await db.scalars(select(Label).where(condition, Label.parent_id.is_(None)).order_by(Label.id)))
 
 
 def _box_from_shape(shape: LabeledShape) -> tuple[float, float, float, float] | None:
+    if shape.type == "mask":
+        return None  # RLE is decoded by _mask_lines, never treat counts as vertices.
     pts = shape.points or []
     if len(pts) < 4:
         return None
@@ -542,7 +565,67 @@ _SCHEMES = {
     "detect": _detect_line,
     "segment": _yolo_seg_line,
     "obb": _yolo_obb_line,
+    "classify": None,
+    "pose": None,
 }
+
+
+def _mask_lines(points, cls, w, h, scheme, stats):
+    """CVAT Mask uses alternating row-major runs and an inclusive bounding box.
+
+    Like CVAT dataset_manager/formats/yolo.py, convert only at the export boundary.
+    """
+    import cv2
+    import numpy as np
+
+    if not points or len(points) < 5 or any(
+        type(v) not in (int, float) or not 0 <= v <= 2**31 - 1 or int(v) != v for v in points
+    ):
+        raise ValueError("RLE")
+    *runs, left, top, right, bottom = map(int, points)
+    if not (0 <= left <= right < w and 0 <= top <= bottom < h):
+        raise ValueError("bbox")
+    width, height = right - left + 1, bottom - top + 1
+    size = width * height
+    if size > 100_000_000:
+        raise ValueError("mask > 100 MP")
+    if runs == [0] and not any((left, top, right, bottom)):
+        return [], "empty_mask"
+    if sum(runs) != size or 0 in runs[1:-1]:
+        raise ValueError("RLE length")
+    mask = np.repeat(np.arange(len(runs), dtype=np.uint8) % 2, runs).reshape(height, width)
+    x, y, bw, bh = cv2.boundingRect(mask)
+    if not bw:
+        return [], "empty_mask"
+    if scheme == "detect":
+        x, y = x + left, y + top
+        return [_yolo_line((x, y, x + bw, y + bh), cls, w, h)], None
+
+    contours, hierarchy = cv2.findContours(
+        mask, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE, offset=(left, top)
+    )
+    valid = []
+    for contour, parent in zip(contours, hierarchy[0, :, 3], strict=True):
+        if parent >= 0:
+            if scheme == "segment":
+                stats["holes_lost"] += 1
+        elif len(contour) < 3 or not cv2.contourArea(contour):
+            stats["degenerate_contours"] += 1
+        else:
+            valid.append(contour)
+    if not valid:
+        return [], "degenerate_mask"
+    if scheme == "obb":
+        rect = cv2.minAreaRect(np.concatenate(valid))
+        valid = [cv2.boxPoints(rect)]
+    else:
+        stats["extra_contours"] += len(valid) - 1
+    lines = []
+    for contour in valid:
+        vertices = contour.reshape(-1, 2).astype(float)
+        coords = np.clip(vertices / [w, h], 0, 1).ravel()
+        lines.append(f"{cls} " + " ".join(f"{n:.6f}" for n in coords))
+    return lines, None
 
 
 def _pick_val_indices(frame_classes: list[set[int]], val_ratio: float) -> set[int]:
@@ -560,6 +643,32 @@ def _pick_val_indices(frame_classes: list[set[int]], val_ratio: float) -> set[in
     return selected
 
 
+def _classification_split(prepared, classes, ratio, training):
+    import hashlib
+    import random
+    groups = {}
+    owners = {}
+    for index, (row, path, _, _, lines) in enumerate(prepared):
+        digest = getattr(row["asset"], "sha256", None)
+        if not digest:
+            with path.open("rb") as source:
+                digest = hashlib.file_digest(source, "sha256").hexdigest()
+        cls = int(lines[0])
+        if owners.setdefault(digest, cls) != cls:
+            raise DatasetError("dataset.cls_conflict", task=row["task_id"], frame=row["frame"])
+        groups.setdefault(cls, {}).setdefault(digest, []).append(index)
+    validation = set()
+    for cls, samples in groups.items():
+        if training and len(samples) < 2:
+            raise DatasetError("dataset.cls_samples", name=classes[cls])
+        ids = sorted(samples)
+        random.Random(42).shuffle(ids)
+        count = min(len(ids) - 1, max(1, round(len(ids) * ratio))) if training or ratio else 0
+        for digest in ids[:count]:
+            validation.update(samples[digest])
+    return validation
+
+
 async def export_dataset(
     db: AsyncSession,
     *,
@@ -574,6 +683,7 @@ async def export_dataset(
     build_archive: bool = True,
     training_dir: Path | None = None,
     stop=None,
+    on_copy=None,
 ) -> ExportResult:
     """导出数据集。
 
@@ -598,6 +708,18 @@ async def export_dataset(
         raise DatasetError("dataset.no_exportable_frames")
 
     labels = await _labels_for(db, tasks)
+    pose = None
+    if scheme == "pose":
+        from app.services.skeleton import pose_schema
+        labels = [lb for lb in labels if lb.type == "skeleton"]
+        pose = await pose_schema(db, labels)
+    if scheme == "classify":
+        used = set().union(*(r["tags"] for r in rows))
+        labels = [lb for lb in labels if lb.id in used and lb.type in ("any", "tag")]
+        if not labels:
+            raise DatasetError("training.no_annotations")
+    if scheme not in ("pose","classify"):
+        labels = [lb for lb in labels if lb.type not in ("skeleton","tag")]
     classes = [lb.name for lb in labels]
     label_index = {lb.id: idx for idx, lb in enumerate(labels)}
 
@@ -605,13 +727,15 @@ async def export_dataset(
         return SimpleNamespace(**{k:v for k,v in vars(obj).items() if not k.startswith("_")})
     for row in rows:
         row["asset"]=snapshot(row["asset"])
-        row["shapes"]=[snapshot(x) for x in row["shapes"]]
+        row["shapes"]=[snapshot(x) for x in row["shapes"] if (x.type == "skeleton") == (scheme == "pose")]
+        for shape in row["shapes"]:
+            shape.keypoints = [snapshot(pt) for pt in getattr(shape, "keypoints", [])]
     return await offload(exports,_write_export,rows,classes,label_index,source_type,source_id,
-                         source_name,scheme,format_name,filename,val_ratio,include_empty,save_images,build_archive,training_dir,stop)
+                         source_name,scheme,format_name,filename,val_ratio,include_empty,save_images,build_archive,training_dir,stop,on_copy,pose)
 
 
 def _write_export(rows,classes,label_index,source_type,source_id,source_name,scheme,format_name,
-                  filename,val_ratio,include_empty,save_images,build_archive,training_dir=None,stop=None):
+                  filename,val_ratio,include_empty,save_images,build_archive,training_dir=None,stop=None,on_copy=None,pose=None):
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
     slug = f"yolo_{source_type}_{source_id}_{stamp}"
     import hashlib
@@ -625,10 +749,15 @@ def _write_export(rows,classes,label_index,source_type,source_id,source_name,sch
     # 多任务项目必须把 task{id} 放进文件名而不是子目录：ultralytics 只会按 data.yaml
     # 的 images/train、images/val 找图，写成 images/task{id}/... 会直接报 images not found。
     used_paths: set[tuple[str, str]] = set()
-    link_stats = _LinkStats()
+    link_stats = _LinkStats(on_copy=on_copy)
+    classification = scheme == "classify"
+    folders = [f"{i:06d}" for i in range(len(classes))]
+    annotation_bytes = 0
     manifest_frames: list[dict] = []
     shape_count = 0
     skipped_shapes = 0
+    conversion = dict(instances=0, converted=0, extra_contours=0, holes_lost=0,
+                      degenerate_contours=0, skipped_by_reason={})
     split_count = {"train": 0, "val": 0}
     written: list[Path] = []
 
@@ -640,8 +769,22 @@ def _write_export(rows,classes,label_index,source_type,source_id,source_name,sch
         check_stop(index)
         asset: Asset = row["asset"]
         src = storage.resolve_path(asset.rel_path)
-        if not src.exists():
+        if classification and not row.get("tags"):
+            skipped_shapes += 1
             continue
+        if not src.is_file():
+            raise DatasetError("dataset.image_failed", task=row["task_id"], frame=row["frame"])
+        if training_dir:
+            try:
+                with Image.open(src) as image:
+                    image.load()
+                if src.suffix.lower() in (".jpg", ".jpeg"):
+                    with src.open("rb") as stream:
+                        stream.seek(-2, 2)
+                        if stream.read() != bytes((255, 217)):
+                            raise OSError("Incomplete JPEG")
+            except (OSError, ValueError) as exc:
+                raise DatasetError("dataset.image_failed", task=row["task_id"], frame=row["frame"]) from exc
         w, h = asset.width, asset.height
         if not (w and h):
             try:
@@ -651,27 +794,57 @@ def _write_export(rows,classes,label_index,source_type,source_id,source_name,sch
                 continue
         lines = []
         present: set[int] = set()
-        for shape in row["shapes"]:
+        if classification:
+            present = {label_index[x] for x in row.get("tags", ()) if x in label_index}
+            if not present:
+                skipped_shapes += 1
+                continue
+            if len(present) > 1:
+                raise DatasetError("dataset.cls_conflict", task=row["task_id"], frame=row["frame"])
+            lines = [str(next(iter(present)))]
+            conversion["instances"] += 1
+            conversion["converted"] += 1
+        for shape in ([] if classification else row["shapes"]):
+            conversion["instances"] += 1
             cls = label_index.get(shape.label_id)
             if cls is None or shape.outside:
+                output, reason = [], "outside" if shape.outside else "unknown_label"
+            elif scheme == "pose":
+                from app.services.skeleton import pose_line
+                output = [pose_line(shape, cls, w, h, pose, row)]
+                reason = ""
+            elif shape.type == "mask":
+                try:
+                    output, reason = _mask_lines(shape.points, cls, w, h, scheme, conversion)
+                except ValueError as exc:
+                    raise DatasetError("dataset.invalid_mask", task=row["task_id"], frame=row["frame"],
+                                       shape=getattr(shape, "id", "?"), reason=str(exc)) from exc
+            else:
+                line = line_for(shape, cls, w, h)
+                output, reason = ([line] if line else []), "unsupported_or_degenerate"
+            if not output:
                 skipped_shapes += 1
+                reasons = conversion["skipped_by_reason"]
+                reasons[reason] = reasons.get(reason, 0) + 1
                 continue
-            line = line_for(shape, cls, w, h)
-            if line is None:
-                skipped_shapes += 1
-                continue
-            lines.append(line)
+            conversion["converted"] += 1
+            lines.extend(output)
             present.add(cls)
+        if not lines and any(not shape.outside for shape in row["shapes"]):
+            raise DatasetError("dataset.conversion_failed", task=row["task_id"], frame=row["frame"], scheme=scheme)
         if lines or include_empty:
             prepared.append((row, src, w, h, lines))
             frame_classes.append(present)
 
     if not prepared:
         raise DatasetError("dataset.exported_nothing" if include_empty else "training.no_annotations")
-    (export_dir / "images").mkdir(parents=True, exist_ok=True)
-    (export_dir / "labels").mkdir(parents=True, exist_ok=True)
+    export_dir.mkdir(parents=True, exist_ok=True)
+    if not classification:
+        (export_dir / "images").mkdir(exist_ok=True)
+        (export_dir / "labels").mkdir(exist_ok=True)
     class_counts = [{"train": 0, "val": 0} for _ in classes]
-    val_indices = _pick_val_indices(frame_classes, val_ratio)
+    val_indices = (_classification_split(prepared, classes, val_ratio, bool(training_dir))
+                   if classification else _pick_val_indices(frame_classes, val_ratio))
     for idx, (row, src, w, h, lines) in enumerate(prepared):
         check_stop(idx)
         asset = row["asset"]
@@ -689,18 +862,22 @@ def _write_export(rows,classes,label_index,source_type,source_id,source_name,sch
             key = (split, Path(rel_name).stem.casefold())
         used_paths.add(key)
 
-        img_rel = Path(split) / rel_name
+        img_rel = (Path(split) / folders[int(lines[0])] / rel_name if classification else Path(split) / rel_name)
         lbl_rel = Path(split) / f"{Path(rel_name).stem}.txt"
-        img_dst = export_dir / "images" / img_rel
+        img_dst = (export_dir if classification else export_dir / "images") / img_rel
         lbl_dst = export_dir / "labels" / lbl_rel
-        if not _link_or_copy(src, img_dst, link_stats):
-            continue
+        try:
+            if not _link_or_copy(src, img_dst, link_stats):
+                raise OSError("copy failed")
+        except OSError as exc:
+            raise DatasetError("dataset.image_failed", task=row["task_id"], frame=row["frame"]) from exc
         written.append(img_dst)
 
         shape_count += len(lines)
 
-        lbl_dst.parent.mkdir(parents=True, exist_ok=True)
-        _write_lines(lbl_dst, lines)
+        if not classification:
+            _write_lines(lbl_dst, lines)
+            annotation_bytes += lbl_dst.stat().st_size
         split_count[split] += 1
         for cls in frame_classes[idx]:
             class_counts[cls][split] += 1
@@ -712,13 +889,13 @@ def _write_export(rows,classes,label_index,source_type,source_id,source_name,sch
                 "frame": row["frame"],
                 "original_name": asset.name,
                 "image": str(img_rel).replace("\\", "/"),
-                "label": str(lbl_rel).replace("\\", "/"),
+                "label": classes[int(lines[0])] if classification else lbl_rel.as_posix(),
                 "split": split,
                 "width": w,
                 "height": h,
                 "boxes": len(lines),
                 "sha256": getattr(asset, "sha256", None),
-                "annotation_sha256": hashlib.sha256(lbl_dst.read_bytes()).hexdigest(),
+                "annotation_sha256": hashlib.sha256(lines[0].encode() if classification else lbl_dst.read_bytes()).hexdigest(),
             }
         )
 
@@ -729,53 +906,71 @@ def _write_export(rows,classes,label_index,source_type,source_id,source_name,sch
     # 没有可独立验证的正样本时，兼容 Ultralytics 对 val 路径的要求。
     val_split = "images/val" if split_count["val"] else "images/train"
 
-    _write_yaml(
-        export_dir / "data.yaml",
-        [
-            # 不写 path：ultralytics 会以 data.yaml 所在目录为根，
-            # 这样压缩包换台机器解压也能直接训练（绝对路径只会指向本机）。
-            f"train: {_yaml_str('images/train')}",
-            f"val: {_yaml_str(val_split)}",
-            f"nc: {len(classes)}",
-            "names:",
-            *[f"  {i}: {_yaml_str(name)}" for i, name in enumerate(classes)],
-        ],
-    )
-    (export_dir / "classes.txt").write_text(
-        "\n".join(classes) + ("\n" if classes else ""), encoding="utf-8", newline="\n"
-    )
-    # 包里只有 txt 时，用户最容易卡在「图片在哪」。放一份短说明，比在几百行
-    # README 里找他该用哪个 data 参数靠谱。
-    (export_dir / "README.txt").write_text(
-        "\n".join(
+    if classification:
+        mapping = dict(zip(folders, classes, strict=True))
+        (export_dir / "labels.json").write_text(json.dumps(mapping, ensure_ascii=False), "utf8")
+        # Ultralytics check_cls_dataset uses this mapping to restore original class names.
+        (export_dir / ".ndjson.yaml").write_text(yaml.safe_dump({"names": dict(enumerate(classes))}, allow_unicode=True), "utf8")
+        for subset, count in split_count.items():
+            if count:
+                (export_dir / subset / "labels.json").write_text(json.dumps({
+                    x["image"].split("/", 1)[1]: {"id": x["original_name"], "label": x["label"]}
+                    for x in manifest_frames if x["split"] == subset}, ensure_ascii=False), "utf8")
+    else:
+        _write_yaml(
+            export_dir / "data.yaml",
             [
-                "AIHUB dataset export",
-                "",
-                f"Format: {format_name or DEFAULT_FORMAT.name}",
-                f"Images: {image_count}  Labels: {shape_count}"
-                + (f"  Skipped: {skipped_shapes}" if skipped_shapes else ""),
-                "",
-                "This archive contains annotations only (data.yaml / classes.txt /",
-                "labels/** / manifest.json). The images are not packed: they stay in",
-                "AIHUB's content-addressed store, hard-linked from the dataset folder",
-                "on the server that produced it.",
-                "",
-                "Note: a *training* run re-exports this same layout and deletes the",
-                "folder as soon as the run reaches a final state (weights and logs stay",
-                "in runs/run_<id>/). Manual export folders expire with their downloads. Before",
-                "expiry you can train from the folder directly:",
-                "",
-                "  yolo train data=<absolute path of this folder>/data.yaml",
-                "",
-                "data.yaml uses relative paths (train: images/train), so it also works",
-                "if you unpack this archive next to an images/ folder.",
-                "",
-            ]
-        ),
-        encoding="utf-8",
-        newline="\n",
-    )
+                # 不写 path：ultralytics 会以 data.yaml 所在目录为根，
+                # 这样压缩包换台机器解压也能直接训练（绝对路径只会指向本机）。
+                f"train: {_yaml_str('images/train')}",
+                f"val: {_yaml_str(val_split)}",
+                f"nc: {len(classes)}",
+                "names:",
+                *[f"  {i}: {_yaml_str(name)}" for i, name in enumerate(classes)],
+            ],
+        )
+        (export_dir / "classes.txt").write_text(
+            "\n".join(classes) + ("\n" if classes else ""), encoding="utf-8", newline="\n"
+        )
+        # 包里只有 txt 时，用户最容易卡在「图片在哪」。放一份短说明，比在几百行
+        # README 里找他该用哪个 data 参数靠谱。
+        (export_dir / "README.txt").write_text(
+            "\n".join(
+                [
+                    "AIHUB dataset export",
+                    "",
+                    f"Format: {format_name or DEFAULT_FORMAT.name}",
+                    f"Images: {image_count}  Labels: {shape_count}"
+                    + (f"  Skipped: {skipped_shapes}" if skipped_shapes else ""),
+                    "",
+                    "This archive contains annotations only (data.yaml / classes.txt /",
+                    "labels/** / manifest.json). The images are not packed: they stay in",
+                    "AIHUB's content-addressed store, hard-linked from the dataset folder",
+                    "on the server that produced it.",
+                    "",
+                    "Note: a *training* run re-exports this same layout and deletes the",
+                    "folder as soon as the run reaches a final state (weights and logs stay",
+                    "in runs/run_<id>/). Manual export folders expire with their downloads. Before",
+                    "expiry you can train from the folder directly:",
+                    "",
+                    "  yolo train data=<absolute path of this folder>/data.yaml",
+                    "",
+                    "data.yaml uses relative paths (train: images/train), so it also works",
+                    "if you unpack this archive next to an images/ folder.",
+                    "",
+                ]
+            ),
+            encoding="utf-8",
+            newline="\n",
+        )
 
+        if pose:
+            with (export_dir / "data.yaml").open("a", encoding="utf8") as f:
+                yaml.safe_dump(pose["yaml"], f, allow_unicode=True)
+    stats = dict(image_count=image_count, linked_images=image_count-link_stats.copied_files,
+                 copied_images=link_stats.copied_files, logical_image_bytes=link_stats.logical_bytes,
+                 copied_image_bytes=link_stats.copied_bytes, annotation_bytes=annotation_bytes,
+                 metadata_bytes=0)
     manifest = {
         "format": format_name or next(item.name for item in FORMATS if item.scheme == scheme),
         "scheme": scheme,
@@ -787,6 +982,8 @@ def _write_export(rows,classes,label_index,source_type,source_id,source_name,sch
             "images": image_count,
             "boxes": shape_count,
             "skipped_shapes": skipped_shapes,
+            "conversion": {**conversion, "output_lines": shape_count,
+                           "output_contours": shape_count if scheme == "segment" else 0},
             "split": split_count,
             # 验证集占比与抽样方式，出问题时能一眼看出这份数据集是怎么分出来的
             "val_ratio": val_ratio,
@@ -796,14 +993,21 @@ def _write_export(rows,classes,label_index,source_type,source_id,source_name,sch
         },
         "warnings": (
             [translate("dataset.export_warning_shapes")]
-            if skipped_shapes
+            if skipped_shapes or conversion["degenerate_contours"]
             else []
-        ),
+        ) + ([translate("dataset.mask_holes", count=conversion["holes_lost"])] if conversion["holes_lost"] else []),
         "frames": manifest_frames,
     }
-    (export_dir / "manifest.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    manifest["stats"]["storage"] = stats
+    overhead = sum(path.stat().st_size for path in export_dir.glob("*") if path.is_file())
+    if classification:
+        stats["annotation_bytes"] = sum(path.stat().st_size for path in export_dir.glob("*/labels.json"))
+    for _ in range(5):
+        raw = json.dumps(manifest, ensure_ascii=False, indent=2).encode()
+        if stats["metadata_bytes"] == overhead + len(raw):
+            break
+        stats["metadata_bytes"] = overhead + len(raw)
+    (export_dir / "manifest.json").write_bytes(raw)
 
     zip_name = _safe_name(filename or f"{slug}.zip", f"{slug}.zip")
     if not zip_name.lower().endswith(".zip"):
@@ -816,7 +1020,7 @@ def _write_export(rows,classes,label_index,source_type,source_id,source_name,sch
                 if not file.is_file():
                     continue
                 rel = file.relative_to(export_dir)
-                if not save_images and rel.parts[0] == "images":
+                if not save_images and (rel.parts[0] == "images" or file.suffix.lower() in IMAGE_EXTS):
                     continue
                 compress = zipfile.ZIP_STORED if file.suffix.lower() in IMAGE_EXTS else zipfile.ZIP_DEFLATED
                 zf.write(file, rel.as_posix(), compress_type=compress)
@@ -842,6 +1046,7 @@ def _write_export(rows,classes,label_index,source_type,source_id,source_name,sch
         shape_count=shape_count,
         skipped_shapes=skipped_shapes,
         split=split_count,
+        storage_stats=stats,
     )
 
 
@@ -915,7 +1120,7 @@ def _parsed_shapes(*args):
 
 
 def _read_shapes(
-    path: Path, scheme: str, label_ids: dict[int, int], width: int, height: int
+    path: Path, scheme: str, label_ids: dict[int, int], width: int, height: int, pose=None
 ):
     """四点分割与 OBB 字段数相同，必须按所选格式解释。"""
     for number, line in enumerate(path.read_bytes().splitlines(), 1):
@@ -924,6 +1129,9 @@ def _read_shapes(
             continue
         try:
             label_id = label_ids[int(fields[0].removeprefix(b"\xef\xbb\xbf"))]
+            if scheme=="pose":
+                yield _pose_record(label_id,fields[1:],width,height,pose)
+                continue
             # CVAT 允许行末有整数轨迹 ID。图片标注仅保存单帧几何。
             if len(fields) % 2 == 0:
                 int(fields.pop())
@@ -990,6 +1198,80 @@ def _label_for_image(
     return matches[0] if matches else None
 
 
+def _cls_info(work, images):
+    try:
+        meta = work / "labels.json"
+        mapping = json.loads(meta.read_text("utf8")) if meta.exists() else {}
+        directories = sorted({img.parent.name for img in images})
+        names = {i:mapping.get(name,name) for i,name in enumerate(directories)}
+        if len(set(names.values()))!=len(names) or any(not isinstance(x,str) or not 0<len(x)<=64 for x in names.values()):
+            raise ValueError
+        return names,{name:i for i,name in enumerate(directories)}
+    except (TypeError,ValueError,AttributeError) as exc:
+        raise DatasetError("dataset.invalid_names",name="labels.json") from exc
+
+
+async def _pose_info(db,work,names,label_ids,new_ids):
+    from app.services import skeleton
+    try:
+        path = next(work.rglob("data.yaml"))
+        meta = yaml.safe_load(path.read_text("utf8"))
+        n,d=meta["kpt_shape"]
+        if type(n) is not int or not 0<n<=512 or d not in (2,3):
+            raise ValueError
+        info={}
+        for i,lid in label_ids.items():
+            label=await db.get(Label,lid)
+            custom=meta.get("aihub_skeletons",{}).get(i,{})
+            kpts=meta.get("kpt_names",{}).get(i)
+            if not kpts:
+                kpts=skeleton.COCO if n==17 and names.get(i)=="person" and meta.get("flip_idx")==skeleton.FLIP else [f"point_{j+1}" for j in range(n)]
+            if lid in new_ids:
+                await skeleton.define(db,label,{"sublabels":[{"name":x} for x in kpts],
+                    "flip_idx":meta.get("flip_idx"), **custom})
+            else:
+                await skeleton.hydrate(db,[label])
+            if label.type!="skeleton" or len(label.sublabels)!=n or [x.name for x in label.sublabels]!=kpts:
+                raise DatasetError("dataset.pose",name=label.name)
+            info[lid]=([x.id for x in label.sublabels],d)
+        return info
+    except (StopIteration,KeyError,AttributeError,TypeError,ValueError,yaml.YAMLError) as exc:
+        raise DatasetError("dataset.pose",name="data.yaml") from exc
+
+
+def _pose_record(lid, fields, width, height, info):
+    ids,d=info[lid]
+    vals=list(map(float,fields))
+    if len(vals)!=4+d*len(ids) or not all(0<=v<=1 for v in vals[:4]) or min(vals[2:4])<=0:
+        raise ValueError
+    elements=[]
+    for i,point_id in enumerate(ids):
+        offset=4+i*d
+        x,y=vals[offset:offset+2]
+        v=vals[offset+2] if d==3 else 2
+        if v not in (0,1,2) or not(0<=x<=1 and 0<=y<=1):
+            raise ValueError
+        elements.append(dict(label_id=point_id,type="points",points=[x*width,y*height] if v else [0,0],
+                             outside=v==0,occluded=v==1,source="file"))
+    if all(pt["outside"] for pt in elements):
+        raise ValueError
+    return dict(type="skeleton",label_id=lid,points=[],source="file",elements=elements)
+
+
+def _import_shape(job_id,frame,shape):
+    row=LabeledShape(job_id=job_id,frame=frame,**{k:v for k,v in shape.items() if k!="elements"})
+    row.pending_points=shape.get("elements",[])
+    return row
+
+
+async def _insert_annotation(db,row):
+    db.add(row)
+    if getattr(row,"pending_points",None):
+        await db.flush()
+        for pt in row.pending_points:
+            db.add(LabeledShape(job_id=row.job_id,frame=row.frame,parent_id=row.id,**pt))
+
+
 async def import_dataset_zip(
     db: AsyncSession,
     *,
@@ -1028,7 +1310,7 @@ async def import_dataset_zip(
             for txt in label_files:
                 txt_index.setdefault(txt.stem, []).append(txt)
 
-            names = _class_names(work)
+            names = _cls_info(work,images)[0] if scheme=="classify" else _class_names(work)
             if not names:
                 ids = {int(parts[0]) for path in label_files for line in path.read_bytes().splitlines()
                        if (parts := line.split()) and parts[0].isdigit()}
@@ -1046,13 +1328,15 @@ async def import_dataset_zip(
         for idx, name in names.items():
             hit = by_name.get(name)
             if hit is not None:
+                if scheme=="classify" and hit.type not in ("any","tag"):
+                    raise DatasetError("dataset.invalid_names",name=name)
                 label_ids[idx] = hit.id
                 continue
             label = Label(
                 project_id=project.id,
                 name=name[:64],
                 color=_PALETTE[idx % len(_PALETTE)],
-                type="any",
+                type={"pose":"skeleton","classify":"tag"}.get(scheme,"any"),
             )
             db.add(label)
             await db.flush()
@@ -1060,6 +1344,8 @@ async def import_dataset_zip(
             by_name[name] = label
             created_labels.append(name)
 
+        pose=await _pose_info(db,work,names,label_ids,{by_name[x].id for x in created_labels}) if scheme=="pose" else None
+        folders=_cls_info(work,images)[1] if scheme=="classify" else {}
         task_name = _safe_name(Path(filename).stem, "imported-dataset")[:256]
         task = Task(
             project_id=project.id,
@@ -1126,10 +1412,15 @@ async def import_dataset_zip(
                 )
             )
 
+            if scheme=="classify":
+                db.add(LabeledTag(job_id=job.id,frame=frame,label_id=label_ids[folders[image_path.parent.name]],source="file"))
+                shape_total+=1
+                frame+=1
+                continue
             lbl_file = await offload(exports,_label_for_image,image_path, work, txt_index)
             if lbl_file is not None:
-                for shape in await offload(exports,_parsed_shapes,lbl_file,scheme,label_ids,width,height):
-                    db.add(LabeledShape(job_id=job.id, frame=frame, **shape))
+                for shape in await offload(exports,_parsed_shapes,lbl_file,scheme,label_ids,width,height,pose):
+                    await _insert_annotation(db,_import_shape(job.id,frame,shape))
                     shape_total += 1
             frame += 1
 
@@ -1261,7 +1552,7 @@ async def import_annotations_zip(
                 raise DatasetError("dataset.invalid_zip") from exc
 
             label_files = _label_files(work)
-            if not label_files:
+            if not label_files and scheme!="classify":
                 raise DatasetError("dataset.no_label_files")
             names = _class_names(work)
 
@@ -1270,7 +1561,7 @@ async def import_annotations_zip(
         condition = Label.task_id == task.id
         if task.project_id is not None:
             condition = or_(condition, Label.project_id == task.project_id)
-        labels = list(await db.scalars(select(Label).where(condition).order_by(Label.id)))
+        labels = list(await db.scalars(select(Label).where(condition, Label.parent_id.is_(None)).order_by(Label.id)))
         by_name = {lb.name: lb.id for lb in labels}
         if names:
             label_ids = {i: by_name[name] for i, name in names.items() if name in by_name}
@@ -1287,7 +1578,17 @@ async def import_annotations_zip(
         assets_by_frame = {a.frame: a for a in assets}
         snapshots=[SimpleNamespace(**{k:v for k,v in vars(a).items() if not k.startswith("_")}) for a in assets]
         task_id=task.id
-        for txt,frame in await offload(exports,lambda:list(_annotation_pairs(work,snapshots,label_files,task_id))):
+        pose=await _pose_info(db,work,names,label_ids,set()) if scheme=="pose" else None
+        if scheme=="classify":
+            try:
+                frames=json.loads((work/"manifest.json").read_text("utf8"))["frames"]
+                pairs=[(item["label"],item["frame"]) for item in frames if item["task_id"]==task_id and
+                    item["frame"] in assets_by_frame and item["original_name"]==assets_by_frame[item["frame"]].name]
+            except (OSError,ValueError,TypeError,KeyError) as exc:
+                raise DatasetError("dataset.no_frame_match") from exc
+        else:
+            pairs=await offload(exports,lambda:list(_annotation_pairs(work,snapshots,label_files,task_id)))
+        for txt,frame in pairs:
             if frame is None:
                 unmatched += 1
                 continue
@@ -1296,10 +1597,16 @@ async def import_annotations_zip(
                 unmatched += 1
                 continue
             asset = assets_by_frame[frame]
-            for shape in await offload(exports,_parsed_shapes,txt, scheme, label_ids, asset.width, asset.height):
+            if scheme=="classify":
+                if txt not in {lb.name for lb in labels if lb.type in ("any","tag")}:
+                    raise DatasetError("dataset.invalid_names",name=txt)
+                for job in covering:
+                    matched.setdefault(job.id,[]).append(LabeledTag(job_id=job.id,frame=frame,label_id=by_name[txt],source="file"))
+                continue
+            for shape in await offload(exports,_parsed_shapes,txt, scheme, label_ids, asset.width, asset.height,pose):
                 for job in covering:
                     matched.setdefault(job.id, []).append(
-                        LabeledShape(job_id=job.id, frame=frame, **shape)
+                        _import_shape(job.id,frame,shape)
                     )
 
         if not matched:
@@ -1310,13 +1617,13 @@ async def import_annotations_zip(
         for target_job_id, shapes in matched.items():
             frames = sorted({s.frame for s in shapes})
             touched_frames.update(frames)
-            await db.execute(
-                delete(LabeledShape).where(
-                    LabeledShape.job_id == target_job_id, LabeledShape.frame.in_(frames)
-                )
-            )
+            table=LabeledTag if scheme=="classify" else LabeledShape
+            criteria=[table.job_id==target_job_id,table.frame.in_(frames)]
+            if scheme=="pose":
+                criteria.append(table.type=="skeleton")
+            await db.execute(delete(table).where(*criteria))
             for shape in shapes:
-                db.add(shape)
+                await _insert_annotation(db,shape)
             total += len(shapes)
 
             snapshot = await db.scalar(

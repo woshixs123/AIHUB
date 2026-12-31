@@ -1,12 +1,17 @@
 """Run only against an empty disposable benchmark database with migrations applied."""
 
-import asyncio, time, tempfile
+import asyncio
+import tempfile
+import time
 from pathlib import Path
-import httpx, psutil
-from sqlalchemy import event, text
+
+import httpx
+import psutil
 from fastapi import FastAPI
-from app.api.v1 import annotations, trainings, projects
+from sqlalchemy import event, text
+
 from app.api.deps import get_current_user
+from app.api.v1 import annotations, projects, trainings
 from app.core.config import settings
 from app.db.base import engine
 from app.models import User

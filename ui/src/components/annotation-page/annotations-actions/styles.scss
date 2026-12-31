@@ -81,3 +81,11 @@
         }
     }
 }
+
+.cvat-action-runner-action-parameters {
+    max-height: 36vh;
+    overflow: hidden auto;
+    overflow-wrap: anywhere;
+    .cvat-action-runner-action-parameter { flex-wrap: wrap; gap: $grid-unit-size; }
+}
+.cvat-action-runner-info { overflow-wrap: anywhere; }

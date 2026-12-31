@@ -122,15 +122,19 @@ textarea.ant-input.cvat-raw-labels-viewer {
     margin-bottom: $grid-unit-size;
     padding-top: $grid-unit-size;
     padding-bottom: $grid-unit-size;
-    justify-content: center;
+    // Let the toolbar set the minimum row height on narrow forms.
+    &.ant-row {
+        display: grid;
+        grid-template-columns: $grid-unit-size * 6 minmax(0, 1fr);
+        align-items: start;
+    }
 
-    > div:first-child {
-        width: $grid-unit-size * 6;
-        position: absolute;
-        left: 1px;
+    > .cvat-skeleton-configurator-toolbar {
+        padding-left: 1px;
     }
 
     > .ant-alert {
+        grid-column: 1 / -1;
         width: 100%;
     }
 
@@ -196,7 +200,7 @@ textarea.ant-input.cvat-raw-labels-viewer {
     max-width: $grid-unit-size * 75;
     max-height: $grid-unit-size * 75;
     width: 100%;
-    margin-left: $grid-unit-size * 6;
+    justify-self: center;
     position: relative;
 }
 

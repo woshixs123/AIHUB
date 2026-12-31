@@ -68,9 +68,10 @@ async def create_request(payload: dict, db: DbSession, user: CurrentUser) -> dic
             task_id=task_id,
             fun_id=str(fun_id),
             mapping=payload.get("mapping"),
-            polygons=_flag(payload, "conv_mask_to_poly", True),
+            polygons=_flag(payload, "conv_mask_to_poly", False),
             threshold=inference.threshold(payload.get("threshold")),
             cleanup=_flag(payload, "cleanup", False),
+            roi=payload.get("roi"),
         )
     except inference.InferenceError as exc:
         raise api_error_from(exc.status, exc) from exc
@@ -108,7 +109,7 @@ async def cancel_request(request_id: int, db: DbSession, user: CurrentUser) -> N
 
 
 async def _call_detector(db, user, model, payload, disconnected=None):
-    polygons = _flag(payload, "conv_mask_to_poly", True)
+    polygons = _flag(payload, "conv_mask_to_poly", False)
     task_id, frame, job_id = payload.get("task"), payload.get("frame"), payload.get("job")
     if type(task_id) is not int or type(frame) is not int:
         raise api_error(400, "lambda.task_frame_required")
@@ -133,6 +134,9 @@ async def _call_detector(db, user, model, payload, disconnected=None):
         if not labels:
             raise api_error(400, "inference.no_label_match")
         key = Weights.of(model)
+        roi = None
+        if payload.get("roi") is not None:
+            roi = inference.checked_roi(payload.get("roi"), frame, asset.width, asset.height, key.task, payload.get("cleanup"))
         await db.close()
         work = runtime.submit(
             key,
@@ -140,10 +144,11 @@ async def _call_detector(db, user, model, payload, disconnected=None):
             str(path),
             inference.threshold(payload.get("threshold")),
             polygons,
+            *((roi,) if roi else ()),
         )
     detections = await runtime.wait(work, disconnected)
     result = {"shapes": [], "tags": [], "tracks": [], "version": 0}
-    for record in inference.mapped(detections, labels, frame):
+    for record in inference.mapped(detections, labels, frame, key.task, polygons):
         record["group"] = None
         result["shapes" if "type" in record else "tags"].append(record)
     return result
@@ -194,6 +199,12 @@ async def call_function(
     if not image_path.is_file():
         raise api_error(status.HTTP_404_NOT_FOUND, "lambda.image_missing")
 
+    try:
+        roi = None
+        if payload.get("roi") is not None:
+            roi = inference.checked_roi(payload.get("roi"), frame, asset.width, asset.height, cleanup=payload.get("cleanup"))
+    except inference.InferenceError as exc:
+        raise api_error_from(400, exc) from exc
     weights = model.weights_ref
     key = (model.id, task_id, frame, asset.sha256)
     # No more ORM reads. Return the connection before waiting for the GPU.
@@ -208,6 +219,7 @@ async def call_function(
             obj_bbox=payload.get("obj_bbox"),
             pos_points=payload.get("pos_points"),
             neg_points=payload.get("neg_points"),
+            **({"roi": roi} if roi else {}),
         )
     except workers.SamQueueFull as exc:
         raise api_error(status.HTTP_429_TOO_MANY_REQUESTS, "sam.queue_full") from exc

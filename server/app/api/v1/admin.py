@@ -34,6 +34,7 @@ from app.core.i18n import LocalizedError, api_error, api_error_from, label_of, t
 from app.core.password import validate_password
 from app.core.security import hash_password
 from app.models import (
+    Asset,
     AuditLog,
     Job,
     Model,
@@ -102,11 +103,20 @@ async def _counts(db) -> dict[str, int]:
         ("jobs", Job),
         ("models", Model),
         ("trainings", TrainingRun),
+        ("images", Asset),
         ("requests", LongTask),
     )
     columns = []
     for name, model in pairs:
         count = select(func.count()).select_from(model)
+        if model is Asset:
+            # assets has a unique (task_id, frame) constraint. Expand hidden frames once.
+            hidden = select(Task.id.label("task_id"),
+                            func.jsonb_array_elements_text(Task.deleted_frames).label("frame")).subquery()
+            from sqlalchemy import Integer, and_, cast
+            count = count.outerjoin(hidden, and_(hidden.c.task_id == Asset.task_id,
+                                                  cast(hidden.c.frame, Integer) == Asset.frame)
+                                    ).where(hidden.c.task_id.is_(None))
         if model is LongTask:
             count = count.where(~request_ttl.expired_condition(datetime.now(UTC)))
         columns.append(count.scalar_subquery().label(name))

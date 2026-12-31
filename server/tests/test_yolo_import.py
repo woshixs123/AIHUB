@@ -60,7 +60,9 @@ async def api(db_session, tmp_path, monkeypatch):
 async def test_project_polygons_and_background_without_job_completion(api, db_session):
     client, pid = api
     formats = await server.annotation_formats()
-    assert {item["name"] for item in formats["importers"]} == {SEG, DETECT, OBB}
+    assert {item["name"] for item in formats["importers"]} == {
+        SEG, DETECT, OBB, "Ultralytics YOLO Pose 1.0", "Ultralytics YOLO Classification 1.0"
+    }
     response = await client.post(
         f"/projects/{pid}/dataset", params={"format": SEG}, files=sample_zip(QUAD)
     )

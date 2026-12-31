@@ -368,7 +368,10 @@
 .cvat-canvas-context-menu {
     opacity: 0.8;
     position: fixed;
-    width: 300px;
+    width: min(300px, calc(100vw - 16px));
+    box-sizing: border-box;
+    min-width: 0;
+    overflow-x: hidden;
     z-index: 10;
     max-height: 50%;
     overflow-y: auto;
@@ -381,6 +384,10 @@
 }
 
 .cvat-canvas-point-context-menu {
+    max-width: calc(100vw - 16px);
+    max-height: 50vh;
+    overflow: hidden auto;
+    overflow-wrap: anywhere;
     display: grid;
     opacity: 0.6;
     position: fixed;
@@ -648,4 +655,12 @@
     text-overflow: ellipsis;
     direction: rtl;
     unicode-bidi: plaintext;
+}
+
+.cvat-annotation-header-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: $grid-unit-size * 0.5;
+    &:focus-visible { outline: 2px solid currentcolor; }
 }

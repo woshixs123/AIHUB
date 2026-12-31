@@ -22,10 +22,6 @@
 
 from __future__ import annotations
 
-from app.services.workers import lock
-from app.core import request_ttl
-from starlette.concurrency import run_in_threadpool
-
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -33,13 +29,16 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Request, Response, status
 from fastapi.responses import FileResponse
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import CurrentUser, DbSession
+from app.core import request_ttl
 from app.core.config import settings
 from app.core.i18n import api_error, api_error_from, translate
 from app.models import Request as LongTask
 from app.services import backup, uploads
 from app.services.access import get_visible_project, get_visible_task
+from app.services.workers import lock
 
 router = APIRouter(tags=["backup"])
 

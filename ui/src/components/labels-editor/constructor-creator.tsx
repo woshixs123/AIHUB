@@ -14,7 +14,7 @@ interface Props {
     formRef?: React.RefObject<LabelForm>;
     labelNames: string[];
     creatorType: 'basic' | 'skeleton' | 'model';
-    onCreate: (label: LabelOptColor | LabelOptColor[]) => void;
+    onCreate: (label: LabelOptColor) => void;
     onCancel: () => void;
 }
 

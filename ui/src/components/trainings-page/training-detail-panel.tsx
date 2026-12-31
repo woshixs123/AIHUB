@@ -1,7 +1,6 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useInView } from 'react-intersection-observer';
-import Button from 'antd/lib/button';
 import Tabs from 'antd/lib/tabs';
 import Space from 'antd/lib/space';
 import Progress from 'antd/lib/progress';
@@ -34,7 +33,6 @@ export default function TrainingDetailPanel(props: Readonly<Props>): JSX.Element
     const active = isActive(run);
     const [visible, setVisible] = useState(!document.hidden);
     const [tab, setTab] = useState('peaks');
-    const [darkLog, setDarkLog] = useState(false);
     const { ref: tabsRef, inView } = useInView();
     const showCurves = visible && inView && tab === 'curves';
     const showLog = visible && inView && tab === 'log';
@@ -195,8 +193,9 @@ export default function TrainingDetailPanel(props: Readonly<Props>): JSX.Element
         t('Training #{{id}} created on {{date}}', { id: run.id, date });
     const epoch = (run.metrics?.epoch as number | undefined) ?? 0;
     const totalEpochs = (run.metrics?.epochs as number | undefined) ?? run.config.epochs ?? 0;
-    const map50 = run.metrics?.mAP50 as number | undefined;
-    const map5095 = run.metrics?.['mAP50-95'] as number | undefined;
+    const cls = run.config.task === 'classify';
+    const map50 = cls ? run.metrics?.top1 : run.metrics?.mAP50;
+    const map5095 = cls ? run.metrics?.top5 : run.metrics?.['mAP50-95'];
 
     const resources = [
         ['gpu_pct', t('GPU utilization')], ['vram_used', t('GPU memory')],
@@ -206,7 +205,7 @@ export default function TrainingDetailPanel(props: Readonly<Props>): JSX.Element
     const info: [label: string, value: string | JSX.Element, span?: number][] = [
         [t('Project'), run.project_name || (run.project_id ? t('Project #{{id}}', { id: run.project_id }) : '—')],
         [t('Base model'), run.base_model || '—'],
-        [t('Task'), run.config.task === 'segment' ? t('Segment') :
+        [t('Task'), cls ? t('Classification') : run.config.task === 'pose' ? t('Pose estimation') : run.config.task === 'segment' ? t('Segment') :
             run.config.task === 'obb' ? t('Oriented boxes') : t('Detect')],
         [t('Settings'), t('{{epochs}} epochs · {{imgsz}}px · batch {{batch}}', {
             epochs: run.config.epochs ?? '?', imgsz: run.config.imgsz ?? '?', batch: run.config.batch ?? '?',
@@ -218,11 +217,17 @@ export default function TrainingDetailPanel(props: Readonly<Props>): JSX.Element
             frames: run.config.frames ?? '?', classes: run.config.classes?.length ?? '?',
         })],
         [t('Duration'), formatDuration(run.duration_seconds)],
-        ['mAP50', map50 == null ? '—' : Number(map50).toFixed(3)],
-        ['mAP50-95', map5095 == null ? '—' : Number(map5095).toFixed(3)],
+        [cls ? t('Top-1 accuracy') : 'mAP50', map50 == null ? '—' : Number(map50).toFixed(3)],
+        [cls ? t('Top-5 accuracy') : 'mAP50-95', map5095 == null ? '—' : Number(map5095).toFixed(3)],
         [t('Epoch'), t('{{epoch}} / {{epochs}} epochs', { epoch, epochs: totalEpochs || '?' })],
         [t('Classes'), (run.config.classes ?? []).join(', ') || '—'],
     ];
+    const storage = run.config.storage;
+    if (storage?.image_count) {
+        info.push([t('Hard-linked images'), String(storage.linked_images)],
+            [t('Copied images'), String(storage.copied_images)],
+            [t('Additional disk usage'), (storage.copied_image_bytes / 1048576).toFixed(2) + ' MiB']);
+    }
     const args = Object.entries(run.train_args ?? {});
     if (args.length) {
         info.push([t('Advanced parameters'), (
@@ -297,11 +302,6 @@ export default function TrainingDetailPanel(props: Readonly<Props>): JSX.Element
                         type='card'
                         activeKey={tab}
                         onChange={setTab}
-                        tabBarExtraContent={tab === 'log' && (
-                            <Button size='small' onClick={() => setDarkLog((dark) => !dark)}>
-                                {darkLog ? t('Light background') : t('Dark background')}
-                            </Button>
-                        )}
                         items={[{
                             key: 'peaks',
                             label: t('Whole-GPU peaks during training'),
@@ -319,7 +319,7 @@ export default function TrainingDetailPanel(props: Readonly<Props>): JSX.Element
                             label: t('Log'),
                             children: (
                                 <pre
-                                    className={darkLog ? 'cvat-training-log cvat-training-log-dark' : 'cvat-training-log'}
+                                    className='cvat-training-log'
                                     ref={logBox}
                                     onScroll={({ currentTarget: box }) => {
                                         follow.current = box.scrollHeight - box.clientHeight - box.scrollTop < 24;

@@ -49,9 +49,6 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-from app.services.workers import lock, image_locks, offload, exports
-
 import io
 import json
 import re
@@ -60,6 +57,7 @@ import zipfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
 from typing import Any
 
 from PIL import Image
@@ -80,8 +78,9 @@ from app.models import (
     Task,
 )
 from app.models import Request as LongTask  # noqa: F401  仅供类型提示阅读
-from app.services import storage
+from app.services import skeleton, storage
 from app.services.labels import normalize_attribute_values
+from app.services.workers import exports, image_locks, lock, offload
 
 # ``Version.V1``
 BACKUP_VERSION = "1.0"
@@ -169,7 +168,7 @@ _UNSUPPORTED_SUFFIXES = frozenset(
 )
 
 # 需要子标签（skeleton）或三维（cuboid）才能表达的标签类型
-_UNSUPPORTED_LABEL_TYPES = frozenset({"skeleton", "cuboid"})
+_UNSUPPORTED_LABEL_TYPES = frozenset({"cuboid"})
 
 _VIDEO_SUFFIXES = frozenset({".mp4", ".avi", ".mkv", ".mov", ".webm", ".m4v"})
 
@@ -438,7 +437,9 @@ def _label_payload(label: Label, attributes: list[AttributeSpec]) -> dict:
         "name": label.name,
         "color": label.color,
         "type": label.type,
-        # 上游还带 svg / sublabels（skeleton 用），本项目没有 skeleton，省略
+        **({"sublabels":[_label_payload(x,x.attributes) for x in label.sublabels],
+            "svg":skeleton.safe_svg(label.svg,label.sublabels,True),"flip_idx":label.flip_idx}
+            if label.type=="skeleton" else {}),
         "attributes": [
             {
                 "name": attr.name,
@@ -471,6 +472,7 @@ async def _labels_payload(
     for attr in attrs:
         grouped.setdefault(attr.label_id, []).append(attr)
 
+    await skeleton.hydrate(db,labels)
     return [_label_payload(label, grouped.get(label.id, [])) for label in labels]
 
 
@@ -492,6 +494,7 @@ def _shape_payload(shape: LabeledShape, label_names: dict[int, str]) -> dict:
     """对应上游 ``_prepare_shapes`` 输出的字段集合。"""
     return {
         "type": shape.type,
+        **({"elements":[_shape_payload(pt,label_names) for pt in shape.keypoints]} if shape.type=="skeleton" else {}),
         "occluded": shape.occluded,
         "outside": shape.outside,
         "z_order": shape.z_order,
@@ -503,7 +506,7 @@ def _shape_payload(shape: LabeledShape, label_names: dict[int, str]) -> dict:
         "source": shape.source,
         "attributes": [
             {"name": key, "value": value} for key, value in (shape.attributes or {}).items()
-        ],
+        ] if isinstance(shape.attributes, dict) else shape.attributes,
         "score": shape.score,
     }
 
@@ -516,7 +519,7 @@ def _tag_payload(tag: LabeledTag, label_names: dict[int, str]) -> dict:
         "source": tag.source,
         "attributes": [
             {"name": key, "value": value} for key, value in (tag.attributes or {}).items()
-        ],
+        ] if isinstance(tag.attributes,dict) else tag.attributes,
     }
 
 
@@ -602,7 +605,7 @@ async def _task_archive_payload(db: AsyncSession, task: Task) -> tuple[dict, dic
         annotations[str(index)] = {
             "version": 0,
             "tags": [_tag_payload(tag, label_names) for tag in tags],
-            "shapes": [_shape_payload(shape, label_names) for shape in shapes],
+            "shapes": [_shape_payload(shape, label_names) for shape in skeleton.grouped(shapes)],
         }
 
     return manifest, annotations, assets
@@ -751,8 +754,8 @@ async def export_project(
 # ---------------------------------------------------------------------------
 
 # 与 Label.type / LabeledShape.type 的 CHECK 约束保持一致，脏数据直接丢，别让整包失败
-_LABEL_TYPES = {"any", "rectangle", "polygon", "polyline", "points", "ellipse", "mask", "tag"}
-_SHAPE_TYPES = {"rectangle", "polygon", "polyline", "points", "ellipse", "mask"}
+_LABEL_TYPES = {"any", "rectangle", "polygon", "polyline", "points", "ellipse", "mask", "tag", "skeleton"}
+_SHAPE_TYPES = {"rectangle", "polygon", "polyline", "points", "ellipse", "mask", "skeleton"}
 _SOURCES = {"manual", "auto", "semi-auto", "file", "consensus"}
 _JOB_STAGES = {"annotation", "validation", "acceptance"}
 _JOB_STATES = {"new", "in progress", "completed", "rejected"}
@@ -875,6 +878,8 @@ async def _create_labels(
                 )
             )
 
+        if label.type=="skeleton":
+            await skeleton.define(db,label,item)
         name_map[name] = label.id
 
     return name_map
@@ -934,7 +939,7 @@ def _annotation_payloads(annotations: Any) -> list[dict]:
     raise BackupError("backup.annotations_unrecognized")
 
 
-def _import_annotations(
+async def _import_annotations(
     db: AsyncSession,
     jobs: list[Job | None],
     payloads: list[dict],
@@ -946,7 +951,7 @@ def _import_annotations(
     上游把每个 job 的 LabeledDataSerializer 数据整包 ``put_job_data`` 替换；本项目
     一个 job 的标注量有限，直接逐条 INSERT 即可。以下情况跳过该对象并记说明：
     标签名找不到（项目里没有该标签）、帧号越界（备份的 manifest 与标注帧数不一致）、
-    ``tracks``（视频轨道）与 ``elements``（骨架子形状）本系统表达不了。
+    视频轨道不支持。骨架子形状按子标签名称重建。
 
     ``jobs`` 与 ``payloads`` 都必须与 ``task.json`` 的 jobs 等长且顺序一致，
     GT 作业位置传 ``None`` 占位，避免与 annotations 数组错位。
@@ -975,8 +980,21 @@ def _import_annotations(
             if frame < 0 or (frames and frame >= frames):
                 skipped.append(f"帧 {frame} 的 {shape_type}（超出 {frames} 帧范围）")
                 continue
-            if shape.get("elements"):
-                skipped.append(f"帧 {frame} 的 {shape_type} 子形状（骨架/子标签不支持）")
+            if shape_type=="skeleton":
+                parent=await db.get(Label,label_id)
+                if parent.type!="skeleton":
+                    raise BackupError("dataset.pose",name=label_name)
+                await skeleton.hydrate(db,[parent])
+                ids={pt.name:pt.id for pt in parent.sublabels}
+                elements=[{**pt,"label_id":ids.get(pt.get("label")),"frame":frame,"id":None}
+                          for pt in shape.get("elements",[])]
+                from app.api.v1.annotations import _new_shape
+                row=_new_shape(job.id,{**shape,"label_id":label_id,"frame":frame})
+                db.add(row)
+                await db.flush()
+                await skeleton.set_elements(db,row,elements)
+                count+=1
+                continue
 
             group = shape.get("group")
             db.add(
@@ -1187,7 +1205,7 @@ async def import_task(
 
     await db.flush()
 
-    shapes, shape_skipped = _import_annotations(db, job_slots, payloads, label_map, frames)
+    shapes, shape_skipped = await _import_annotations(db, job_slots, payloads, label_map, frames)
     skipped.extend(shape_skipped)
 
     task.size = frames

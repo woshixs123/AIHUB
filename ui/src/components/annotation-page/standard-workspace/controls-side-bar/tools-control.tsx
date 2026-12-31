@@ -41,6 +41,8 @@ import {
     updateAnnotationsAsync,
     createAnnotationsAsync,
 } from 'actions/annotation-actions';
+import RegionInput, { type RegionOfInterest } from 'components/model-runner-modal/region-of-interest-input';
+import ModelSelectorDropdownContent from 'components/model-runner-modal/model-selector-dropdown-content';
 import DetectorRunner, { AnnotateTaskRequestBody } from 'components/model-runner-modal/detector-runner';
 import LabelSelector from 'components/label-selector/label-selector';
 import CVATTooltip from 'components/common/cvat-tooltip';
@@ -61,6 +63,8 @@ interface StateToProps {
     jobInstance: Job;
     isActivated: boolean;
     frame: number;
+    frameWidth: number;
+    frameHeight: number;
     interactors: MLModel[];
     detectors: MLModel[];
     trackers: MLModel[];
@@ -91,7 +95,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
             job: { instance: jobInstance, labels },
             canvas: { instance: canvasInstance, activeControl },
             player: {
-                frame: { number: frame, data: { deleted: frameIsDeleted } },
+                frame: { number: frame, data: { deleted: frameIsDeleted, width: frameWidth, height: frameHeight } },
             },
             annotations: {
                 zLayer: { cur: curZOrder },
@@ -126,7 +130,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
         states,
         canvasInstance: canvasInstance as Canvas,
         jobInstance: jobInstance as Job,
-        frame,
+        frame, frameWidth, frameHeight,
         curZOrder,
         defaultApproxPolyAccuracy,
         toolsBlockerState,
@@ -153,6 +157,12 @@ interface TrackedShape {
 }
 
 interface State {
+    activeTab?: string;
+    toolsPopoverVisible: boolean;
+    interactorRegionOfInterest: RegionOfInterest | null;
+    detectorRegionOfInterest: RegionOfInterest | null;
+    invalidRegion: boolean;
+    regionRevision: number;
     activeInteractor: MLModel | null;
     activeLabelID: number | null;
     activeTracker: MLModel | null;
@@ -244,6 +254,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                 neg_points: number[][];
                 pos_points: number[][];
                 obj_bbox: number[][];
+                roi?: RegionOfInterest;
             };
         } | null;
         closeFetchingMessage: (() => void) | null;
@@ -256,6 +267,11 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
         const supportedTrackers = this.getSupportedTrackers();
 
         this.state = {
+            toolsPopoverVisible: false,
+            interactorRegionOfInterest: null,
+            detectorRegionOfInterest: null,
+            invalidRegion: false,
+            regionRevision: 0,
             convertMasksToPolygons: false,
             startInteractingWithBox: (localStorage.getItem(startWithBoxStorageItem) ?? 'true') === 'true',
             activeInteractor: props.interactors.length ? props.interactors[0] : null,
@@ -308,6 +324,14 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
     }
 
     public componentDidUpdate(prevProps: Props, prevState: State): void {
+        if (this.props.jobInstance.id !== prevProps.jobInstance.id ||
+            (prevProps.isActivated && !this.props.isActivated)) {
+            this.setState((state) => ({
+                interactorRegionOfInterest: null, invalidRegion: false, regionRevision: state.regionRevision + 1,
+                detectorRegionOfInterest: this.props.jobInstance.id === prevProps.jobInstance.id ?
+                    state.detectorRegionOfInterest : null,
+            }));
+        }
         if (this.props.frame !== prevProps.frame || this.props.jobInstance !== prevProps.jobInstance) {
             this.cancelDetection();
         }
@@ -545,6 +569,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
             data: {
                 frame,
                 obj_bbox: boxes,
+                ...(this.state.interactorRegionOfInterest ? { roi: this.state.interactorRegionOfInterest } : {}),
                 pos_points: posPoints,
                 neg_points: negPoints,
             },
@@ -1192,6 +1217,87 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
         );
     }
 
+    private onDrawingChange = (drawing: boolean): void => {
+        this.setState({ toolsPopoverVisible: !drawing });
+    };
+
+    private onToolsOpenChange = (toolsPopoverVisible: boolean): void => {
+        this.setState({ toolsPopoverVisible });
+        if (!toolsPopoverVisible && !this.props.isActivated) {
+            this.setState((state) => ({
+                regionRevision: state.regionRevision + 1,
+                detectorRegionOfInterest: null,
+                interactorRegionOfInterest: null,
+                invalidRegion: false,
+            }));
+        }
+    };
+
+    private renderRegionOfInterestOverlay(): React.ReactPortal | null {
+        const {
+            canvasInstance,
+            frameWidth, frameHeight,
+            isActivated,
+        } = this.props;
+        const {
+            interactorRegionOfInterest, detectorRegionOfInterest, toolsPopoverVisible, mode, activeTab,
+        } = this.state;
+        const attachmentBoard = window.document.getElementById('cvat_canvas_attachment_board');
+        let regionOfInterest = null;
+        if (((activeTab ?? (this.props.interactors.length ? 'interactors' : 'detectors')) === 'interactors' && toolsPopoverVisible) || (isActivated && mode === 'interaction')) {
+            regionOfInterest = interactorRegionOfInterest;
+        } else if ((activeTab ?? (!this.props.interactors.length && 'detectors')) === 'detectors' && toolsPopoverVisible) {
+            regionOfInterest = detectorRegionOfInterest;
+        }
+
+        if (
+            !attachmentBoard ||
+            !Number.isInteger(frameWidth) ||
+            !Number.isInteger(frameHeight) ||
+            !regionOfInterest
+        ) {
+            return null;
+        }
+
+        const { offset } = canvasInstance.geometry;
+        const overlayWidth = frameWidth + offset * 2;
+        const overlayHeight = frameHeight + offset * 2;
+        const overlayROI = {
+            xtl: regionOfInterest[0] + offset,
+            ytl: regionOfInterest[1] + offset,
+            xbr: regionOfInterest[2] + offset,
+            ybr: regionOfInterest[3] + offset,
+        };
+
+        const clipPath = `
+            polygon(
+                evenodd,
+                0 0,
+                ${overlayWidth}px 0,
+                ${overlayWidth}px ${overlayHeight}px,
+                0 ${overlayHeight}px,
+                0 0,
+                ${overlayROI.xtl}px ${overlayROI.ytl}px,
+                ${overlayROI.xbr}px ${overlayROI.ytl}px,
+                ${overlayROI.xbr}px ${overlayROI.ybr}px,
+                ${overlayROI.xtl}px ${overlayROI.ybr}px,
+                ${overlayROI.xtl}px ${overlayROI.ytl}px
+            )
+        `;
+
+        return ReactDOM.createPortal(
+            <div
+                className='cvat-automatic-annotation-region-of-interest-overlay'
+                style={{
+                    width: overlayWidth,
+                    height: overlayHeight,
+                    clipPath,
+                }}
+            />,
+            attachmentBoard,
+        );
+    }
+
     private renderInteractorBlock(): JSX.Element {
         const {
             interactors, canvasInstance, labels, onInteractionStart, interactorExtras,
@@ -1233,6 +1339,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                     <Col span={22}>
                         <Select
                             style={{ width: '100%' }}
+                            dropdownRender={(menu) => <ModelSelectorDropdownContent>{menu}</ModelSelectorDropdownContent>}
                             value={activeInteractor?.id}
                             onChange={this.setActiveInteractor}
                         >
@@ -1290,6 +1397,16 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                         </div>
                     )}
                 </div>
+                <RegionInput
+                    key={this.state.regionRevision}
+                    onDrawingChange={this.onDrawingChange}
+                    frameWidth={this.props.frameWidth}
+                    frameHeight={this.props.frameHeight}
+                    canvasInstance={canvasInstance}
+                    onSubmit={(interactorRegionOfInterest, invalidRegion) => (
+                        this.setState({ interactorRegionOfInterest, invalidRegion })
+                    )}
+                />
                 <div className='cvat-tools-interactor-extras'>
                     {renderedInteractorExtras}
                 </div>
@@ -1299,7 +1416,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                             type='primary'
                             loading={fetching}
                             className='cvat-tools-interact-button'
-                            disabled={!activeInteractor || !activeLabelID ||
+                            disabled={this.state.invalidRegion || !activeInteractor || !activeLabelID ||
                                 fetching ||
                                 activeInteractor.version < MIN_SUPPORTED_INTERACTOR_VERSION}
                             onClick={() => {
@@ -1351,6 +1468,13 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
 
         return (
             <DetectorRunner
+                key={jobInstance.id}
+                regionRevision={this.state.regionRevision}
+                onDrawingChange={this.onDrawingChange}
+                canvasInstance={this.props.canvasInstance}
+                frameWidth={this.props.frameWidth}
+                frameHeight={this.props.frameHeight}
+                onRegionChange={(detectorRegionOfInterest) => this.setState({ detectorRegionOfInterest })}
                 busy={this.state.fetching}
                 onModelChange={this.cancelDetection}
                 withCleanup={false}
@@ -1484,6 +1608,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                 <Tabs
                     type='card'
                     tabBarGutter={8}
+                    onChange={(activeTab) => this.setState({ activeTab })}
                     items={items}
                 />
             </div>
@@ -1563,7 +1688,14 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
 
         return showAnyContent ? (
             <>
-                <CustomPopover {...dynamicPopoverProps} placement='right' content={this.renderPopoverContent()}>
+                {this.renderRegionOfInterestOverlay()}
+                <CustomPopover
+                    {...dynamicPopoverProps}
+                    open={this.state.toolsPopoverVisible}
+                    onOpenChange={this.onToolsOpenChange}
+                    placement='right'
+                    content={this.renderPopoverContent()}
+                >
                     <Icon
                         {...dynamicIconProps}
                         component={AIToolsIcon}

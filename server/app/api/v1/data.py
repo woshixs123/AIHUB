@@ -224,7 +224,7 @@ async def upload_images(
         if not isinstance(server_files, list) or not all(isinstance(f, str) for f in server_files):
             raise api_error(400, "data.invalid_options", field="server_files")
         try:
-            from app.services.workers import lock, image_locks, offload, exports
+            from app.services.workers import exports, image_locks, lock, offload
             await lock(db,"image-writers",shared=True,wait=True)
             rows, report = await offload(exports,
                 _ingest,

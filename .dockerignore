@@ -49,3 +49,10 @@ server/.env.local
 # 训练权重 / 模型导出
 **/*.pt
 **/*.onnx
+
+# Build inputs only. Neither runtime configuration nor local test fixtures are needed.
+.env.*
+server/.env.*
+server/tests/
+server/scripts/
+tests/

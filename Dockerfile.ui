@@ -35,9 +35,7 @@ RUN --mount=type=cache,id=aihub-ui-npm,target=/root/.npm,sharing=locked npm ci
 # 前端和三个子包统一检查，跨构建复用 TypeScript 缓存。
 COPY package.json package-lock.json ./
 COPY ui ./ui
-# ui 的 prebuild 会执行 node ../scripts/i18n-check.mjs（相对 /app/ui 解析到 /app/scripts），
-# 所以 scripts/ 必须进镜像；同时 .dockerignore 不能排除它，否则 COPY 找不到源。
-COPY scripts ./scripts
+COPY scripts/i18n-check.mjs ./scripts/
 RUN --mount=type=cache,id=aihub-ui-ts,target=/app/.cache/typescript,sharing=locked npm run build
 
 # ---------------------------------------------------------------- 运行阶段

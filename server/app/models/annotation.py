@@ -20,18 +20,19 @@ from app.db.base import Base, TimestampMixin
 
 
 class LabeledShape(Base):
-    """归一化标注对象（box/polygon/polyline/points/ellipse/mask，图片版去 track/skeleton）。"""
+    """归一化标注对象（box/polygon/polyline/points/ellipse/mask，skeleton）。"""
 
     __tablename__ = "labeled_shapes"
     __table_args__ = (
         CheckConstraint(
-            "type IN ('rectangle', 'polygon', 'polyline', 'points', 'ellipse', 'mask')",
+            "type IN ('rectangle', 'polygon', 'polyline', 'points', 'ellipse', 'mask', 'skeleton')",
             name="ck_shapes_type",
         ),
         CheckConstraint(
             "source IN ('manual', 'auto', 'semi-auto', 'file', 'consensus')",
             name="ck_shapes_source",
         ),
+        Index("uq_shape_point", "parent_id", "label_id", unique=True),
         Index("idx_shapes_job_frame", "job_id", "frame"),
     )
 
@@ -56,7 +57,7 @@ class LabeledShape(Base):
     rotation: Mapped[float] = mapped_column(Float, nullable=False, default=0, server_default="0")
     score: Mapped[float] = mapped_column(Float, nullable=False, default=1, server_default="1")
     parent_id: Mapped[int | None] = mapped_column(
-        BigInteger, ForeignKey("labeled_shapes.id", ondelete="SET NULL")
+        BigInteger, ForeignKey("labeled_shapes.id", ondelete="CASCADE")
     )
 
 

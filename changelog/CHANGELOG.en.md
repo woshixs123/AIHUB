@@ -3,6 +3,26 @@
 AIHUB follows [Semantic Versioning](https://semver.org/).
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.4beta] - 2026-12-31
+
+- Import model labels individually. Already added labels are disabled. Removed the bulk import button and the centered summary message.
+- Adjusted the skeleton toolbar and canvas layout while preserving keypoint order and flip mappings. The Images card now uses a text-only heading like the other dashboard cards.
+
+## [0.1.3beta] - 2026-12-31
+
+- Added image classification and 2D pose import, export and training, skeleton labels, keypoint visibility, a COCO 17-point template and pose auto-annotation.
+- Added project previews, Top-1/Top-5 and pose metrics. Training warns once and automatically copies images if linking fails. Read or copy failures stop preparation.
+- The dashboard counts active images. Back up PostgreSQL before upgrading. Downgrade is blocked while skeleton records exist.
+
+## [0.1.2beta] - 2026-12-31
+
+- Keep native masks by default and validate label mappings against the selected output. Add regions of interest for frame and task inference and protect existing annotations during regional runs.
+- Include masks in segmentation training and dataset exports. Report split contours, lost holes and invalid annotations.
+- Adjust 2D context menus and model controls, localize tracking parameters, and document the license and changelog in OpenAPI.
+- Separate production dependencies, verified weights and application packaging in Docker builds. Reuse verified wheels across equivalent package indexes.
+- Native and Docker deployments now share data directory settings, build proxy options, Python package index settings and application defaults. PyPI is the default index. Legacy native paths remain supported. Self-registration defaults to off.
+- Native Windows deployments use one Nginx worker. Training logs now use a fixed dark background without a theme toggle.
+
 ## [0.1.1beta] - 2026-12-28
 
 - Only project owners and administrators can change or clear project assignments. Assignees can still edit project names and labels. Bulk assignment is disabled if any selected project is ineligible.

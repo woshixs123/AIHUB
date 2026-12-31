@@ -32,7 +32,7 @@ python -c "import secrets;print(secrets.token_urlsafe(48))"
 docker compose up -d --build
 ```
 
-首次构建较久（CUDA 运行库、torch 与内置权重）。
+首次构建需要下载 CUDA 运行库、torch 与内置权重。后续可以继续使用上面的命令，也可先执行 `docker compose build server ui`，再执行 `docker compose up -d`。只执行 build 不会切换运行中的容器。
 
 **3. 创建管理员**
 
@@ -90,12 +90,16 @@ Nginx 直接托管 `ui/dist`，运行配置、日志和 PID 位于 `.cache/nativ
 | 项 | 说明 |
 |---|---|
 | 访问地址 | AIHUB_PUBLIC_IP 只用于显示，留空时原生运行自动探测。AIHUB_PUBLIC_PORT 控制 原生 Nginx 监听或 Docker 映射，默认 8080 |
-| 数据目录 | Docker：`AIHUB_DATA_DIR=./server/data`、`AIHUB_SHARE_DIR=./server/share`，备份即拷目录；原生：`DATA_ROOT=./data`、`SHARE_ROOT=./share`（以 `server/` 为基准） |
+| 数据目录 | 两种部署均使用 `AIHUB_DATA_DIR=./server/data`、`AIHUB_SHARE_DIR=./server/share`，相对仓库根目录解析。原生旧配置 `DATA_ROOT`、`SHARE_ROOT` 仍相对 `server/` 解析，新变量优先 |
 | 数据库 | Docker：trust 免密，不发布 5432；数据在 named volume，`docker compose down -v` 会清库，备份用 `pg_dump`；原生：`DATABASE_URL` 指向本机 PostgreSQL |
-| 构建代理 | 拉不到 GitHub 权重时填 `BUILD_HTTP_PROXY`；pip 源由 `UV_INDEX` 控制（两者只作用于 Docker 构建） |
+| Python 源 | 默认官方 PyPI，可设置 `UV_INDEX` 切换。torch 和 torchvision 使用单独的 PyTorch cu130 源 |
+| 构建代理 | `BUILD_HTTP_PROXY` 可选。原生示例为 `http://127.0.0.1:7890`，Docker Desktop 示例为 `http://host.docker.internal:7890`。仅使用代理时保持 `UV_INDEX` 注释 |
+| 业务设置 | 注册、上传、缓存、时区和训练保留策略使用相同的变量与默认值。未配置时关闭自助注册，`AIHUB_WORKERS` 需为 1 |
 | 旧数据迁移 | 独立 postgres 容器，与宿主库无关：宿主 `pg_dump` → `docker compose exec -T db psql` |
 
-`AIHUB_HOST` 与 `AIHUB_PORT` 控制后端监听，启动器自动生成 Nginx 代理配置。数据库地址、端口和库名在 `DATABASE_URL` 中设置，数据库物理目录由 PostgreSQL 服务管理。
+原生部署由 `run.py` 启动。`NGINX_HOME` 指向 Nginx 安装目录，`AIHUB_HOST` 和 `AIHUB_PORT` 控制后端监听，`DATABASE_URL` 指向本机或外部 PostgreSQL。Compose 通过服务名 `server:8091`、`db:5432` 通信，宿主机只发布 UI 端口，Nginx 随 UI 镜像提供。
+
+`run.py` 只把构建代理传给 uv 同步和 npm 安装、构建。手动 `aihub fetch-builtin` 也会读取代理。应用运行时不会自动启用该构建代理。原生换源时在临时目录重新解析并核对包名和版本，保留仓库锁文件。已有 `.env` 不会随模板更新，升级时按需补齐选项。旧的自定义数据目录请先核对路径再切换，新设置下训练、数据集、模型、封面、标注指南和品牌文件默认跟随数据根目录。
 
 ## 内置模型
 
@@ -125,11 +129,45 @@ docker compose down -v                 # 停止并清空数据库
 
 磁盘回收：训练进入终态后自动清理导出目录，图片按引用回收；孤儿可用 `aihub prune` 处理（默认只预览，`--apply` 才删）。
 
+### 自动标注与分割导出
+
+在任务或标注工作台选择 yolo11n-seg.pt 后，同名掩码标签默认输出可用画笔编辑的 Mask。需要多边形时启用转换，混合类型任务请先核对跳过的映射。用户删除的映射不会因转换开关恢复，切换模型会重新匹配。
+
+感兴趣区域以原图像素填写左上角 x、y 和宽高，接口使用左上角和右下角坐标，右、下边界不包含在内。工作台还可以框选，SAM 提示点和框须位于区域内。清空即恢复整图。整任务对所有有效帧使用同一像素范围，超出任一帧边界时拒绝启动。局部识别禁止清理已有标注。分类模型不支持此功能。
+
+YOLO 分割导出和训练使用同一转换逻辑。Mask 仅在导出时解码，各有效外轮廓单独生成一行。YOLO 平面多边形无法保留孔洞。请查看 manifest.json 的 stats.conversion 和 warnings，核对实例数、拆分、孔洞及跳过原因。损坏的 Mask 或非空标注整帧转换失败会停止导出。真实背景图仍由 include_empty 控制。
+
+### 接口检查说明
+
+许可证和分语言的分页更新日志均纳入 OpenAPI。接口检查仍会列出四条训练路径。训练详情通过动态拼接路径调用日志续读 <code>/log/tail</code> 和实时事件流 <code>/logs/stream</code>，静态检查无法完整识别。<code>/log</code> 提供纯文本日志，<code>POST /export</code> 保留 ONNX 导出兼容接口，当前前端通过 <code>GET /onnx</code> 下载。
+
+### 0.1.4beta 训练与升级
+
+升级前请备份 PostgreSQL 和数据目录。在维护窗口使用原生入口执行正常初始化迁移，或在 server 目录中使用项目虚拟环境执行 `python -m alembic upgrade head`。迁移 `d13000000008` 扩展标签与标注类型，保存骨架定义并级联删除关键点。存在骨架记录时迁移会拒绝降级，回退时应恢复升级前的一致备份。
+
+| 训练任务 | 数据来源 | 结果 |
+|---|---|---|
+| Detect | 矩形及可转换几何 | Box mAP |
+| Segment | Mask、Polygon 等有效轮廓 | Mask mAP |
+| OBB | 旋转框及可转换轮廓 | OBB mAP |
+| Classification | 每张图片一个图级 Tag | Top-1、Top-5 |
+| Pose | 二维 Skeleton 和关键点 | Pose 及 Box mAP |
+
+在项目中创建标签并完成标注，再从创建训练页选择对应基座，缺失的基座可按需下载。分类使用 `train/000000/a.jpg`、`val/000000/b.jpg` 等类别目录，`labels.json` 和 `.ndjson.yaml` 保存类别名称。每类至少两张内容不同的图片，同内容分到同一子集。未打 Tag 的图片跳过，不同类别冲突会阻止训练。默认输入尺寸 224。
+
+姿态标注从“添加骨架”进入，可以在画布上自定义关键点，也可以用左侧的 SVG 上传按钮导入 [COCO 17 点模板](docs/coco-17.svg)。标准 COCO 点名和顺序会自动匹配左右翻转关系。自定义骨架可在“JSON 编辑”中设置 `flip_idx`。按子标签顺序写入 `class cx cy w h x1 y1 v1 ...`，坐标归一化，可见、遮挡、缺失分别为 2、1、0。data.yaml 使用 `kpt_shape: [17, 3]` 等实际维度。左右翻转索引从 0 开始并且必须双向对应，缺少映射时禁用翻转。训练要求各类别的点名、点序与翻转关系一致。自定义模型请核对关键点映射。暂不支持视频跟踪、三维或多标签分类训练。
+
+训练临时目录优先使用同卷硬链接。链接失败时右上角警告一次并自动复制受影响的图片，读写失败则停止。详情中的额外容量按复制字节统计，文件管理器列出的逻辑大小可能重复计入硬链接。训练进程退出后回收临时数据集，保留运行记录和清单。后台图片总数按任务帧统计，排除删除帧。
+
 ### Docker 构建缓存
 
-首次切换到新 Dockerfile 时需要重新建立缓存。后续仅升级项目版本或修改业务代码时，BuildKit 可以复用后端依赖、内置权重和前端 `npm ci` 层。构建时只在临时清单中固定项目自身的版本，打包使用真实版本。更换依赖、基础镜像或依赖源后，对应的层会重新构建。
+详见 [镜像更新、逐层缓存和本机对照实验](./docs/Docker构建缓存排查.md)。
 
-uv 和 npm 的包缓存通过 BuildKit 挂载，独立于镜像。安装步骤重新执行时可复用已下载的包，缓存被回收后可能需要重新下载。用以下命令检查依赖步骤是否显示 `CACHED`，并查看磁盘占用。
+首次切换构建方式需要建立新缓存。之后执行原有命令即可。后端使用 uv 对仓库锁文件做离线一致性检查，只导出运行和 train 依赖。只有生产输入、目标平台、基础镜像、安装脚本等相关条件变化或缓存失效，才需要重新安装。构建工具独立固定版本，应用使用真实版本打包。只改代码、版本、Ruff 或 pytest 配置不会改变生产清单。
+
+Docker 使用构建 Secret 读取可选的 Python 下载源 UV_INDEX，留空默认官方 PyPI。代理由 Compose 预定义构建参数传递。切换等价源不会主动刷新已命中的层，缺少兼容且哈希匹配的 wheel 时才从所选源下载。torch 与 torchvision 继续使用官方 cu130 文件。11 个内置权重按来源和 SHA256 独立缓存，原生补齐命令使用相同校验清单。前端保留 npm 安装所需字段、生命周期脚本和锁文件完整性信息，构建阶段恢复真实版本。
+
+用以下命令检查依赖步骤是否显示 `CACHED`，并查看磁盘占用。
 
 ```bash
 docker compose --progress=plain build server

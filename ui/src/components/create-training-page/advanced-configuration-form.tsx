@@ -103,12 +103,21 @@ export const ADVANCED_GROUPS: AdvancedGroup[] = [
             { key: 'fliplr', label: markKey('Flip left-right'), type: 'number', min: 0, max: 1, step: 0.01 },
             { key: 'mosaic', label: markKey('Mosaic'), type: 'number', min: 0, max: 1, step: 0.01 },
             { key: 'mixup', label: markKey('Mixup'), type: 'number', min: 0, max: 1, step: 0.01 },
+            { key: 'pose', label: markKey('Pose loss'), type: 'number', min: 0, max: 100, step: 0.1 },
+            { key: 'kobj', label: markKey('Keypoint objectness loss'), type: 'number', min: 0, max: 100, step: 0.1 },
             { key: 'copy_paste', label: markKey('Copy paste'), type: 'number', min: 0, max: 1, step: 0.01 },
         ],
     },
 ];
 
-export default function AdvancedConfigurationForm(): JSX.Element {
+export function applicable(key: string, task: string): boolean {
+    if (['pose', 'kobj'].includes(key)) return task === 'pose';
+    if (task !== 'classify') return true;
+    return !['mosaic', 'mixup', 'copy_paste', 'close_mosaic', 'rect', 'single_cls', 'perspective',
+        'degrees', 'translate', 'shear'].includes(key);
+}
+
+export default function AdvancedConfigurationForm({ task }: { task: string }): JSX.Element {
     const { t } = useTranslation();
 
     // 与创建任务页同一个口径：**一个** Collapse 项，标题就是 Advanced configuration。
@@ -130,7 +139,7 @@ export default function AdvancedConfigurationForm(): JSX.Element {
                                     {t(group.title)}
                                 </Text>
                                 <Row gutter={16}>
-                                    {group.fields.map((field) => (
+                                    {group.fields.filter((field) => applicable(field.key, task)).map((field) => (
                                         <Col span={12} key={field.key}>
                                             <Form.Item
                                                 name={field.key}

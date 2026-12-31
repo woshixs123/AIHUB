@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: MIT
 
+import useMenuPosition from './menu-position';
 import React, { useState } from 'react';
 import ReactDOM from 'react-dom';
 import Button from 'antd/lib/button';
@@ -103,9 +104,10 @@ function CanvasPointContextMenu(props: Props): React.ReactPortal | null {
         }
     };
 
+    const menuRef = useMenuPosition(left, top);
     return visible && contextMenuFor && type === ContextMenuType.CANVAS_SHAPE_POINT ?
         ReactDOM.createPortal(
-            <div className='cvat-canvas-point-context-menu' style={{ top, left }}>
+            <div className='cvat-canvas-point-context-menu' ref={menuRef}>
                 {contextMenuFor && (
                     (contextMenuFor.shapeType === ShapeType.POLYGON && contextMenuFor.points.length > 6) ||
                     (contextMenuFor.shapeType === ShapeType.POLYLINE && contextMenuFor.points.length > 4) ||

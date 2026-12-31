@@ -36,7 +36,7 @@ ADVANCED_ARGS = (
     "cos_lr", "close_mosaic", "dropout", "seed", "cache", "amp", "deterministic",
     "single_cls", "rect",
     "hsv_h", "hsv_s", "hsv_v", "degrees", "translate", "scale", "shear", "perspective",
-    "flipud", "fliplr", "mosaic", "mixup", "copy_paste",
+    "flipud", "fliplr", "mosaic", "mixup", "copy_paste", "pose", "kobj",
 )
 
 # 「记住上次参数」用的键（system_settings 里的一条配置，定义在 core.constants）
@@ -120,6 +120,8 @@ class TrainRequest(BaseModel):
     fliplr: float | None = Field(default=None, ge=0, le=1)
     mosaic: float | None = Field(default=None, ge=0, le=1)
     mixup: float | None = Field(default=None, ge=0, le=1)
+    pose: float | None = Field(default=None, ge=0, le=100)
+    kobj: float | None = Field(default=None, ge=0, le=100)
     copy_paste: float | None = Field(default=None, ge=0, le=1)
 
     def to_train_args(self) -> dict:
@@ -216,6 +218,8 @@ def _run_json(
                 "device",
                 "classes",
                 "frames",
+                "storage",
+                "copy_warning",
                 "task",
                 "base_model",
             )
@@ -419,7 +423,7 @@ async def create_training(
             params=training.TrainParams(
                 base_model=payload.base_model,
                 epochs=payload.epochs,
-                imgsz=payload.imgsz,
+                imgsz=224 if "imgsz" not in payload.model_fields_set and payload.base_model.endswith("-cls.pt") else payload.imgsz,
                 batch=payload.batch,
                 device=payload.device,
                 name=payload.name,
@@ -436,6 +440,56 @@ async def create_training(
         raise api_error_from(409 if conflict else 400, exc) from exc
     users = await _usernames(db, {run.assignee_id} if run.assignee_id else set())
     return _run_json(run, project.name, user.username, users.get(run.assignee_id))
+
+
+@router.get("/preview")
+async def preview(db: DbSession, user: SuperUser, project_id: int,
+                  task: Literal["detect","segment","obb","pose","classify"]) -> dict:
+    """Summarize project annotations without writing files. Export rechecks the snapshot."""
+    from app.core.i18n import translate
+    from app.services import skeleton, yolo
+    await get_visible_project(project_id,db,user)
+    result=dict(images=0,annotations=0,skipped=0,distribution={},keypoints=0,flip=False)
+    try:
+        tasks,jobs,_=await yolo._resolve_scope(db,"project",project_id)
+        rows=await yolo._frame_rows(db,tasks,jobs)
+        labels=await yolo._labels_for(db,tasks)
+        if task=="pose":
+            labels=[x for x in labels if x.type=="skeleton"]
+            schema=await skeleton.pose_schema(db,labels)
+            result.update(keypoints=schema["yaml"]["kpt_shape"][0],flip=bool(schema["yaml"].get("flip_idx")))
+        by_id={x.id:x.name for x in labels}
+        samples={}
+        owners={}
+        for row in rows:
+            asset=row["asset"]
+            if task=="classify":
+                matched=list(row["tags"])
+                if matched:
+                    digest=asset.sha256 or asset.id
+                    if len(matched)>1 or owners.setdefault(digest,matched[0])!=matched[0]:
+                        raise yolo.DatasetError("dataset.cls_conflict",task=row["task_id"],frame=row["frame"])
+                    samples.setdefault(matched[0],set()).add(digest)
+            else:
+                matched=[x.label_id for x in row["shapes"] if not x.outside and x.label_id in by_id and
+                         (x.type=="skeleton" if task=="pose" else x.type in ("rectangle","polygon","ellipse","mask"))]
+            if not matched:
+                result["skipped"]+=1
+                continue
+            result["images"]+=1
+            result["annotations"]+=len(matched)
+            for lid in set(matched):
+                name=by_id[lid]
+                result["distribution"][name]=result["distribution"].get(name,0)+1
+        if not result["annotations"]:
+            result["error"]=translate("training.no_annotations")
+        for lid,hashes in samples.items():
+            if len(hashes)<2:
+                result["error"]=translate("dataset.cls_samples",name=by_id[lid])
+                break
+    except yolo.DatasetError as exc:
+        result["error"]=translate(exc.key,**exc.params)
+    return result
 
 
 @router.get("/projects")
@@ -488,6 +542,7 @@ async def active_trainings(db: DbSession, user: CurrentUser) -> dict:
             "message": active.message,
             "status": active.status,
             "phase": active.phase,
+            "copy_warning": bool((active.config or {}).get("copy_warning")),
         }
         if active
         else None,

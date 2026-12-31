@@ -18,7 +18,7 @@ router = APIRouter(prefix="/labels", tags=["labels"])
 
 
 def _label_stmt():
-    return select(Label).options(selectinload(Label.attributes))
+    return select(Label).where(Label.parent_id.is_(None)).options(selectinload(Label.attributes))
 
 
 async def _visible_label_scope(
@@ -106,6 +106,8 @@ async def list_labels(
             )
 
     labels = list(await db.scalars(stmt.order_by(Label.id)))
+    from app.services.skeleton import hydrate
+    await hydrate(db, labels)
     return Page(count=len(labels), results=labels)
 
 
@@ -130,6 +132,7 @@ async def create_label(payload: LabelCreate, db: DbSession, user: CurrentUser) -
         type=payload.type,
         parent_id=payload.parent_id,
         attributes=payload.attributes,
+        sublabels=payload.sublabels, svg=payload.svg, flip_idx=payload.flip_idx,
     )
     try:
         created = await label_service.create_labels(db, [write], project=project, task=task)
@@ -139,11 +142,14 @@ async def create_label(payload: LabelCreate, db: DbSession, user: CurrentUser) -
         raise
 
     label_id = created[0].id
-    return await db.scalar(
+    result = await db.scalar(
         _label_stmt()
         .where(Label.id == label_id)
         .execution_options(populate_existing=True)
     )
+    from app.services.skeleton import hydrate
+    await hydrate(db, [result])
+    return result
 
 
 @router.patch("/{label_id}", response_model=LabelOut)
@@ -175,11 +181,14 @@ async def update_label(
         await db.rollback()
         raise
 
-    return await db.scalar(
+    result = await db.scalar(
         _label_stmt()
         .where(Label.id == label_id)
         .execution_options(populate_existing=True)
     )
+    from app.services.skeleton import hydrate
+    await hydrate(db, [result])
+    return result
 
 
 @router.delete("/{label_id}", status_code=status.HTTP_204_NO_CONTENT)

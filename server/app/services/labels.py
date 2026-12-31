@@ -32,7 +32,7 @@ from app.schemas.engine import AttributeSpecIn, LabelWrite
 from app.services.label_colors import get_label_color
 
 LABEL_TYPES = frozenset(
-    {"any", "rectangle", "polygon", "polyline", "points", "ellipse", "mask", "tag"}
+    {"any", "rectangle", "polygon", "polyline", "points", "ellipse", "mask", "tag", "skeleton"}
 )
 ATTRIBUTE_INPUT_TYPES = frozenset({"checkbox", "radio", "number", "text", "select"})
 _COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -317,7 +317,7 @@ def _plan_attributes(
 async def _load_scope_labels(
     db: AsyncSession, *, project: Project | None, task: Task | None
 ) -> list[Label]:
-    stmt = select(Label).options(selectinload(Label.attributes))
+    stmt = select(Label).where(Label.parent_id.is_(None)).options(selectinload(Label.attributes))
     if project is not None:
         stmt = stmt.where(Label.project_id == project.id, Label.task_id.is_(None))
     else:
@@ -525,6 +525,11 @@ async def _apply_changes(
     await _lock_parent(db, project=project, task=task)
     existing = await _load_scope_labels(db, project=project, task=task)
     plans = _plan_changes(items, existing)
+    from app.services.skeleton import define, require
+    require(not any(item.parent_id is not None for item in items))
+    for change in plans:
+        if change.action=="update":
+            require((change.type=="skeleton") == (change.existing.type=="skeleton"))
 
     created_labels: list[Label] = []
 
@@ -607,6 +612,20 @@ async def _apply_changes(
             )
 
     await db.flush()
+    new_labels=iter(created_labels)
+    by_id={label.id:label for label in existing}
+    for item in items:
+        if item.deleted:
+            continue
+        current=by_id[item.id] if item.id is not None else next(new_labels)
+        if current.type=="skeleton" and (item.id is None or item.sublabels):
+            payload=item.model_dump(exclude_unset=True)
+            if payload.get("flip_idx") is None:
+                payload.pop("flip_idx",None)
+            await define(db,current,payload)
+            await db.refresh(current,attribute_names=['attributes'])
+        elif current.type!="skeleton":
+            require(not item.sublabels and not item.svg)
     await _touch_parent(db, project=project, task=task, now=datetime.now(UTC))
     return created_labels
 

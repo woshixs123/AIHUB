@@ -11,13 +11,54 @@ import signal
 import socket
 import subprocess as sp
 import sys
+import tempfile
 import time
+import tomllib
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
 SERVER = ROOT / "server"
 NGINX = ROOT / "deploy/nginx"
 RUNTIME = ROOT / ".cache/native-nginx"
+PYPI = "https://pypi.org/simple"
+
+
+def build_options(path: Path) -> dict[str, str]:
+    """uv 安装前还没有 python-dotenv。只读构建所需的两个 URL，不导出应用密钥。"""
+    options = {}
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        match = re.fullmatch(r"\s*(?:export\s+)?(UV_INDEX|BUILD_HTTP_PROXY)\s*=\s*(.*)", line)
+        if match:
+            key, value = match.groups()
+            options[key] = re.split(r"\s+#", value, maxsplit=1)[0].strip().strip("'\"")
+    result = {}
+    for key in ("UV_INDEX", "BUILD_HTTP_PROXY"):
+        value = os.environ.get(key, options.get(key, "")).strip()
+        if not value:
+            continue
+        try:
+            url = urlsplit(value)
+            valid = url.scheme in ("http", "https") and url.hostname and url.port != 0
+        except ValueError:
+            valid = False
+        if not valid or any(ch.isspace() for ch in value):
+            raise RuntimeError(f"{key} 必须是有效的 HTTP 或 HTTPS 地址。")
+        result[key] = value
+    return result
+
+
+def build_env(options: dict[str, str], *, python: bool = False) -> dict[str, str]:
+    env = os.environ.copy()
+    # uv 将 UV_INDEX 解释为额外索引，AIHUB 的同名选项表示默认索引。
+    env.pop("UV_INDEX", None)
+    env.pop("BUILD_HTTP_PROXY", None)
+    if python:
+        env.pop("UV_INDEX_URL", None)
+        env["UV_DEFAULT_INDEX"] = options.get("UV_INDEX", PYPI)
+    if proxy := options.get("BUILD_HTTP_PROXY"):
+        env.update(HTTP_PROXY=proxy, HTTPS_PROXY=proxy, http_proxy=proxy, https_proxy=proxy)
+    return env
 
 
 def console_env() -> dict[str, str]:
@@ -25,18 +66,21 @@ def console_env() -> dict[str, str]:
     return {**os.environ, "PYTHONIOENCODING": sys.stdout.encoding or "utf-8"}
 
 
-def run_step(label: str, command: list[str], cwd: Path, verbose: bool) -> None:
+def run_step(label: str, command: list[str], cwd: Path, verbose: bool, *,
+             env: dict[str, str] | None = None) -> None:
     print(f"{label}…", flush=True)
     started = time.monotonic()
+    child_env = dict(os.environ if env is None else env)
+    child_env["PYTHONIOENCODING"] = (sys.stdout.encoding or "utf-8") if verbose else "utf-8"
     if verbose:
-        sp.run(command, cwd=cwd, check=True, env=console_env())
+        sp.run(command, cwd=cwd, check=True, env=child_env)
     else:
         # 子进程在 Windows 重定向输出时也使用 UTF-8，保留失败时的完整诊断。
         result = sp.run(
             command,
             cwd=cwd,
             check=False,
-            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+            env=child_env,
             stdout=sp.PIPE,
             stderr=sp.STDOUT,
             encoding="utf-8",
@@ -102,7 +146,8 @@ def matches_existing_install(packages: dict, installed: Path) -> bool:
     return True
 
 
-def prepare_ui(skip: bool, rebuild: bool, verbose: bool = False) -> None:
+def prepare_ui(skip: bool, rebuild: bool, verbose: bool = False, *,
+               env: dict[str, str] | None = None) -> None:
     index = ROOT / "ui/dist/index.html"
     if skip:
         if not index.is_file():
@@ -122,7 +167,7 @@ def prepare_ui(skip: bool, rebuild: bool, verbose: bool = False) -> None:
     elif ready:
         ready = matches_existing_install(packages, installed)
     if not ready:
-        run_step("安装前端依赖", [npm, "ci"], ROOT, verbose)
+        run_step("安装前端依赖", [npm, "ci"], ROOT, verbose, env=env)
         rebuild = True
     if not ready or not stamp.is_file():
         stamp.write_bytes(fingerprint.encode())
@@ -138,7 +183,7 @@ def prepare_ui(skip: bool, rebuild: bool, verbose: bool = False) -> None:
         if all(p.stat().st_mtime_ns <= modified for p in inputs):
             print("前端无变更，复用 ui/dist。", flush=True)
             return
-    run_step("构建前端", [npm, "run", "build"], ROOT, verbose)
+    run_step("构建前端", [npm, "run", "build"], ROOT, verbose, env=env)
 
 
 def check_port(host: str, port: int) -> None:
@@ -194,7 +239,11 @@ def prepare_nginx(
     conf = RUNTIME / "conf"
     for directory in (conf, RUNTIME / "logs", RUNTIME / "temp"):
         directory.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(NGINX / "native/nginx.conf", conf / "nginx.conf")
+    main = (NGINX / "native/nginx.conf").read_text(encoding="utf-8")
+    if os.name == "nt":
+        # Windows 的 Nginx 仅一个 worker 实际处理连接，避免退出时残留多余进程。
+        main = main.replace("worker_processes auto;", "worker_processes 1;")
+    (conf / "nginx.conf").write_text(main, encoding="utf-8")
     shutil.copyfile(mime, conf / "mime.types")
     (conf / "aihub.conf").write_text(site, encoding="utf-8")
     nginx = [exe, "-p", RUNTIME.as_posix() + "/", "-c", "conf/nginx.conf", "-e", "stderr"]
@@ -233,6 +282,47 @@ def stop_process(process: sp.Popen, timeout: int) -> None:
             process.wait()
 
 
+def sync_backend(options: dict[str, str], verbose: bool) -> None:
+    env = build_env(options, python=True)
+    sync = ["uv", "sync", "--frozen", "--extra", "train", "--inexact"]
+    # 两个 ONNX wheel 安装到同一路径，升级时需恢复 GPU 版本的文件。
+    venv = SERVER / ".venv"
+    env["UV_PROJECT_ENVIRONMENT"] = str(venv)
+    python = str(venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
+    cpu = any(venv.glob("Lib/site-packages/onnxruntime-*.dist-info")) or any(
+        venv.glob("lib/python*/site-packages/onnxruntime-*.dist-info")
+    )
+
+    def install(directory: Path) -> None:
+        if cpu:
+            run_step("移除旧版 ONNX CPU 依赖", ["uv", "pip", "uninstall", "--python", python, "onnxruntime"],
+                     SERVER, verbose, env=env)
+            sync.extend(["--reinstall-package", "onnxruntime-gpu"])
+        run_step("检查后端依赖", sync, directory, verbose, env=env)
+
+    if env["UV_DEFAULT_INDEX"].rstrip("/") == PYPI:
+        install(SERVER)
+        return
+
+    # --frozen 会使用锁文件中的绝对下载地址。换源只重解临时副本，不能改写仓库锁文件。
+    with tempfile.TemporaryDirectory(prefix="aihub-uv-") as tmp:
+        work = Path(tmp)
+        for name in ("pyproject.toml", "uv.lock"):
+            shutil.copyfile(SERVER / name, work / name)
+        run_step("核对镜像源依赖", ["uv", "lock"], work, verbose, env=env)
+
+        def versions(directory: Path) -> list[tuple[str, str]]:
+            lock = tomllib.loads((directory / "uv.lock").read_text(encoding="utf-8"))
+            return sorted((p["name"], p["version"]) for p in lock["package"])
+
+        if versions(work) != versions(SERVER):
+            raise RuntimeError("镜像源解析的依赖版本与 server/uv.lock 不一致，请检查 UV_INDEX。")
+        sync.append("--no-install-project")
+        install(work)
+        run_step("安装后端项目", ["uv", "pip", "install", "--python", python, "--no-deps", "-e", "."],
+                 SERVER, verbose, env=env)
+
+
 def start(args: argparse.Namespace) -> None:
     env = ROOT / ".env"
     if not env.exists():
@@ -242,22 +332,9 @@ def start(args: argparse.Namespace) -> None:
     # 使用项目环境加载配置，启动入口本身只依赖 Python 标准库。
     if not shutil.which("uv"):
         raise RuntimeError("请先安装 uv，并确认终端可以运行 uv。")
+    options = build_options(env)
     if not args.skip_sync:
-        # The two ORT wheels own the same files. An inexact sync otherwise keeps both.
-        site = SERVER / ".venv" / "Lib" / "site-packages"
-        if any(site.glob("onnxruntime-*.dist-info")) or any(
-            (SERVER / ".venv").glob("lib/python*/site-packages/onnxruntime-*.dist-info")
-        ):
-            run_step("移除旧版 ONNX CPU 依赖", ["uv", "pip", "uninstall", "onnxruntime"], SERVER, args.verbose)
-            run_step("安装 ONNX GPU 依赖", ["uv", "sync", "--frozen", "--extra", "train",
-                     "--inexact", "--reinstall-package", "onnxruntime-gpu"], SERVER, args.verbose)
-        else:
-            run_step(
-                "检查后端依赖",
-                ["uv", "sync", "--frozen", "--extra", "train", "--inexact"],
-                SERVER,
-                args.verbose,
-            )
+        sync_backend(options, args.verbose)
     config = sp.check_output(
         [
             "uv",
@@ -287,7 +364,7 @@ print(json.dumps([sys.executable, env.get('NGINX_HOME') or '', settings.aihub_ho
     check_port(host, port)
     check_port("0.0.0.0", public_port)
     nginx = prepare_nginx(home, upstream, port, public_port, args.verbose)
-    prepare_ui(args.skip_build, args.rebuild, args.verbose)
+    prepare_ui(args.skip_build, args.rebuild, args.verbose, env=build_env(options))
     cli = [python, "-m", "app.cli"]
     if not args.skip_init:
         run_step("准备数据目录和数据库", [*cli, "init"], SERVER, args.verbose)

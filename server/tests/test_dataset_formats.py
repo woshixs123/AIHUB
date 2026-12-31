@@ -41,6 +41,8 @@ def test_formats_match_upstream_names():
         "Ultralytics YOLO Detection 1.0",
         "Ultralytics YOLO Segmentation 1.0",
         "Ultralytics YOLO Oriented Bounding Boxes 1.0",
+        "Ultralytics YOLO Pose 1.0",
+        "Ultralytics YOLO Classification 1.0",
     ]
     assert {item.scheme for item in yolo.FORMATS} == set(yolo._SCHEMES)
 
@@ -56,7 +58,7 @@ def test_resolve_format_defaults_and_legacy():
 
 def test_resolve_format_rejects_unknown_with_choices():
     with pytest.raises(yolo.DatasetError) as exc:
-        yolo.resolve_format("Ultralytics YOLO Pose 1.0")
+        yolo.resolve_format("Ultralytics YOLO Detection Track 1.0")
     assert exc.value.key == "dataset.format_unsupported"
     # 报错里要带可选项，前端才不用翻文档
     assert "Detection 1.0" in str(exc.value.params.get("available", ""))

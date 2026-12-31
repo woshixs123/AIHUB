@@ -54,6 +54,9 @@ class LabelWrite(BaseModel):
     parent_id: int | None = None
     deleted: bool = False
     attributes: list[AttributeSpecIn] = Field(default_factory=list)
+    sublabels: list[LabelWrite] = Field(default_factory=list)
+    svg: str | None = None
+    flip_idx: list[int] | None = None
 
 
 class LabelCreate(BaseModel):
@@ -66,6 +69,9 @@ class LabelCreate(BaseModel):
     type: str = "any"
     parent_id: int | None = None
     attributes: list[AttributeSpecIn] = Field(default_factory=list)
+    sublabels: list[LabelWrite] = Field(default_factory=list)
+    svg: str | None = None
+    flip_idx: list[int] | None = None
 
 
 # ---------- 项目 ----------
@@ -268,6 +274,9 @@ class AttributeOut(BaseModel):
 
 
 class LabelOut(BaseModel):
+    sublabels: list[LabelOut] = Field(default_factory=list)
+    svg: str | None = None
+    flip_idx: list[int] | None = None
     model_config = ConfigDict(from_attributes=True)
 
     id: int

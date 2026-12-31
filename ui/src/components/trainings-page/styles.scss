@@ -175,17 +175,12 @@
     margin: 0;
     padding: $grid-unit-size * 1.5;
     border-radius: $border-radius-base;
-    color: $text-color;
-    background: $background-color-2;
+    color: $background-color-2;
+    background: $player-buttons-color;
+    color-scheme: dark;
     font-family: $monospaced-fonts-stack;
     font-size: 12px;
     line-height: 1.5;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-
-    &.cvat-training-log-dark {
-        background: $player-buttons-color;
-        color: $background-color-2;
-        color-scheme: dark;
-    }
 }
