@@ -5,6 +5,7 @@ import tailwindcss from '@tailwindcss/vite';
 import tsconfigPaths from 'vite-tsconfig-paths';
 import { mockCvatApi } from './dev/mock-cvat-api';
 import { svgComponent } from './dev/svg-component';
+import { dependencyNotices } from './dev/dependency-notices';
 
 /**
  * 管理后台的独立入口。
@@ -52,10 +53,12 @@ function localBackend(): string {
 }
 
 const backend = localBackend();
+const notices = dependencyNotices();
 
 export default defineConfig({
   plugins: [
     svgComponent(),
+    notices.main,
     react(),
     tsconfigPaths({ root: '.' }),
     mockCvatApi(),
@@ -64,6 +67,7 @@ export default defineConfig({
     // 插件本身对主站无副作用：主站没有 tailwind 指令，产物不变。
     tailwindcss(),
   ],
+  worker: { plugins: () => [notices.worker()] },
   build: {
     // 必须 esnext：上游 CVAT 的 src/utils/opencv-wrapper/opencv-wrapper.ts 结尾是
     //   const openCVWrapper = new OpenCVWrapper();

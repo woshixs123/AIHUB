@@ -166,7 +166,7 @@ function HeaderComponent(props: Props): JSX.Element {
         [(
             <Col key='license'>
                 <a href='/license.html' target='_blank' rel='noopener noreferrer'>
-                    {t('MIT License')}
+                    {t('License and Acknowledgements')}
                 </a>
             </Col>
         ), 10],

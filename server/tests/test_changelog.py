@@ -65,11 +65,18 @@ async def test_license_is_compact_and_readable(client, lang, title):
     text = response.text
     assert text.startswith("# AIHUB " + title)
     assert response.headers["content-language"] == lang
-    assert len(text.splitlines()) <= 160 and len(response.content) <= 16 * 1024
+    assert len(text.splitlines()) <= 64
+    assert len(response.content) <= 5 * 1024
+    assert max(map(len, text.splitlines())) <= 200
+    assert "THIRD_PARTY_NOTICES.txt" not in text
     assert (await client.get("license/", headers={"X-Locale": lang})).content == response.content
     for term in (
         "woshixs",
         "Intel Corporation",
+        "CVAT.ai Corporation",
+        "Permission is hereby granted, free of charge",
+        "BSD 3-Clause License",
+        "All rights reserved.",
         "Trent J. Bradberry",
         "Sebastián Ramírez",
         "MIT License",

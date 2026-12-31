@@ -214,4 +214,6 @@ npm run dev:ui                     # 前端 5173，代理 /api 与 /static 到 8
 
 集成 Ultralytics 的 AIHUB 整体发行版本按 AGPL-3.0 授权。AIHUB 作者独立拥有版权的原创代码同时按 MIT 授权。第三方代码、模型及其他资源保留各自的许可条件。
 
-在「关于」中点击「MIT 许可证」可查看项目许可与开源致谢（[中文](./license/LICENSE.cn.md) / [English](./license/LICENSE.en.md)），点击「更新日志」可分页阅读历史版本（[中文](./changelog/CHANGELOG.cn.md) / [English](./changelog/CHANGELOG.en.md)）。两个页面默认跟随站点语言，可在标题右侧单独切换中英文。[完整许可条款与依赖声明](./THIRD_PARTY_NOTICES.txt)随部署包提供，可离线查阅。
+在「关于」中点击「许可与开源致谢」可查看许可条款（[中文](./license/LICENSE.cn.md) / [English](./license/LICENSE.en.md)），点击「更新日志」可分页阅读历史版本（[中文](./changelog/CHANGELOG.cn.md) / [English](./changelog/CHANGELOG.en.md)）。两个页面默认跟随站点语言，可在标题右侧单独切换中英文。
+
+前端构建随静态站点提供 `ui/dist/license/index.txt` 和去重后的许可文件。标有 `shared terms` 的条目使用通用条款，分发前需核对上游的版权和附加声明。Python 依赖保留安装包内的许可材料，Ultralytics 的 AGPL-3.0 全文位于其 `.dist-info/licenses/LICENSE`。单独分发源码或制品时，请随附适用的许可全文、版权及 NOTICE 声明。

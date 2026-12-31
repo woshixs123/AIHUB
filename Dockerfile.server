@@ -79,7 +79,6 @@ COPY server/alembic/ ./alembic/
 COPY --from=weights /out/ ./builtin_models/
 COPY server/builtin_models/covers/ ./builtin_models/covers/
 COPY license/LICENSE.cn.md license/LICENSE.en.md /app/license/
-COPY THIRD_PARTY_NOTICES.txt /app/THIRD_PARTY_NOTICES.txt
 COPY changelog/ /app/changelog/
 
 EXPOSE 8091
