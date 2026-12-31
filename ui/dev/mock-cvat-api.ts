@@ -280,9 +280,29 @@ const apis: Record<string, unknown> = {
 };
 
 const LOGO = `data:image/svg+xml,${encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 132 32">' +
-    '<rect x="0" y="4" width="24" height="24" rx="6" fill="#1E63D8"/>' +
-    '<path d="M7 22L12 10L17 22H14.2L12 16.6L9.8 22H7Z" fill="#fff"/>' +
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 132 32" fill="none">' +
+    '<g transform="translate(0 4) scale(0.375)">' +
+    '<g fill="#FFFFFF" stroke="#FFFFFF" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round">' +
+    '<path d="M16 32.5 C9.5 36 8.5 43 12 45.5 C14.5 47.1 17.5 44.5 18.5 40.5 Z"/>' +
+    '<path d="M47.5 30 C53 24 57.5 23 58 27 C58.5 31 54 36 48 38 Z"/>' +
+    '<ellipse cx="24" cy="56" rx="6.2" ry="3.2"/>' +
+    '<ellipse cx="39.5" cy="56" rx="6.2" ry="3.2"/>' +
+    '<path d="M31.5 9.5 C19.5 9.5 13.5 18.5 13.5 32.5 C13.5 47.2 20 54.8 31.5 54.8 C43.5 54.8 50 47.2 50 32.5 C50 18.5 43.5 9.5 31.5 9.5 Z"/>' +
+    '</g>' +
+    '<path d="M16 32.5 C9.5 36 8.5 43 12 45.5 C14.5 47.1 17.5 44.5 18.5 40.5 Z" fill="#18181B"/>' +
+    '<path d="M47.5 30 C53 24 57.5 23 58 27 C58.5 31 54 36 48 38 Z" fill="#18181B"/>' +
+    '<ellipse cx="24" cy="56" rx="6.2" ry="3.2" fill="#FF9F1C"/>' +
+    '<ellipse cx="39.5" cy="56" rx="6.2" ry="3.2" fill="#FF9F1C"/>' +
+    '<path d="M31.5 9.5 C19.5 9.5 13.5 18.5 13.5 32.5 C13.5 47.2 20 54.8 31.5 54.8 C43.5 54.8 50 47.2 50 32.5 C50 18.5 43.5 9.5 31.5 9.5 Z" fill="#18181B"/>' +
+    '<path d="M31.8 23.5 C28.5 18 19.5 19 19 27.3 C18.8 30.7 19.8 33 19 36.5 C17.8 40 18 43.5 19.4 46.5 C21.8 51 26.5 52.3 31.8 52.3 C37.2 52.3 42 51 44.4 46.5 C45.8 43.5 46 40 44.8 36.5 C44 33 45 30.7 44.8 27.3 C44.3 19 35.1 18 31.8 23.5 Z" fill="#FFFFFF"/>' +
+    '<ellipse cx="21.4" cy="33.2" rx="2.9" ry="1.6" fill="#FF9EB5"/>' +
+    '<ellipse cx="42.2" cy="33.2" rx="2.9" ry="1.6" fill="#FF9EB5"/>' +
+    '<circle cx="24.8" cy="28.3" r="3.2" fill="#18181B"/>' +
+    '<circle cx="25.9" cy="27.1" r="1.15" fill="#FFFFFF"/>' +
+    '<circle cx="38.8" cy="28.3" r="3.2" fill="#18181B"/>' +
+    '<circle cx="39.9" cy="27.1" r="1.15" fill="#FFFFFF"/>' +
+    '<path d="M27.8 31.1 Q31.8 29.5 35.8 31.1 Q31.8 36.4 27.8 31.1 Z" fill="#FF9F1C"/>' +
+    '</g>' +
     '<text x="32" y="23" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#12233A">AIHUB</text>' +
     '</svg>',
 )}`;
